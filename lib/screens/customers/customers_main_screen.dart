@@ -22,6 +22,7 @@ import '../../core/company/providers/company_provider.dart';
 import '../../core/company/session/company_session_manager.dart';
 import '../../core/company/widgets/company_selector_widget.dart';
 import '../../services/storage_service.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/snackbar.dart';
 import '../others/configuration_screen.dart';
 
@@ -54,31 +55,38 @@ class CustomersMainScreen extends StatefulWidget {
 /// - Clear specific filters
 /// - Clear group-by selections
 class CustomerFilterState {
+  /// The currently mounted [CustomersMainScreenState], or null when the screen is not on stage.
   static CustomersMainScreenState? _instance;
 
+  /// Registers [instance] as the active screen state; called from `initState`.
   static void setInstance(CustomersMainScreenState instance) {
     _instance = instance;
   }
 
+  /// Forgets the registered screen state; called from `dispose`.
   static void clearInstance() {
     _instance = null;
   }
 
+  /// Returns the labels of the filters currently applied on the screen, or an empty list when it is not mounted.
   static List<String> getActiveFilters() {
     return _instance?.getActiveFilters() ?? [];
   }
 
+  /// Clears the filter named [filterName] on the mounted screen and reloads the list; does nothing when the screen is not mounted.
   static void clearFilter(String filterName, CustomerDataProvider provider,
       OdooClientManager clientProvider) {
     _instance?.clearFilter(filterName, provider, clientProvider);
   }
 
+  /// Clears the active group-by selection on the mounted screen and reloads the list; does nothing when the screen is not mounted.
   static void clearGroupBy(
       CustomerDataProvider provider, OdooClientManager clientProvider) {
     _instance?.clearGroupBy(provider, clientProvider);
   }
 }
 
+/// Debounce timer for the search field; restarted on every keystroke so the search runs once typing pauses.
 Timer? _debounce;
 
 /// State class for [CustomersMainScreen].
@@ -90,6 +98,7 @@ Timer? _debounce;
 /// - Company change refresh handling
 /// - Customer data refresh based on active filters
 class CustomersMainScreenState extends State<CustomersMainScreen> {
+  /// Subscription to [CompanyRefreshBus]; reloads the list when the active company changes.
   late final StreamSubscription _companySub;
 
   /// Converts custom filter rules from UI format
@@ -164,6 +173,7 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
           Provider.of<CustomerDataProvider>(context, listen: false);
       customerprovider.fetchAllData(
         context,
+        loading: true,
       );
     });
   }
@@ -175,12 +185,19 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
     super.dispose();
   }
 
+  /// Whether the "Individual" company-type filter is selected.
   bool filterIndividual = false;
+  /// Whether the "Company" company-type filter is selected.
   bool filterCompany = false;
+  /// Whether the "Customer invoice" filter is selected.
   bool filterCustomerInvoice = false;
+  /// Whether the "Vendor bills" filter is selected.
   bool filterVendorBills = false;
+  /// Whether the "Archived" filter is selected (`active = false`).
   bool filterIsarchived = false;
+  /// Whether at least one company-type filter is selected.
   bool hascompanyTypeFilters = false;
+  /// Whether at least one invoice/vendor filter is selected.
   bool hasInvoiceVendorFilter = false;
 
   /// Resets all locally maintained filter flags.
@@ -610,7 +627,7 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
       ];
     }
 
-    if (!context.mounted) return;
+    if (!mounted) return;
 
     PremiumFilterBottomSheet.show(
       context: context,
@@ -706,8 +723,6 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
 
     final currentUserId = userId;
 
-    if (currentUserId == null) return null;
-
     final currentAccount = accounts.firstWhere(
       (acc) => acc['userId'] == currentUserId,
       orElse: () => {},
@@ -716,6 +731,9 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
     return currentAccount['image'];
   }
 
+  /// Whether the base64-encoded image in [base64String] is an SVG document.
+  ///
+  /// The bytes are decoded and checked for an `<svg` tag, since raster decoders cannot render SVG avatars.
   bool isSvgBytes(String base64String) {
     final bytes = base64Decode(base64String);
     final content = String.fromCharCodes(bytes);
@@ -729,15 +747,15 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       return Scaffold(
         floatingActionButton: FloatingActionButton(
-          backgroundColor: isDark
-              ? Colors.white
-              : Theme.of(context).primaryColor,
+          backgroundColor: AppTheme.primaryColor,
+          foregroundColor: Colors.white,
+          elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-          child: Icon(
+          child: const Icon(
             Icons.add,
-            color: isDark ? Colors.black : Colors.white,
+            color: Colors.white,
             size: 28,
           ),
           onPressed: () {
@@ -753,7 +771,7 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
           },
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-        backgroundColor: isDark ? const Color(0xFF181A20) : const Color(0xFFFAFAFA),
+        backgroundColor: isDark ? const Color(0xFF212121) : const Color(0xFFFAFAFA),
         appBar: AppBar(
           iconTheme: IconThemeData(color: isDark ? Colors.white : Colors.black),
           centerTitle: false,
@@ -765,7 +783,7 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
               color: isDark ? Colors.white : Colors.black,
             ),
           ),
-          backgroundColor: isDark ? const Color(0xFF181A20) : const Color(0xFFFAFAFA),
+          backgroundColor: isDark ? const Color(0xFF212121) : const Color(0xFFFAFAFA),
           elevation: 0,
           automaticallyImplyLeading: false,
           actions: [
@@ -781,6 +799,7 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
                 await clientProvider.loadCurrentUserImage();
                 CompanyRefreshBus.notify();
 
+                if (!context.mounted) return;
                 CustomSnackbar.showSuccess(context, 'Switched to $companyName');
               },
             ),
@@ -799,10 +818,12 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
                         builder: (context) => const ConfigurationScreen(),
                       ),
                     ).then((_) async {
-                      if (mounted) {
-                        await Provider.of<OdooClientManager>(context, listen: false).updateUserImage();
-                        setState(() {});
-                      }
+                      if (!context.mounted) return;
+                      await Provider.of<OdooClientManager>(context, listen: false).updateUserImage();
+                      // Switching account there replaces the whole stack, so
+                      // this screen can be gone once the image has loaded.
+                      if (!mounted) return;
+                      setState(() {});
                     });
                   },
                   child: CircleAvatar(
@@ -851,9 +872,13 @@ class CustomersMainScreenState extends State<CustomersMainScreen> {
                 hintText: 'Search by customer name or email',
                 onFilterTap: () => _showFilterDialog(),
                 onChanged: (query) {
+                  // Flags the list as busy on the keystroke itself, so the
+                  // debounce window shows the skeleton instead of an empty
+                  // list that reads as "nothing found".
+                  provider.markSearchPending();
                   if (query.isNotEmpty) {
                     if (_debounce?.isActive ?? false) _debounce!.cancel();
-                    _debounce = Timer(const Duration(milliseconds: 500), () {
+                    _debounce = Timer(const Duration(milliseconds: 300), () {
                       provider.fetchCustomerData(
                         context: context,
                         searchText: provider.searchcontroller.text,

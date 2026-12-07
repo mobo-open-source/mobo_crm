@@ -264,6 +264,7 @@ class MyActivityGraphWidget extends StatefulWidget {
   State<MyActivityGraphWidget> createState() => _MyActivityGraphWidgetState();
 }
 
+/// State for [MyActivityGraphWidget]; the selected chart type and measure live in [ActivityDataProvider].
 class _MyActivityGraphWidgetState extends State<MyActivityGraphWidget> {
   @override
   Widget build(BuildContext context) {
@@ -401,6 +402,7 @@ class MyActivityCalendarView extends StatelessWidget {
     });
   }
 
+  /// Builds a centred Lottie animation [lottie] with a [title], optional [subtitle] and [button], scrollable so pull-to-refresh still works.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -448,6 +450,7 @@ class MyActivityCalendarView extends StatelessWidget {
     );
   }
 
+  /// Builds the "No Activities Found" empty state shown when the provider has no activities.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -512,7 +515,9 @@ class MyActivityScheduleView extends StatelessWidget {
                           '${myActivity['stage'] ?? ''} • ${myActivity['expected_revenue']?.toStringAsFixed(2) ?? '0.00'}',
                           style: TextStyle(
                             fontSize: 11,
-                            color: Colors.grey[600],
+                            color: Theme.of(context).brightness == Brightness.dark
+                                ? Colors.grey[400]
+                                : Colors.grey[600],
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -530,6 +535,7 @@ class MyActivityScheduleView extends StatelessWidget {
     });
   }
 
+  /// Builds a centred Lottie animation [lottie] with a [title], optional [subtitle] and [button], scrollable so pull-to-refresh still works.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -577,6 +583,7 @@ class MyActivityScheduleView extends StatelessWidget {
     );
   }
 
+  /// Builds the "No Activities Found" empty state shown when the provider has no activities.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 

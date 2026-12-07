@@ -16,17 +16,18 @@ import 'package:provider/provider.dart';
 
 import '../../../../utils/globals.dart';
 import '../../../../utils/app_theme.dart';
+import 'package:mobo_crm/core/company/session/company_session_manager.dart';
 
 /// A simple section title widget with rounded corners.
 /// Typically used to label sections in forms or lists.
 class SectionTitle extends StatelessWidget {
   final String title;
 
-  /// Constructor for SectionTitle.
   const SectionTitle({super.key, required this.title});
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
         borderRadius: const BorderRadius.only(
@@ -39,7 +40,7 @@ class SectionTitle extends StatelessWidget {
         style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: Colors.grey[800],
+          color: isDark ? Colors.grey[300] : Colors.grey[800],
           letterSpacing: -0.2,
         ),
       ),
@@ -65,6 +66,7 @@ class CustomCheckboxRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onChanged != null ? () => onChanged!(!value) : null,
@@ -74,7 +76,7 @@ class CustomCheckboxRow extends StatelessWidget {
           Text(
             '$label ',
             style: TextStyle(
-              color: Colors.grey[600],
+              color: isDark ? Colors.grey[300] : Colors.grey[600],
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -83,11 +85,6 @@ class CustomCheckboxRow extends StatelessWidget {
           Checkbox(
             value: value,
             onChanged: onChanged,
-            activeColor: const Color(0xFFC03355),
-            side: const BorderSide(
-              color: Color(0xFFC03355),
-              width: 2,
-            ),
           ),
         ],
       ),
@@ -105,7 +102,9 @@ class CustomCheckboxRow extends StatelessWidget {
 class QuotationKanbanTile extends StatelessWidget {
   final Map quotation;
   final void Function()? onTap;
+  /// Called when an administrator picks the delete action from the tile menu.
   final void Function()? onDelete;
+  /// Whether the delete action is offered; only administrators see it.
   final bool isAdmin;
 
   const QuotationKanbanTile({
@@ -118,17 +117,7 @@ class QuotationKanbanTile extends StatelessWidget {
 
   /// Returns the color associated with the quotation's state.
   Color getStateColor() {
-    switch ((quotation['state'] ?? '').toString().toLowerCase()) {
-      case 'cancel':
-        return Colors.red;
-      case 'sale':
-        return const Color(0xFF43B75D);
-      case 'sent':
-        return Colors.blue;
-      case 'draft':
-      default:
-        return Colors.grey;
-    }
+    return StatusColors.getStatusColor(quotation['state']?.toString());
   }
 
   /// Returns a human-readable label for the quotation state.
@@ -151,19 +140,21 @@ class QuotationKanbanTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer<OdooClientManager>(
       builder: (context, odooinitprovider, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        // Spaced and padded as the pipeline cards: 12 inside, 12 between.
         Widget tileContent = Container(
-          margin: const EdgeInsets.only(top: 10),
+          margin: const EdgeInsets.only(bottom: 12),
           clipBehavior: Clip.hardEdge,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: isDark ? Colors.grey[850] : Colors.white,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: Colors.grey[200]!,
+              color: isDark ? Colors.grey[700]! : Colors.grey[200]!,
               width: 1,
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -178,7 +169,7 @@ class QuotationKanbanTile extends StatelessWidget {
                         style: GoogleFonts.inter(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: Colors.black87,
+                          color: isDark ? Colors.white : Colors.black87,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -225,7 +216,9 @@ class QuotationKanbanTile extends StatelessWidget {
                               height: 28,
                               child: PopupMenuButton<String>(
                                 offset: const Offset(0, 36),
-                                color: Colors.white,
+                                color: isDark
+                                    ? const Color(0xFF2C2C2E)
+                                    : Colors.white,
                                 padding: EdgeInsets.zero,
                                 icon:
                                     const Icon(Icons.more_vert, size: 20),
@@ -241,14 +234,14 @@ class QuotationKanbanTile extends StatelessWidget {
                                       children: const [
                                         Icon(
                                           HugeIcons.strokeRoundedDelete02,
-                                          color: Colors.red,
+                                          color: StatusColors.statusRed,
                                           size: 20,
                                         ),
                                         SizedBox(width: 12),
                                         Text(
                                           'Delete',
                                           style: TextStyle(
-                                            color: Colors.red,
+                                            color: StatusColors.statusRed,
                                             fontWeight: FontWeight.w500,
                                             fontSize: 15,
                                           ),
@@ -274,7 +267,7 @@ class QuotationKanbanTile extends StatelessWidget {
                     style: GoogleFonts.inter(
                       fontSize: 12,
                       fontWeight: FontWeight.w400,
-                      color: Colors.grey[600],
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -306,7 +299,7 @@ class QuotationKanbanTile extends StatelessWidget {
                       '$currencySymbol $totalAmount',
                       style: GoogleFonts.inter(
                         fontSize: 14,
-                        color: Colors.grey[700],
+                        color: isDark ? Colors.grey[300] : Colors.grey[700],
                         fontWeight: FontWeight.w600,
                       ),
                     );
@@ -319,7 +312,8 @@ class QuotationKanbanTile extends StatelessWidget {
                   children: [
                     StatusColors.buildStatusBadge(
                       getStateLabel(),
-                      StatusColors.getStatusColor(quotation['state']),
+                      getStateColor(),
+                      isDark: isDark,
                     ),
                   ],
                 ),
@@ -334,7 +328,7 @@ class QuotationKanbanTile extends StatelessWidget {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: Colors.grey[300]!,
+                            color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
                             width: 1.5,
                           ),
                         ),
@@ -356,6 +350,7 @@ class QuotationKanbanTile extends StatelessWidget {
                                 imageUrl: avatarUrl,
                                 httpHeaders: sessionId != null
                                     ? {
+                                        ...CompanySessionManager.skipSessionRotationHeader,
                                         "Cookie":
                                             "session_id=$sessionId",
                                         "Accept":
@@ -394,6 +389,7 @@ class QuotationKanbanTile extends StatelessWidget {
                                       imageUrl: fallbackUrl,
                                       httpHeaders: sessionId != null
                                           ? {
+                                              ...CompanySessionManager.skipSessionRotationHeader,
                                               "Cookie":
                                                   "session_id=$sessionId",
                                               "Accept":
@@ -439,7 +435,7 @@ class QuotationKanbanTile extends StatelessWidget {
                             .first,
                         style: GoogleFonts.inter(
                           fontSize: 11,
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -565,14 +561,7 @@ class QuotationListTile extends StatelessWidget {
             color: isDark ? Colors.grey[850]! : Colors.grey[200]!,
             width: 0.5,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF000000).withOpacity(0.05),
-              offset: const Offset(0, 6),
-              blurRadius: 16,
-              spreadRadius: 2,
-            ),
-          ],
+          boxShadow: AppShadows.card,
         ),
         child: Padding(
           padding:
@@ -606,7 +595,7 @@ class QuotationListTile extends StatelessWidget {
                               quotation['partner_id'][1],
                               style: TextStyle(
                                 fontSize: 13,
-                                color: Colors.black54,
+                                color: isDark ? Colors.white60 : Colors.black54,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -637,7 +626,7 @@ class QuotationListTile extends StatelessWidget {
                         quotation['date_order'] ?? '--/--/--',
                         style: TextStyle(
                           fontSize: 13,
-                          color: Colors.black54,
+                          color: isDark ? Colors.white60 : Colors.black54,
                         ),
                       ),
                     ],
@@ -651,7 +640,7 @@ class QuotationListTile extends StatelessWidget {
                     'Total Amount',
                     style: TextStyle(
                       fontSize: 13,
-                      color: Colors.black54,
+                      color: isDark ? Colors.white60 : Colors.black54,
                     ),
                   ),
                   Consumer<OdooClientManager>(
@@ -694,7 +683,7 @@ class QuotationListTile extends StatelessWidget {
                         "$currencySymbol $totalAmount",
                         style: TextStyle(
                           fontSize: 13,
-                          color: Colors.black54,
+                          color: isDark ? Colors.white60 : Colors.black54,
                           fontWeight: FontWeight.bold,
                         ),
                         overflow: TextOverflow.ellipsis,
@@ -711,6 +700,7 @@ class QuotationListTile extends StatelessWidget {
     );
   }
 
+  /// Builds the state badge of the quotation tile, coloured through `StatusColors`.
   Widget _buildStatusBadge(bool isDark) {
     final statusColor = StatusColors.getStatusColor(quotation['state']?.toString());
     return StatusColors.buildStatusBadge(
@@ -722,7 +712,8 @@ class QuotationListTile extends StatelessWidget {
 }
 
 /// A tile widget representing a product in a quotation.
-/// Displays product name, quantity, unit price, total price, discount, and optional actions.
+/// Displays product name, quantity, unit price, total price, discount, and
+/// optional actions.
 class ProductListTile extends StatelessWidget {
   final String productName;
   final double quantity;
@@ -731,9 +722,12 @@ class ProductListTile extends StatelessWidget {
   final int? id;
   final double discount;
   final void Function()? onTap;
+  /// Called to move an optional product onto the order lines.
   final void Function()? onOptionalTap;
+  /// Line type; `optional` marks an optional product that can be added to the order.
   final String type;
   final int index;
+  /// Whether the tile is an optional product rather than an order line.
   final bool isOptional;
   final String currencySymbol;
 
@@ -759,34 +753,49 @@ class ProductListTile extends StatelessWidget {
       builder: (context, clientProvider, quotationProvider, child) {
         bool isProductAdded =
             quotationProvider.productlinedata.any((line) => line.id == id);
+        final isDark = Theme.of(context).brightness == Brightness.dark;
 
-        return InkWell(
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: AppTheme.surface(isDark),
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: AppTheme.cardBorder(isDark), width: 0.5),
+            boxShadow: AppShadows.card,
+          ),
+          child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding:
-                const EdgeInsets.symmetric(vertical: 10.0, horizontal: 12.0),
+            padding: const EdgeInsets.all(14),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  width: 45,
-                  height: 45,
-                  child: id != null
-                      ? OdooByteImage(
-                          model: 'product.product',
-                          recordId: id!,
-                          imageQuality: 'image_128',
-                          useNetworkImage: true,
-                          size: 45,
-                        )
-                      : ImagePlaceholder(
-                          shape: BoxShape.circle,
-                          size: 45,
-                          icon: Icons.image_not_supported,
-                          iconSize: 22,
-                          iconColor: Colors.black54,
-                          backgroundColor: Colors.grey[100]!,
-                        ),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: id != null
+                        ? OdooByteImage(
+                            model: 'product.product',
+                            recordId: id!,
+                            imageQuality: 'image_128',
+                            useNetworkImage: true,
+                            size: 40,
+                          )
+                        : ImagePlaceholder(
+                            shape: BoxShape.rectangle,
+                            size: 40,
+                            icon: Icons.image_not_supported,
+                            iconSize: 20,
+                            iconColor: Colors.black54,
+                            backgroundColor: Colors.grey[100]!,
+                          ),
+                  ),
                 ),
                 const SizedBox(width: 12),
 
@@ -798,8 +807,9 @@ class ProductListTile extends StatelessWidget {
                       Text(
                         productName,
                         style: TextStyle(
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
                           fontSize: 15,
+                          color: AppTheme.valueColor(isDark),
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -814,7 +824,7 @@ class ProductListTile extends StatelessWidget {
                             '$quantity Units',
                             style: TextStyle(
                               fontSize: 13,
-                              color: Colors.grey[700],
+                              color: AppTheme.secondaryLabelColor(isDark),
                             ),
                           ),
 
@@ -827,10 +837,10 @@ class ProductListTile extends StatelessWidget {
                           ),
 
                           Text(
-                            ' ${currencySymbol}${unitPrice.toStringAsFixed(2)}',
+                            ' $currencySymbol${unitPrice.toStringAsFixed(2)}',
                             style: TextStyle(
                               fontSize: 13,
-                              color: Colors.grey[700],
+                              color: AppTheme.secondaryLabelColor(isDark),
                             ),
                           ),
 
@@ -846,16 +856,20 @@ class ProductListTile extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 4, vertical: 1),
                               decoration: BoxDecoration(
-                                color: Colors.red[50],
-                                borderRadius: BorderRadius.circular(4),
+                                color: StatusColors.statusRed
+                                    .withValues(alpha: 0.12),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.xs),
                                 border: Border.all(
-                                    color: Colors.red[100]!, width: 0.5),
+                                    color: StatusColors.statusRed
+                                        .withValues(alpha: 0.3),
+                                    width: 0.5),
                               ),
                               child: Text(
                                 '$discount% off',
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 11,
-                                  color: Colors.red[700],
+                                  color: StatusColors.statusRed,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -874,11 +888,11 @@ class ProductListTile extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).primaryColor.withOpacity(0.1),
+                        color: Theme.of(context).primaryColor.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
-                        ' ${currencySymbol}${totalPrice.toStringAsFixed(2)}',
+                        ' $currencySymbol${totalPrice.toStringAsFixed(2)}',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -887,9 +901,9 @@ class ProductListTile extends StatelessWidget {
                       ),
                     ),
                     if (isProductAdded && type == 'optional') ...[
-                      Icon(
+                      const Icon(
                         Icons.shopping_cart_checkout,
-                        color: Colors.green,
+                        color: StatusColors.statusGreen,
                       )
                     ] else if (isOptional &&
                         type == 'optional' &&
@@ -906,6 +920,8 @@ class ProductListTile extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          ),
           ),
         );
       },

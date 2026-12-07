@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:mobo_crm/utils/snackbar.dart';
 import 'package:provider/provider.dart';
 
 import '../../Rating/review_service.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 
 /// A modal dialog that allows the user to edit/rename an existing CRM stage
@@ -30,8 +32,11 @@ class EditStageDialog extends StatefulWidget {
   State<EditStageDialog> createState() => _EditStageDialogState();
 }
 
+/// State for [EditStageDialog]: holds the name input and the in-flight flag while the stage is renamed.
 class _EditStageDialogState extends State<EditStageDialog> {
+  /// Controller for the stage name field, pre-filled with the current name.
   late TextEditingController _stageNameController;
+  /// Whether the update request is in flight; disables the button and shows its spinner.
   bool _isLoading = false;
 
   @override
@@ -81,23 +86,28 @@ class _EditStageDialogState extends State<EditStageDialog> {
       );
 
       if (success && mounted) {
+        final navigator = Navigator.of(context);
+        final parentContext = navigator.overlay!.context;
         CustomSnackbar.showSuccess(context,
             'Stage "${_stageNameController.text.trim()}" updated successfully!');
         await ReviewService().trackSignificantEvent();
-        final parentContext = Navigator.of(context).overlay!.context;
 
-        Navigator.of(context).pop();
+        navigator.pop();
 
         Future.delayed(const Duration(seconds: 3), () {
-          ReviewService().checkAndShowRating(parentContext);
+          if (parentContext.mounted) {
+            ReviewService().checkAndShowRating(parentContext);
+          }
         });
 
-        await opportunityProvider.getOpportunities(
-          context: context,
-          loading: true,
-        );
+        if (parentContext.mounted) {
+          await opportunityProvider.getOpportunities(
+            context: parentContext,
+            loading: true,
+          );
+        }
 
-        Navigator.of(context).pop();
+        navigator.pop();
       }
     } catch (e) {
       if (mounted) {
@@ -114,17 +124,21 @@ class _EditStageDialogState extends State<EditStageDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
       ),
       titlePadding: EdgeInsets.zero,
       title: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.only(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+          borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(16),
             topRight: Radius.circular(16),
           ),
@@ -137,7 +151,7 @@ class _EditStageDialogState extends State<EditStageDialog> {
                 'Edit Stage',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
-                  color: Colors.black,
+                  color: isDark ? Colors.white : Colors.black,
                   fontSize: 18,
                 ),
               ),
@@ -157,49 +171,17 @@ class _EditStageDialogState extends State<EditStageDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text.rich(
-              TextSpan(
-                text: 'Stage Name ',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey[700],
-                ),
-                children: const [
-                  TextSpan(
-                    text: '*',
-                    style: TextStyle(
-                      color: AppStyle.primaryColor,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
+            const FieldLabel('Stage Name', isRequired: true),
+            const SizedBox(height: 10),
             TextField(
               controller: _stageNameController,
               enabled: !_isLoading,
-              decoration: InputDecoration(
+              cursorColor: AppTheme.primaryColor,
+              decoration: AppTheme.fieldDecoration(
+                isDark,
                 hintText: 'Enter stage name',
-                hintStyle: TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey[500],
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: Colors.grey[300]!),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: Theme.of(context).primaryColor),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
               ),
-              style: TextStyle(fontSize: 14),
+              style: AppTheme.fieldValueStyle(isDark),
             ),
             const SizedBox(height: 24),
             Row(
@@ -256,7 +238,7 @@ class _EditStageDialogState extends State<EditStageDialog> {
                           : Text(
                               'Update Stage',
                               style: TextStyle(
-                                fontSize: 14,
+                                fontSize: 16,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),

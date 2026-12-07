@@ -11,6 +11,8 @@ import 'package:mobo_crm/screens/quotation/provider/quotebuilder_provider.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart';
 import 'package:provider/provider.dart';
 
+import '../../../utils/app_theme.dart';
+
 /// A widget that displays and manages the signature section of a quotation.
 ///
 /// This widget allows the user to:
@@ -19,7 +21,8 @@ import 'package:provider/provider.dart';
 /// - Upload or capture a signature image.
 ///
 /// It adapts the UI depending on whether the quotation is in edit mode
-/// ([QuotationFormProvider.isEdit]). If not in edit mode, it displays read-only information.
+/// ([QuotationFormProvider.isEdit]). If not in edit mode, it displays read-only
+/// information.
 class SignatureWidget extends StatefulWidget {
   const SignatureWidget({super.key});
 
@@ -38,6 +41,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final primaryColor = theme.primaryColor;
+    final isDark = theme.brightness == Brightness.dark;
 
     return Consumer4<QuotationFormProvider, OdooClientManager,
         QuoteBuilderProvider, QuotationViewProvider>(
@@ -47,7 +51,6 @@ class SignatureWidgetState extends State<SignatureWidget> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                /// Header: Signature Details
                 Container(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 18, vertical: 16),
@@ -60,8 +63,8 @@ class SignatureWidgetState extends State<SignatureWidget> {
                   child: Row(
                     children: [
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedPencilEdit02,
-                        color: Colors.grey[700]!,
+                        icon: HugeIcons.strokeRoundedSignature,
+                        color: isDark ? Colors.grey[300]! : Colors.grey[700]!,
                         size: 22,
                       ),
                       const SizedBox(width: 10),
@@ -70,7 +73,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey[900],
+                          color: isDark ? Colors.white : Colors.grey[900],
                           letterSpacing: -0.3,
                         ),
                       ),
@@ -79,12 +82,11 @@ class SignatureWidgetState extends State<SignatureWidget> {
                 ),
                 Divider(
                   height: 1,
-                  color: Colors.grey[200],
+                  color: isDark ? Colors.grey[700] : Colors.grey[200],
                   indent: 16,
                   endIndent: 16,
                 ),
 
-                /// Signed By and Signed On fields
                 Padding(
                   padding: const EdgeInsets.all(16.0),
                   child: Column(
@@ -95,6 +97,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
                               title: "Signed By",
                               controller: provider.signedByController,
                               hintText: "Signed By",
+                              onChanged: (_) => provider.isChanged = true,
                               isEditable: provider.isEdit)
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -102,7 +105,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                 Text(
                                   "Signed By",
                                   style: TextStyle(
-                                    color: Colors.grey[600],
+                                    color: isDark ? Colors.grey[400] : Colors.grey[600],
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -111,7 +114,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                       ? "None"
                                       : provider.signedByController.text,
                                   style: TextStyle(
-                                    color: Colors.black,
+                                    color: isDark ? Colors.white : Colors.black,
                                     fontWeight: FontWeight.normal,
                                     fontSize: 14,
                                   ),
@@ -125,8 +128,10 @@ class SignatureWidgetState extends State<SignatureWidget> {
                               isEditable: provider.isEdit,
                               onDateChanged: (value) {
                                 setState(() {
-                                  provider.formatDateSignature.text = value!;
+                                  provider.formatDateSignature.text =
+                                      value ?? '';
                                 });
+                                provider.isChanged = true;
                               },
                               hintText: "Signed On")
                           : Row(
@@ -135,7 +140,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                 Text(
                                   "Signed On",
                                   style: TextStyle(
-                                    color: Colors.grey[600],
+                                    color: isDark ? Colors.grey[400] : Colors.grey[600],
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -144,7 +149,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                       ? "None"
                                       : provider.formatDateSignature.text,
                                   style: TextStyle(
-                                    color: Colors.black,
+                                    color: isDark ? Colors.white : Colors.black,
                                     fontWeight: FontWeight.normal,
                                     fontSize: 14,
                                   ),
@@ -156,7 +161,6 @@ class SignatureWidgetState extends State<SignatureWidget> {
                   ),
                 ),
 
-                /// Signature upload area
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   child: Column(
@@ -169,7 +173,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
                             Text(
                               'Signature',
                               style: TextStyle(
-                                  color: Colors.black54,
+                                  color: isDark ? Colors.grey[400] : Colors.black54,
                                   fontSize: 14,
                                   fontWeight: FontWeight.normal),
                             ),
@@ -177,19 +181,20 @@ class SignatureWidgetState extends State<SignatureWidget> {
                         ),
                       ),
 
-                      /// Signature image container
                       Center(
                         child: Container(
                           width: double.infinity,
                           height: 200,
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: isDark ? Colors.grey[850] : Colors.white,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
                               color: provider.imageBase64 != null &&
                                       provider.imageBase64!.isNotEmpty
                                   ? primaryColor
-                                  : Colors.grey.shade300,
+                                  : (isDark
+                                      ? Colors.grey[700]!
+                                      : Colors.grey.shade300),
                               width: 1.5,
                             ),
                           ),
@@ -225,11 +230,11 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                               padding: const EdgeInsets.all(16),
                                               decoration: BoxDecoration(
                                                 color:
-                                                    primaryColor.withOpacity(0.1),
+                                                    primaryColor.withValues(alpha: 0.1),
                                                 shape: BoxShape.circle,
                                               ),
                                               child: Icon(
-                                                Icons.gesture_rounded,
+                                                HugeIcons.strokeRoundedSignature,
                                                 size: 40,
                                                 color: primaryColor,
                                               ),
@@ -240,7 +245,9 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                                   ? 'Tap to add signature'
                                                   : 'No signature added',
                                               style: TextStyle(
-                                                color: Colors.black,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : Colors.black,
                                                 fontWeight: FontWeight.normal,
                                                 fontSize: 15,
                                               ),
@@ -251,7 +258,9 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                                 'Upload an image of your signature',
                                                 style: TextStyle(
                                                     fontSize: 13,
-                                                    color: Colors.black54),
+                                                    color: isDark
+                                                        ? Colors.grey[400]
+                                                        : Colors.black54),
                                               ),
                                             ],
                                           ],
@@ -273,13 +282,15 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                               child: Container(
                                                 padding: const EdgeInsets.all(8),
                                                 decoration: BoxDecoration(
-                                                  color: Colors.white
-                                                      .withOpacity(0.9),
+                                                  color: (isDark
+                                                          ? Colors.grey[800]!
+                                                          : Colors.white)
+                                                      .withValues(alpha: 0.9),
                                                   shape: BoxShape.circle,
                                                 ),
                                                 child: const Icon(
                                                   Icons.delete_outline_rounded,
-                                                  color: Colors.redAccent,
+                                                  color: StatusColors.statusRed,
                                                   size: 22,
                                                 ),
                                               ),
@@ -297,8 +308,6 @@ class SignatureWidgetState extends State<SignatureWidget> {
                     ],
                   ),
                 ),
-
-                const SizedBox(height: 24),
               ],
             ),
         );

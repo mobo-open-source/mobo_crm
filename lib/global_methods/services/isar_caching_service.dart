@@ -37,6 +37,7 @@ import '../../screens/myActivities/mail/Isar/mail_activity_model_isar.dart';
 /// Note: This is an offline-first cache layer. Data should be synced with Odoo
 /// when online. Clearing methods are provided for logout / data reset scenarios.
 class IsarService {
+  /// The open Isar database; assigned by [init], so every other method needs [init] to have completed first.
   static late Isar _isar;
 
   /// Initializes the Isar database instance.
@@ -97,8 +98,6 @@ class IsarService {
   static Future<ChannelIsar?> getCachedChannel(int serverId) async {
     final data =
         await _isar.channelIsars.filter().serverIdEqualTo(serverId).findFirst();
-    if (data != null) {
-    } else {}
     return data;
   }
 
@@ -155,7 +154,7 @@ class IsarService {
         .findFirst();
     if (data != null) {
       await data.channel.load();
-    } else {}
+    }
     return data;
   }
 
@@ -164,8 +163,6 @@ class IsarService {
     final data = await _isar.chatMessageIsars.where().findAll();
     await Future.wait(data.map((message) async {
       await message.channel.load();
-      if (message.channel.value != null) {
-      } else {}
     }));
     return data;
   }
@@ -177,6 +174,9 @@ class IsarService {
     });
   }
 
+  /// Loads every cached chat message together with its channel and discards the result.
+  ///
+  /// It has no side effects on the stored data and nothing in the app calls it.
   static Future<void> debugIsarContent() async {
     final messages = await _isar.chatMessageIsars.where().findAll();
     for (var message in messages) {
@@ -209,8 +209,6 @@ class IsarService {
         .userIdEqualTo(userId)
         .findFirst();
 
-    if (data != null) {
-    } else {}
 
     return data;
   }
@@ -230,17 +228,20 @@ class IsarService {
     });
   }
 
+  /// Returns every cached activity of the activities screen.
   static Future<List<ActivityModelIsar>> getCachedActivities() async {
     final data = await _isar.activityModelIsars.where().findAll();
     return data;
   }
 
+  /// Deletes every cached activity of the activities screen.
   static Future<void> clearActivities() async {
     await _isar.writeTxn(() async {
       await _isar.activityModelIsars.clear();
     });
   }
 
+  /// Replaces all cached mail-activity groups (one per model, with its total, today, overdue and planned counts) with [groups].
   static Future<void> saveMailActivityGroups(
       List<MailActivityGroupIsar> groups) async {
     await _isar.writeTxn(() async {
@@ -249,12 +250,14 @@ class IsarService {
     });
   }
 
+  /// Returns every cached mail-activity group.
   static Future<List<MailActivityGroupIsar>>
       getCachedMailActivityGroups() async {
     final data = await _isar.mailActivityGroupIsars.where().findAll();
     return data;
   }
 
+  /// Deletes every cached mail-activity group.
   static Future<void> clearMailActivityGroups() async {
     await _isar.writeTxn(() async {
       await _isar.mailActivityGroupIsars.clear();
@@ -276,6 +279,7 @@ class IsarService {
     });
   }
 
+  /// Returns the cached mail activities that belong to the group [groupId].
   static Future<List<MailActivityIsar>> getCachedMailActivities(
       int groupId) async {
     final data = await _isar.mailActivityIsars
@@ -285,6 +289,7 @@ class IsarService {
     return data;
   }
 
+  /// Deletes the cached mail activities of the group [groupId].
   static Future<void> clearMailActivities(int groupId) async {
     await _isar.writeTxn(() async {
       await _isar.mailActivityIsars
@@ -294,12 +299,14 @@ class IsarService {
     });
   }
 
+  /// Deletes the cached mail activities of every group.
   static Future<void> clearAllMailActivities() async {
     await _isar.writeTxn(() async {
       await _isar.mailActivityIsars.clear();
     });
   }
 
+  /// Replaces the cached opportunity records used by the graph and pivot views with [items].
   static Future<void> saveOpportunitiesGraph(
       List<OpportunityModelIsarGraph> items) async {
     await _isar.writeTxn(() async {
@@ -308,18 +315,21 @@ class IsarService {
     });
   }
 
+  /// Returns the cached opportunity records used by the graph and pivot views.
   static Future<List<OpportunityModelIsarGraph>>
       getCachedOpportunitiesGraph() async {
     final data = await _isar.opportunityModelIsarGraphs.where().findAll();
     return data;
   }
 
+  /// Deletes the cached opportunity graph records (the list cache is cleared by [clearOpportunitiesCache]).
   static Future<void> clearOpportunities() async {
     await _isar.writeTxn(() async {
       await _isar.opportunityModelIsarGraphs.clear();
     });
   }
 
+  /// Replaces the cached lead records used by the graph and pivot views with [items].
   static Future<void> saveLeadsGraph(List<LeadModelIsarGraph> items) async {
     await _isar.writeTxn(() async {
       await _isar.leadModelIsarGraphs.clear();
@@ -327,17 +337,20 @@ class IsarService {
     });
   }
 
+  /// Returns the cached lead records used by the graph and pivot views.
   static Future<List<LeadModelIsarGraph>> getCachedLeadsGraph() async {
     final data = await _isar.leadModelIsarGraphs.where().findAll();
     return data;
   }
 
+  /// Deletes the cached lead graph records (the list cache is cleared by [clearLeadsCache]).
   static Future<void> clearLeads() async {
     await _isar.writeTxn(() async {
       await _isar.leadModelIsarGraphs.clear();
     });
   }
 
+  /// Replaces the cached opportunity list shown offline with [items].
   static Future<void> saveOpportunitiesCache(
       List<OpportunityModelIsarCache> items) async {
     await _isar.writeTxn(() async {
@@ -346,18 +359,21 @@ class IsarService {
     });
   }
 
+  /// Returns the cached opportunity list shown offline.
   static Future<List<OpportunityModelIsarCache>>
       getCachedOpportunitiesCache() async {
     final data = await _isar.opportunityModelIsarCaches.where().findAll();
     return data;
   }
 
+  /// Deletes the cached opportunity list.
   static Future<void> clearOpportunitiesCache() async {
     await _isar.writeTxn(() async {
       await _isar.opportunityModelIsarCaches.clear();
     });
   }
 
+  /// Replaces the cached lead list shown offline with [items].
   static Future<void> saveLeadsCache(List<LeadsModelIsarCache> items) async {
     await _isar.writeTxn(() async {
       await _isar.leadsModelIsarCaches.clear();
@@ -365,17 +381,20 @@ class IsarService {
     });
   }
 
+  /// Returns the cached lead list shown offline.
   static Future<List<LeadsModelIsarCache>> getLeadsCache() async {
     final data = await _isar.leadsModelIsarCaches.where().findAll();
     return data;
   }
 
+  /// Deletes the cached lead list.
   static Future<void> clearLeadsCache() async {
     await _isar.writeTxn(() async {
       await _isar.leadsModelIsarCaches.clear();
     });
   }
 
+  /// Replaces the cached activity type names with [activityNames].
   static Future<void> saveActivityNames(List<String> activityNames) async {
     final activityObjects = activityNames
         .map((name) => ActivityOpportunityModelIsar()..name = name)
@@ -387,12 +406,14 @@ class IsarService {
     });
   }
 
+  /// Returns the cached activity type names.
   static Future<List<String>> getActivityNames() async {
     final data = await _isar.activityOpportunityModelIsars.where().findAll();
     final names = data.map((e) => e.name).toList();
     return names;
   }
 
+  /// Deletes the cached activity type names.
   static Future<void> clearActivityNames() async {
     await _isar.writeTxn(() async {
       await _isar.activityOpportunityModelIsars.clear();
@@ -417,24 +438,25 @@ class IsarService {
     });
   }
 
+  /// Returns the cached form data of the lead with Odoo id [leadId], or null when none is cached.
   static Future<LeadFormDataModel?> getLeadFormData(int leadId) async {
     final data = await _isar.leadFormDataModels
         .filter()
         .leadIdEqualTo(leadId)
         .findFirst();
 
-    if (data != null) {
-    } else {}
 
     return data;
   }
 
+  /// Deletes every cached lead form record.
   static Future<void> clearLeadFormData() async {
     await _isar.writeTxn(() async {
       await _isar.leadFormDataModels.clear();
     });
   }
 
+  /// Replaces the `crm.lead` items cached at app start-up (see `initilisation.dart`) with [leads].
   static Future<void> saveLeads(List<LeadItemModel> leads) async {
     await _isar.writeTxn(() async {
       await _isar.leadItemModels.clear();
@@ -442,6 +464,7 @@ class IsarService {
     });
   }
 
+  /// Replaces the `res.partner` items cached at app start-up with [customers].
   static Future<void> saveCustomers(List<CustomerItemModel> customers) async {
     await _isar.writeTxn(() async {
       await _isar.customerItemModels.clear();
@@ -449,26 +472,31 @@ class IsarService {
     });
   }
 
+  /// Returns the `crm.lead` items cached at app start-up.
   static Future<List<LeadItemModel>> getLeads() async {
     return await _isar.leadItemModels.where().findAll();
   }
 
+  /// Returns the `res.partner` items cached at app start-up.
   static Future<List<CustomerItemModel>> getCustomers() async {
     return await _isar.customerItemModels.where().findAll();
   }
 
+  /// Deletes the lead items saved by [saveLeads].
   static Future<void> clearInitLeads() async {
     await _isar.writeTxn(() async {
       await _isar.leadItemModels.clear();
     });
   }
 
+  /// Deletes the customer items saved by [saveCustomers].
   static Future<void> clearCustomers() async {
     await _isar.writeTxn(() async {
       await _isar.customerItemModels.clear();
     });
   }
 
+  /// Replaces the cached `crm.tag` records with [tags].
   static Future<void> saveLeadTags(List<LeadTagModelIsar> tags) async {
     await _isar.writeTxn(() async {
       await _isar.leadTagModelIsars.clear();
@@ -476,11 +504,13 @@ class IsarService {
     });
   }
 
+  /// Returns every cached `crm.tag` record.
   static Future<List<LeadTagModelIsar>> getCachedLeadTags() async {
     final data = await _isar.leadTagModelIsars.where().findAll();
     return data;
   }
 
+  /// Returns the cached `crm.tag` records whose Odoo ids are in [serverIds].
   static Future<List<LeadTagModelIsar>> getCachedLeadTagsById(
       List<int> serverIds) async {
     final results = await _isar.leadTagModelIsars
@@ -490,12 +520,14 @@ class IsarService {
     return results;
   }
 
+  /// Deletes every cached `crm.tag` record.
   static Future<void> clearLeadTags() async {
     await _isar.writeTxn(() async {
       await _isar.leadTagModelIsars.clear();
     });
   }
 
+  /// Replaces the cached grouped quotation summaries with [items].
   static Future<void> saveQuoteGroupData(
       List<QuotationGroupDataIsar> items) async {
     await _isar.writeTxn(() async {
@@ -504,17 +536,20 @@ class IsarService {
     });
   }
 
+  /// Returns the cached grouped quotation summaries.
   static Future<List<QuotationGroupDataIsar>> getCachedQuoteGroupData() async {
     final data = await _isar.quotationGroupDataIsars.where().findAll();
     return data;
   }
 
+  /// Deletes the cached grouped quotation summaries.
   static Future<void> clearQuoteGroupData() async {
     await _isar.writeTxn(() async {
       await _isar.quotationGroupDataIsars.clear();
     });
   }
 
+  /// Replaces the cached quotation list with [items].
   static Future<void> saveQuotations(List<QuotationModelIsar> items) async {
     await _isar.writeTxn(() async {
       await _isar.quotationModelIsars.clear();
@@ -522,17 +557,20 @@ class IsarService {
     });
   }
 
+  /// Returns the cached quotation list.
   static Future<List<QuotationModelIsar>> getCachedQuotations() async {
     final data = await _isar.quotationModelIsars.where().findAll();
     return data;
   }
 
+  /// Deletes the cached quotation list.
   static Future<void> clearQuotations() async {
     await _isar.writeTxn(() async {
       await _isar.quotationModelIsars.clear();
     });
   }
 
+  /// Replaces the cached `res.currency` symbols with [list].
   static Future<void> saveCurrencySymbols(List<CurrencySymbolIsar> list) async {
     await _isar.writeTxn(() async {
       await _isar.currencySymbolIsars.clear();
@@ -540,6 +578,7 @@ class IsarService {
     });
   }
 
+  /// Returns the cached currency symbols keyed by `res.currency` id, skipping entries without an id or symbol.
   static Future<Map<int, String>> getCurrencySymbols() async {
     final symbols = await _isar.currencySymbolIsars.where().findAll();
     return {
@@ -548,6 +587,9 @@ class IsarService {
     };
   }
 
+  /// Saves or updates a cached sale order header.
+  ///
+  /// Upserts based on `serverId`.
   static Future<void> saveSaleOrder(SaleOrderIsarCache saleOrder) async {
     await _isar.writeTxn(() async {
       final existing = await _isar.saleOrderIsarCaches
@@ -563,29 +605,31 @@ class IsarService {
     });
   }
 
+  /// Returns the cached header of the sale order with Odoo id [saleOrderId], or null when none is cached.
   static Future<SaleOrderIsarCache?> getSaleOrder(int saleOrderId) async {
     final data = await _isar.saleOrderIsarCaches
         .filter()
         .serverIdEqualTo(saleOrderId)
         .findFirst();
 
-    if (data != null) {
-    } else {}
 
     return data;
   }
 
+  /// Returns every cached sale order header.
   static Future<List<SaleOrderIsarCache>> getAllSaleOrders() async {
     final data = await _isar.saleOrderIsarCaches.where().findAll();
     return data;
   }
 
+  /// Deletes every cached sale order header.
   static Future<void> clearSaleOrders() async {
     await _isar.writeTxn(() async {
       await _isar.saleOrderIsarCaches.clear();
     });
   }
 
+  /// Replaces the cached lines of the sale order [saleOrderId] with [orderLines].
   static Future<void> saveSaleOrderLines(
       int saleOrderId, List<SaleOrderLineIsarCache> orderLines) async {
     await _isar.writeTxn(() async {
@@ -597,6 +641,7 @@ class IsarService {
     });
   }
 
+  /// Returns the cached lines of the sale order [saleOrderId].
   static Future<List<SaleOrderLineIsarCache>> getSaleOrderLines(
       int saleOrderId) async {
     final data = await _isar.saleOrderLineIsarCaches
@@ -606,11 +651,13 @@ class IsarService {
     return data;
   }
 
+  /// Returns the cached lines of every sale order.
   static Future<List<SaleOrderLineIsarCache>> getAllSaleOrderLines() async {
     final data = await _isar.saleOrderLineIsarCaches.where().findAll();
     return data;
   }
 
+  /// Deletes the cached lines of the sale order [saleOrderId].
   static Future<void> clearSaleOrderLines(int saleOrderId) async {
     await _isar.writeTxn(() async {
       await _isar.saleOrderLineIsarCaches
@@ -620,12 +667,14 @@ class IsarService {
     });
   }
 
+  /// Deletes the cached lines of every sale order.
   static Future<void> clearAllSaleOrderLines() async {
     await _isar.writeTxn(() async {
       await _isar.saleOrderLineIsarCaches.clear();
     });
   }
 
+  /// Replaces the cached optional products of the sale order [saleOrderId] with [options].
   static Future<void> saveSaleOrderOptions(
       int saleOrderId, List<SaleOrderOptionIsarCache> options) async {
     await _isar.writeTxn(() async {
@@ -637,6 +686,7 @@ class IsarService {
     });
   }
 
+  /// Returns the cached optional products of the sale order [saleOrderId].
   static Future<List<SaleOrderOptionIsarCache>> getSaleOrderOptions(
       int saleOrderId) async {
     final data = await _isar.saleOrderOptionIsarCaches
@@ -646,11 +696,13 @@ class IsarService {
     return data;
   }
 
+  /// Returns the cached optional products of every sale order.
   static Future<List<SaleOrderOptionIsarCache>> getAllSaleOrderOptions() async {
     final data = await _isar.saleOrderOptionIsarCaches.where().findAll();
     return data;
   }
 
+  /// Deletes the cached optional products of the sale order [saleOrderId].
   static Future<void> clearSaleOrderOptions(int saleOrderId) async {
     await _isar.writeTxn(() async {
       await _isar.saleOrderOptionIsarCaches
@@ -660,6 +712,7 @@ class IsarService {
     });
   }
 
+  /// Deletes the cached optional products of every sale order.
   static Future<void> clearAllSaleOrderOptions() async {
     await _isar.writeTxn(() async {
       await _isar.saleOrderOptionIsarCaches.clear();
@@ -719,6 +772,7 @@ class IsarService {
     };
   }
 
+  /// Deletes the cached header, lines and optional products of the sale order [saleOrderId] in one transaction.
   static Future<void> clearSaleOrderComplete(int saleOrderId) async {
     await _isar.writeTxn(() async {
       await _isar.saleOrderIsarCaches
@@ -736,6 +790,7 @@ class IsarService {
     });
   }
 
+  /// Deletes every cached sale order header, line and optional product in one transaction.
   static Future<void> clearAllSaleOrderData() async {
     await _isar.writeTxn(() async {
       await _isar.saleOrderIsarCaches.clear();
@@ -744,6 +799,9 @@ class IsarService {
     });
   }
 
+  /// Saves or updates the cached customer list entries in [items].
+  ///
+  /// Upserts each entry based on `serverId`, so entries not in [items] are kept.
   static Future<void> saveCustomersList(
       List<CustomerListDataIsar> items) async {
     await _isar.writeTxn(() async {
@@ -761,17 +819,22 @@ class IsarService {
     });
   }
 
+  /// Returns the cached customer list entries.
   static Future<List<CustomerListDataIsar>> getCustomersList() async {
     final data = await _isar.customerListDataIsars.where().findAll();
     return data;
   }
 
+  /// Deletes every cached customer list entry.
   static Future<void> clearCustomersList() async {
     await _isar.writeTxn(() async {
       await _isar.customerListDataIsars.clear();
     });
   }
 
+  /// Saves or updates the cached form data of one customer.
+  ///
+  /// Upserts based on `serverId`.
   static Future<void> saveCustomerFormData(
       CustomerFormIsarCache customer) async {
     await _isar.writeTxn(() async {
@@ -788,18 +851,18 @@ class IsarService {
     });
   }
 
+  /// Returns the cached form data of the customer with Odoo id [customerId], or null when none is cached.
   static Future<CustomerFormIsarCache?> getCustomerData(int customerId) async {
     final data = await _isar.customerFormIsarCaches
         .filter()
         .serverIdEqualTo(customerId)
         .findFirst();
 
-    if (data != null) {
-    } else {}
 
     return data;
   }
 
+  /// Deletes every cached customer form record.
   static Future<void> clearCustomerData() async {
     await _isar.writeTxn(() async {
       await _isar.customerFormIsarCaches.clear();

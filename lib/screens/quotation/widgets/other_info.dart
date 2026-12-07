@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/global_methods/widgets/date_picker/custom_date_picker.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/future_single_selection_textfield.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/multi_select_textfield.dart';
@@ -17,6 +17,7 @@ import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart
 import 'package:provider/provider.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../utils/app_theme.dart';
 
 /// A screen widget that displays and manages additional information for a quotation.
 ///
@@ -24,9 +25,11 @@ import '../../../core/company/session/company_session_manager.dart';
 /// various optional and metadata fields associated with a quotation, including sales,
 /// invoicing, shipping, and tracking information.
 ///
-/// This widget supports both editable and read-only modes based on the [QuotationFormProvider.isEdit]
+/// This widget supports both editable and read-only modes based on the
+/// [QuotationFormProvider.isEdit]
 /// and [QuotationFormProvider.isAbsorbed] flags. It integrates with multiple providers to
-/// fetch dynamic data such as salespersons, sales teams, fiscal positions, journals, campaigns,
+/// fetch dynamic data such as salespersons, sales teams, fiscal positions,
+/// journals, campaigns,
 /// sources, mediums, and tags.
 ///
 /// The widget leverages custom reusable components such as:
@@ -76,18 +79,22 @@ import '../../../core/company/session/company_session_manager.dart';
 ///   asynchronously using provider methods.
 /// - Provides fallback display values ("None") when no data is available.
 class OtherInfoScreen extends StatefulWidget {
+  /// Optional callback intended to report edits to the parent; it is not
+  /// currently invoked.
   final VoidCallback? onFormChanged;
 
-  /// Creates an instance of [OtherInfoScreen].
   const OtherInfoScreen({super.key, this.onFormChanged});
 
   @override
   State<OtherInfoScreen> createState() => _OtherInfoScreenState();
 }
 
+/// State for [OtherInfoScreen]; builds the sales, delivery, invoicing and
+/// tracking sections of the quotation form.
 class _OtherInfoScreenState extends State<OtherInfoScreen> {
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Consumer4<QuotationFormProvider, OdooClientManager,
             QuoteBuilderProvider, QuotationViewProvider>(
         builder: (context, provider, clientprovider, quotebuilderprovider,
@@ -109,7 +116,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                 children: [
                   HugeIcon(
                     icon: HugeIcons.strokeRoundedInformationCircle,
-                    color: Colors.grey[700]!,
+                    color: isDark ? Colors.grey[400]! : Colors.grey[700]!,
                     size: 22,
                   ),
                   const SizedBox(width: 10),
@@ -118,7 +125,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
-                      color: Colors.grey[900],
+                      color: isDark ? Colors.grey[300] : Colors.grey[900],
                       letterSpacing: -0.3,
                     ),
                   ),
@@ -127,7 +134,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
             ),
             Divider(
               height: 1,
-              color: Colors.grey[200],
+              color: isDark ? Colors.grey[700] : Colors.grey[200],
               indent: 16,
               endIndent: 16,
             ),
@@ -140,30 +147,22 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                   const SizedBox(height: 20),
                   if (clientprovider.salesPersonItem.isNotEmpty) ...[
                     if (provider.isEdit) ...[
-                      Text(
-                        "Sales person",
-                        style: TextStyle(
-                          color: Colors.grey[600],
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      SizedBox(
-                        height: 10,
-                      ),
+                      const FieldLabel("Sales person"),
+                      const SizedBox(height: 10),
                       SingleSelectSearchableDropdown<SalesPersonItem>(
                           isEditable: provider.isEdit,
                           items: clientprovider.salesPersonItem,
                           displayText: (item) => item.name,
                           hasImage: true,
-                          initialValue: provider.orderpersonValue != null
-                              ? clientprovider.salesPersonItem.firstWhere(
-                                (item) => item.id == provider.orderpersonValue,
-                          )
-                              : null,
+                          initialValue: clientprovider.salesPersonItem
+                              .where(
+                                  (item) => item.id == provider.orderpersonValue)
+                              .firstOrNull,
                           imageUrl: (item) {
                             return "${clientprovider.url}/web/image/res.users/${item.id}/avatar_128";
                           },
                           httpHeaders: (item) => {
+                            ...CompanySessionManager.skipSessionRotationHeader,
                             "Cookie":
                             "session_id=${clientprovider.currentsession!.sessionId}",
                           },
@@ -177,6 +176,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                                 provider.orderpersonValue = null;
                               });
                             }
+                            provider.isChanged = true;
                           },
                           hintText: "Sales Person"),
                     ] else ...[
@@ -186,7 +186,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                           Text(
                             "Sales person",
                             style: TextStyle(
-                              color: Colors.grey[600],
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -202,11 +202,10 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                                   teamid: null,
                                   teamName: ''),
                             )
-                                ?.name ??
-                                'None'
+                                .name
                                 : 'None',
                             style: TextStyle(
-                              color: Colors.black,
+                              color: isDark ? Colors.white : Colors.black,
                               fontWeight: FontWeight.normal,
                               fontSize: 14,
                             ),
@@ -216,30 +215,20 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                       ),
                     ],
                     SizedBox(
-                      height: 20,
+                      height: 10,
                     ),
                   ],
                   if (clientprovider.salesTeams.isNotEmpty) ...[
                     if (provider.isEdit) ...[
-                      Text(
-                        "Sales Team",
-                        style: TextStyle(
-                          color: AppColors().subHeading,
-                          fontSize: 16,
-                        ),
-                      ),
-                      SizedBox(
-                        height: 10,
-                      ),
+                      const FieldLabel("Sales Team"),
+                      const SizedBox(height: 10),
                       SingleSelectSearchableDropdown<SalesTeam>(
                           isEditable: provider.isEdit,
                           items: clientprovider.salesTeams,
                           displayText: (item) => item.name,
-                          initialValue: provider.selectedTeamId != null
-                              ? clientprovider.salesTeams.firstWhere(
-                                (item) => item.id == provider.selectedTeamId,
-                          )
-                              : null,
+                          initialValue: clientprovider.salesTeams
+                              .where((item) => item.id == provider.selectedTeamId)
+                              .firstOrNull,
                           onSelectionChanged: (selected) {
                             if (selected != null) {
                               setState(() {
@@ -250,6 +239,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                                 provider.selectedTeamId = null;
                               });
                             }
+                            provider.isChanged = true;
                           },
                           hintText: "Sales Team"),
                     ] else ...[
@@ -259,7 +249,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                           Text(
                             "Sales Team",
                             style: TextStyle(
-                              color: Colors.grey[600],
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -273,7 +263,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                                 .name
                                 : 'None',
                             style: TextStyle(
-                              color: Colors.black,
+                              color: isDark ? Colors.white : Colors.black,
                               fontWeight: FontWeight.normal,
                               fontSize: 14,
                             ),
@@ -295,6 +285,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                               setState(() {
                                 provider.onlineSignature = value!;
                               });
+                              provider.isChanged = true;
                             }
                           },
                         )
@@ -304,7 +295,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                             Text(
                               'Online Signature',
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -313,7 +304,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: Colors.grey[800],
+                                color: isDark ? Colors.grey[300] : Colors.grey[800],
                               ),
                             ),
                           ],
@@ -326,6 +317,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                               setState(() {
                                 provider.onlinePayment = value!;
                               });
+                              provider.isChanged = true;
                             }
                           },
                           label: 'Online Payment',
@@ -338,7 +330,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                             Text(
                               'Online Payment',
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -347,7 +339,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: Colors.grey[800],
+                                color: isDark ? Colors.grey[300] : Colors.grey[800],
                               ),
                             ),
                           ],
@@ -360,6 +352,8 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                       title: "Reference",
                       controller: provider.referenceController,
                       hintText: "Reference",
+                      onChanged: (_) => provider.isChanged = true,
+                      bottomPadding: 0,
                       isEditable: provider.isEdit)
                       : Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -367,7 +361,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                       Text(
                         "Reference",
                         style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -376,7 +370,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                             ? "None"
                             : provider.referenceController.text,
                         style: TextStyle(
-                          color: Colors.black,
+                          color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
                           fontSize: 14,
                         ),
@@ -389,16 +383,8 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                       height: 10,
                     ),
                     if (provider.isEdit) ...[
-                      Text(
-                        "Tags",
-                        style: TextStyle(
-                          color: Colors.grey[600],
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      SizedBox(
-                        height: 10,
-                      ),
+                      const FieldLabel("Tags"),
+                      const SizedBox(height: 10),
                       MultiSelectSearchableDropdown<LeadTag>(
                           idSelector: (item) => item.id,
                           iseditable: provider.isEdit,
@@ -426,7 +412,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                             child: Text(
                               "Tags",
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -446,19 +432,12 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                                   return Container(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 10, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFCE7EE),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: const Color(0xFFC03355).withValues(alpha: 0.35),
-                                        width: 1,
-                                      ),
-                                    ),
+                                    decoration: AppTheme.tagDecoration(isDark),
                                     child: Text(
                                       tag.name,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
-                                        color: Color(0xFFC03355),
+                                        color: AppTheme.tagForeground(isDark),
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
@@ -481,22 +460,18 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                     height: 20,
                   ),
                   if (provider.isEdit) ...[
-                    Text(
-                      "Fiscal Position",
-                      style: TextStyle(
-                        color: AppColors().subHeading,
-                        fontSize: 16,
-                      ),
-                    ),
-                    SizedBox(
-                      height: 10,
-                    ),
+                    const FieldLabel("Fiscal Position"),
+                    const SizedBox(height: 10),
                     SingleSelectSearchableFuture<FiscalPosition>(
                       initialValue: provider.selectedFiscalId,
                       items: [],
                       idSelector: (fiscal) => fiscal.id,
                       displayText: (fiscal) => fiscal.name,
-                      onSelectionChanged: (fiscal) {},
+                      onSelectionChanged: (fiscal) {
+                        // null when cleared.
+                        setState(() => provider.selectedFiscalId = fiscal);
+                        provider.isChanged = true;
+                      },
                       hintText: 'Select a Fiscal Position',
                       onEmptyItemsFetch: () async {
                         final fiscalresponse =
@@ -531,14 +506,14 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                         Text(
                           "Fiscal Position",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         Text(
                           provider.selectedFiscalId?.name ?? "None",
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -551,29 +526,17 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                     height: 10,
                   ),
                   if (provider.isEdit) ...[
-                    Text(
-                      "Invoice Journal",
-                      style: TextStyle(
-                        color: AppColors().subHeading,
-                        fontSize: 16,
-                      ),
-                    ),
-                    SizedBox(
-                      height: 10,
-                    ),
+                    const FieldLabel("Invoice Journal"),
+                    const SizedBox(height: 10),
                     SingleSelectSearchableFuture<AccountJournal>(
                       initialValue: provider.journalId,
                       items: [],
                       idSelector: (journal) => journal.id,
                       displayText: (journal) => journal.name,
                       onSelectionChanged: (journal) {
-                        if (journal != null) {
-                          setState(() {
-                            provider.journalId = journal;
-                          });
-                        } else {
-                          provider.journalId = null;
-                        }
+                        // null when cleared.
+                        setState(() => provider.journalId = journal);
+                        provider.isChanged = true;
                       },
                       hintText: 'Select a Invoice Journal',
                       onEmptyItemsFetch: () async {
@@ -611,14 +574,14 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                         Text(
                           "Invoice Journal",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         Text(
                           provider.journalId?.name ?? "None",
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -631,22 +594,15 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                   const SectionTitle(title: 'Shipping'),
                   const SizedBox(height: 20),
                   if (provider.isEdit) ...[
-                    Text(
-                      "Delivery Date",
-                      style: TextStyle(
-                        color: AppColors().subHeading,
-                        fontSize: 16,
-                      ),
-                    ),
-                    SizedBox(
-                      height: 10,
-                    ),
+                    const FieldLabel("Delivery Date"),
+                    const SizedBox(height: 10),
                     CustomDatePickerField(
                         isEditable: provider.isEdit && provider.isAbsorbed == false,
                         onDateChanged: (value) {
                           setState(() {
-                            provider.formatDateDelivery.text = value!;
+                            provider.formatDateDelivery.text = value ?? '';
                           });
+                          provider.isChanged = true;
                         },
                         hintText: "Delivery Date"),
                   ] else ...[
@@ -656,7 +612,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                         Text(
                           "Delivery Date",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -665,7 +621,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                               ? "None"
                               : provider.formatDateDelivery.text,
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -682,6 +638,8 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                         title: 'Source Document',
                         controller: provider.documentController,
                         hintText: 'Source Document',
+                        onChanged: (_) => provider.isChanged = true,
+                        bottomPadding: 10,
                         isEditable: provider.isEdit)
                   ] else ...[
                     Row(
@@ -690,7 +648,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                         Text(
                           "Source Document",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -699,7 +657,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                               ? "None"
                               : provider.documentController.text,
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -709,40 +667,26 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                     ),
                   ],
                   if (clientprovider.leadItems.isNotEmpty) ...[
-                    SizedBox(
-                      height: 10,
-                    ),
-                    if (provider.isEdit) ...[
-                      Text(
-                        "Opportunity",
-                        style: TextStyle(
-                          color: AppColors().subHeading,
-                          fontSize: 16,
-                        ),
-                      ),
-                      SizedBox(
+                    if (!provider.isEdit)
+                      const SizedBox(
                         height: 10,
                       ),
+                    if (provider.isEdit) ...[
+                      const FieldLabel("Opportunity"),
+                      const SizedBox(height: 10),
                       SingleSelectSearchableDropdown<LeadItem>(
                           isEditable: provider.isEdit,
                           items: clientprovider.leadItems,
                           displayText: (item) => item.name!,
-                          initialValue: provider.currentopportunityId != null
-                              ? clientprovider.leadItems.firstWhere(
-                                (item) => item.id == provider.currentopportunityId,
-                          )
-                              : null,
-                          onSelectionChanged: (selected) {
-                            if (selected != null) {
-                              setState(() {
-                                provider.currentopportunityId = selected.id;
-                              });
-                            } else {
-                              setState(() {
-                                provider.currentopportunityId = null;
-                              });
-                            }
-                          },
+                          // The lists are loaded once per session and can miss
+                          // the record; an empty pick beats a blank screen.
+                          initialValue: clientprovider.leadItems
+                              .where((item) =>
+                                  item.id == provider.currentopportunityId)
+                              .firstOrNull,
+                          // null when cleared.
+                          onSelectionChanged: (selected) =>
+                              provider.setOpportunityId(selected?.id),
                           hintText: "Opportunity"),
                     ] else ...[
                       Row(
@@ -751,7 +695,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                           Text(
                             "Opportunity",
                             style: TextStyle(
-                              color: Colors.grey[600],
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -775,7 +719,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                                 'None'
                                 : 'None',
                             style: TextStyle(
-                              color: Colors.black,
+                              color: isDark ? Colors.white : Colors.black,
                               fontWeight: FontWeight.normal,
                               fontSize: 14,
                             ),
@@ -789,13 +733,8 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                     ),
                   ],
                   if (provider.isEdit) ...[
-                    Text(
-                      "Campaign",
-                      style: TextStyle(fontSize: 16, color: AppColors().subHeading),
-                    ),
-                    SizedBox(
-                      height: 10,
-                    ),
+                    const FieldLabel("Campaign"),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -805,11 +744,9 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                             idSelector: (item) => item.id,
                             displayText: (campaign) => campaign.name,
                             onSelectionChanged: (campaign) {
-                              setState(() {
-                                if (campaign != null) {
-                                  provider.selectedcampaignId = campaign;
-                                }
-                              });
+                              // null when cleared.
+                              setState(() => provider.selectedcampaignId = campaign);
+                              provider.isChanged = true;
                             },
                             hintText: 'Select a campaign',
                             onEmptyItemsFetch: () async {
@@ -828,14 +765,14 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                         Text(
                           "Campaign",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         Text(
                           provider.selectedcampaignId?.name ?? "None",
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -848,13 +785,8 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                     height: 10,
                   ),
                   if (provider.isEdit) ...[
-                    Text(
-                      "Source",
-                      style: TextStyle(fontSize: 16, color: AppColors().subHeading),
-                    ),
-                    SizedBox(
-                      height: 10,
-                    ),
+                    const FieldLabel("Source"),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -864,11 +796,9 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                             idSelector: (item) => item.id,
                             displayText: (source) => source.name,
                             onSelectionChanged: (source) {
-                              setState(() {
-                                if (source != null) {
-                                  provider.selectedSourceId = source;
-                                }
-                              });
+                              // null when cleared.
+                              setState(() => provider.selectedSourceId = source);
+                              provider.isChanged = true;
                             },
                             hintText: 'Select a Source',
                             onEmptyItemsFetch: () async {
@@ -887,14 +817,14 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                         Text(
                           "Source",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         Text(
                           provider.selectedSourceId?.name ?? "None",
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -907,13 +837,8 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                     height: 10,
                   ),
                   if (provider.isEdit) ...[
-                    Text(
-                      "Medium",
-                      style: TextStyle(fontSize: 16, color: AppColors().subHeading),
-                    ),
-                    SizedBox(
-                      height: 10,
-                    ),
+                    const FieldLabel("Medium"),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -923,11 +848,9 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                             idSelector: (item) => item.id,
                             displayText: (medium) => medium.name,
                             onSelectionChanged: (medium) {
-                              setState(() {
-                                if (medium != null) {
-                                  provider.selectedMediumId = medium;
-                                }
-                              });
+                              // null when cleared.
+                              setState(() => provider.selectedMediumId = medium);
+                              provider.isChanged = true;
                             },
                             hintText: 'Select a Medium',
                             onEmptyItemsFetch: () async {
@@ -946,14 +869,14 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                         Text(
                           "Medium",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         Text(
                           provider.selectedMediumId?.name ?? "None",
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -962,9 +885,6 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                       ],
                     ),
                   ],
-                  SizedBox(
-                    height: 20,
-                  ),
                 ],
               ),
             ),

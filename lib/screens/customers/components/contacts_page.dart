@@ -4,6 +4,7 @@ import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/customers/provider/customer_form_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:mobo_crm/core/company/session/company_session_manager.dart';
 
 /// A widget that displays a list of child contacts associated with a customer.
 ///
@@ -34,6 +35,7 @@ class ChildContactsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = Provider.of<CustomerFormProvider>(context);
     final odooProvider = Provider.of<OdooClientManager>(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (provider.childContacts.isEmpty) {
       return const Center(
@@ -59,6 +61,7 @@ class ChildContactsList extends StatelessWidget {
                   imageUrl:
                       "${odooProvider.url}/web/image/res.partner/${contact['id']}/image_128",
                   httpHeaders: {
+                    ...CompanySessionManager.skipSessionRotationHeader,
                     "Cookie":
                         "session_id=${odooProvider.currentsession!.sessionId}",
                   },
@@ -94,10 +97,10 @@ class ChildContactsList extends StatelessWidget {
                   children: [
                     Text(
                       contact['name'] ?? 'Unknown',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: Colors.black87,
+                        color: isDark ? Colors.white : Colors.black87,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -107,7 +110,7 @@ class ChildContactsList extends StatelessWidget {
                           : 'No email',
                       style: TextStyle(
                         fontSize: 13,
-                        color: Colors.grey[600],
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -117,7 +120,7 @@ class ChildContactsList extends StatelessWidget {
                           : 'No phone',
                       style: TextStyle(
                         fontSize: 13,
-                        color: Colors.grey[600],
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
                       ),
                     ),
                   ],

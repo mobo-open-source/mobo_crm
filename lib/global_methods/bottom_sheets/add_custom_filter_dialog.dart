@@ -12,10 +12,15 @@ import '../../utils/globals.dart';
 ///
 /// Used to build domain-like filters for Odoo models (e.g. sale.order, crm.lead, etc.).
 class CustomFilterRule {
+  /// Technical name of the Odoo field being filtered; empty until the user picks one.
   String field;
+  /// Odoo domain operator (`ilike`, `=`, `>`, `in`, ...) applied to [field].
   String operator;
+  /// Value to compare against; its type depends on [fieldType] (text, number, date string, selection key or record id).
   dynamic value;
+  /// Odoo field type of [field] (`char`, `integer`, `date`, `many2one`, ...), which decides the operators and input offered.
   String fieldType;
+  /// Selectable `{id, name}` choices for selection, relational and boolean fields, or null when the field takes free input.
   List<Map<String, dynamic>>? fieldOptions;
 
   CustomFilterRule({
@@ -62,13 +67,13 @@ class AddCustomFilterDialog extends StatefulWidget {
   final String model;
 
   const AddCustomFilterDialog({
-    Key? key,
+    super.key,
     required this.onApply,
     required this.client,
     required this.session,
     this.primaryColor = AppStyle.primaryColor,
     this.model = 'sale.order',
-  }) : super(key: key);
+  });
 
   /// Convenience static method to show the dialog
   static void show({
@@ -98,15 +103,20 @@ class AddCustomFilterDialog extends StatefulWidget {
   State<AddCustomFilterDialog> createState() => _AddCustomFilterDialogState();
 }
 
+/// State for [AddCustomFilterDialog]: loads the model's fields with `fields_get`, manages the list of rules
+/// and builds the field, operator and value pickers for each rule.
 class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
   /// List of currently defined filter rules
-  List<CustomFilterRule> _filterRules = [];
+  final List<CustomFilterRule> _filterRules = [];
 
   /// All readable fields of the target model (from fields_get)
   List<Map<String, dynamic>> _availableFields = [];
+  /// Whether the model's field list is still being fetched.
   bool _isLoadingFields = false;
+  /// How the rules combine: `all` (every rule must match) or `any` (at least one).
   String _matchType = 'all';
 
+  /// Operators offered for each Odoo field type, as `{value, label}` pairs; `value` is the Odoo domain operator.
   final Map<String, List<Map<String, String>>> _operatorsByType = {
     'char': [
       {'value': 'ilike', 'label': 'contains'},
@@ -443,19 +453,22 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     }
   }
 
+  /// Returns the operators allowed for [fieldType], falling back to the `char` set for unknown types.
   List<Map<String, String>> _getOperatorsForField(String fieldType) {
     return _operatorsByType[fieldType] ?? _operatorsByType['char']!;
   }
 
+  /// Whether [fieldType] takes its value from a fixed list of options instead of free input.
   bool _shouldShowOptionsForField(String fieldType) {
     return ['selection', 'many2one', 'many2many', 'one2many', 'boolean']
         .contains(fieldType);
   }
 
-  Widget _buildFieldSelector(int index) {
+  /// Builds the dropdown that chooses which model field the rule at [index] filters on.
+  Widget _buildFieldSelector(int index, bool isDark) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.grey[50],
+        color: isDark ? Colors.grey[850] : Colors.grey[50],
         border: Border.all(color: const Color(0x4DC03355)),
         borderRadius: BorderRadius.circular(8),
       ),
@@ -474,22 +487,22 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: Colors.grey[300]!,
+                color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
                 width: 1,
               ),
-              color: Colors.white,
+              color: isDark ? const Color(0xFF2C2C2E) : Colors.white,
             ),
           ),
           iconStyleData: IconStyleData(
             icon: Icon(
               Icons.keyboard_arrow_down,
-              color: Colors.grey[700],
+              color: isDark ? Colors.grey[400] : Colors.grey[700],
             ),
           ),
           hint: Text(
             'Select a field',
             style: TextStyle(
-              color: Colors.grey[600],
+              color: isDark ? Colors.grey[400] : Colors.grey[600],
               fontSize: 15,
             ),
           ),
@@ -513,12 +526,13 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     );
   }
 
-  Widget _buildOperatorSelector(int index) {
+  /// Builds the dropdown that chooses the operator of the rule at [index], limited to those valid for its field type.
+  Widget _buildOperatorSelector(int index, bool isDark) {
     final operators = _getOperatorsForField(_filterRules[index].fieldType);
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.grey[50],
+        color: isDark ? Colors.grey[850] : Colors.grey[50],
         border: Border.all(color: const Color(0x4DC03355)),
         borderRadius: BorderRadius.circular(8),
       ),
@@ -535,10 +549,10 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: Colors.grey[300]!,
+                color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
                 width: 1,
               ),
-              color: Colors.white,
+              color: isDark ? const Color(0xFF2C2C2E) : Colors.white,
             ),
           ),
           iconStyleData: IconStyleData(
@@ -549,7 +563,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
           ),
           style: TextStyle(
             fontSize: 15,
-            color: Colors.grey[800],
+            color: isDark ? Colors.grey[300] : Colors.grey[800],
           ),
           items: operators.map((op) {
             return DropdownMenuItem<String>(
@@ -571,7 +585,11 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     );
   }
 
-  Widget _buildValueInput(int index) {
+  /// Builds the value input of the rule at [index].
+  ///
+  /// Shows a placeholder until a field is chosen, a dropdown for fields with options, and otherwise an input matching the
+  /// field type (date picker, numeric keyboard, or plain text).
+  Widget _buildValueInput(int index, bool isDark) {
     final rule = _filterRules[index];
 
     if (rule.field.isEmpty) {
@@ -580,12 +598,14 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
         decoration: BoxDecoration(
           border: Border.all(color: const Color(0x4DC03355)),
           borderRadius: BorderRadius.circular(8),
-          color: Colors.grey[100],
+          color: isDark ? Colors.grey[850] : Colors.grey[100],
         ),
         child: Center(
           child: Text(
             'Select field first',
-            style: TextStyle(color: Colors.grey[600], fontSize: 14),
+            style: TextStyle(
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                fontSize: 14),
           ),
         ),
       );
@@ -594,7 +614,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     if (rule.fieldOptions != null && rule.fieldOptions!.isNotEmpty) {
       return Container(
         decoration: BoxDecoration(
-          color: Colors.grey[50],
+          color: isDark ? Colors.grey[850] : Colors.grey[50],
           border: Border.all(color: const Color(0x4DC03355)),
           borderRadius: BorderRadius.circular(8),
         ),
@@ -611,10 +631,10 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: Colors.grey[300]!,
+                  color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
                   width: 1,
                 ),
-                color: Colors.white,
+                color: isDark ? const Color(0xFF2C2C2E) : Colors.white,
               ),
             ),
             iconStyleData: IconStyleData(
@@ -626,13 +646,13 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             hint: Text(
               'Select value',
               style: TextStyle(
-                color: Colors.grey[600],
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
                 fontSize: 15,
               ),
             ),
             style: TextStyle(
               fontSize: 14,
-              color: Colors.grey[800],
+              color: isDark ? Colors.grey[300] : Colors.grey[800],
             ),
             items: rule.fieldOptions!.map((option) {
               return DropdownMenuItem<dynamic>(
@@ -657,7 +677,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
       return Container(
         height: 48,
         decoration: BoxDecoration(
-          color: Colors.grey[50],
+          color: isDark ? Colors.grey[850] : Colors.grey[50],
           border: Border.all(color: const Color(0x4DC03355)),
           borderRadius: BorderRadius.circular(8),
         ),
@@ -677,7 +697,9 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
               SizedBox(width: 8),
               Text(
                 'Loading options...',
-                style: TextStyle(color: Colors.grey[600], fontSize: 14),
+                style: TextStyle(
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    fontSize: 14),
               ),
             ],
           ),
@@ -698,7 +720,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             borderRadius: BorderRadius.circular(8),
           ),
           child: DropdownButtonFormField<bool>(
-            value: rule.value,
+            initialValue: rule.value,
             decoration: InputDecoration(
               border: InputBorder.none,
               contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -721,7 +743,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             borderRadius: BorderRadius.circular(8),
           ),
           child: DropdownButtonFormField<String>(
-            value: rule.value,
+            initialValue: rule.value,
             decoration: InputDecoration(
               hintText: 'Select value',
               border: InputBorder.none,
@@ -767,12 +789,15 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                     rule.value?.toString() ?? 'Select date',
                     style: TextStyle(
                       fontSize: 14,
-                      color:
-                          rule.value != null ? Colors.black : Colors.grey[600],
+                      color: rule.value != null
+                          ? (isDark ? Colors.white : Colors.black)
+                          : (isDark ? Colors.grey[400] : Colors.grey[600]),
                     ),
                   ),
                 ),
-                Icon(Icons.calendar_today, size: 20, color: Colors.grey[600]),
+                Icon(Icons.calendar_today,
+                    size: 20,
+                    color: isDark ? Colors.grey[400] : Colors.grey[600]),
               ],
             ),
           ),
@@ -783,7 +808,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
       case 'monetary':
         return Container(
           decoration: BoxDecoration(
-            color: Colors.grey[50],
+            color: isDark ? Colors.grey[850] : Colors.grey[50],
             border: Border.all(color: const Color(0x4DC03355)),
             borderRadius: BorderRadius.circular(8),
           ),
@@ -792,7 +817,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
               hintText: 'Enter value',
               hintStyle: TextStyle(
                 fontWeight: FontWeight.w400,
-                color: Colors.grey[600],
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
                 fontStyle: FontStyle.italic,
               ),
               border: InputBorder.none,
@@ -801,7 +826,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             ),
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              color: const Color(0xff000000),
+              color: isDark ? Colors.white : const Color(0xff000000),
             ),
             keyboardType: TextInputType.numberWithOptions(
                 decimal: rule.fieldType != 'integer'),
@@ -818,7 +843,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
       default:
         return Container(
           decoration: BoxDecoration(
-            color: Colors.grey[50],
+            color: isDark ? Colors.grey[850] : Colors.grey[50],
             border: Border.all(color: const Color(0x4DC03355)),
             borderRadius: BorderRadius.circular(8),
           ),
@@ -827,7 +852,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
               hintText: 'Enter value',
               hintStyle: TextStyle(
                 fontWeight: FontWeight.w400,
-                color: Colors.grey[600],
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
                 fontStyle: FontStyle.italic,
               ),
               border: InputBorder.none,
@@ -836,7 +861,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             ),
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              color: const Color(0xff000000),
+              color: isDark ? Colors.white : const Color(0xff000000),
             ),
             onChanged: (value) {
               _updateRule(index, value: value);
@@ -846,17 +871,19 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     }
   }
 
-  Widget _buildRuleRow(int index) {
+  /// Builds the card for the rule at [index], with its field, operator and value pickers and a remove button.
+  Widget _buildRuleRow(int index, bool isDark) {
     return Container(
       margin: EdgeInsets.only(bottom: 16),
       padding: EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isDark ? Colors.grey[850] : Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[200]!),
+        border: Border.all(
+            color: isDark ? Colors.grey[700]! : Colors.grey[200]!),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: Offset(0, 2),
           ),
@@ -881,7 +908,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
-                    color: Colors.grey[900],
+                    color: isDark ? Colors.grey[200] : Colors.grey[900],
                     letterSpacing: -0.3,
                   ),
                 ),
@@ -898,18 +925,18 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
           ),
           Divider(
             height: 1,
-            color: Colors.grey[200],
+            color: isDark ? Colors.grey[700] : Colors.grey[200],
           ),
           SizedBox(height: 15),
           Text(
             'Field',
             style: TextStyle(
-              color: Colors.grey[600],
+              color: isDark ? Colors.grey[400] : Colors.grey[600],
               fontWeight: FontWeight.w500,
             ),
           ),
           SizedBox(height: 10),
-          _buildFieldSelector(index),
+          _buildFieldSelector(index, isDark),
           SizedBox(height: 20),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -918,12 +945,12 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
               Text(
                 'Operator',
                 style: TextStyle(
-                  color: Colors.grey[600],
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
                   fontWeight: FontWeight.w500,
                 ),
               ),
               SizedBox(height: 4),
-              Flexible(child: _buildOperatorSelector(index)),
+              Flexible(child: _buildOperatorSelector(index, isDark)),
             ],
           ),
           SizedBox(height: 20),
@@ -934,12 +961,12 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
               Text(
                 'Value',
                 style: TextStyle(
-                  color: Colors.grey[600],
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
                   fontWeight: FontWeight.w500,
                 ),
               ),
               SizedBox(height: 4),
-              Flexible(child: _buildValueInput(index)),
+              Flexible(child: _buildValueInput(index, isDark)),
             ],
           ),
         ],
@@ -949,6 +976,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         backgroundColor: Colors.transparent,
@@ -961,11 +989,11 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             child: Container(
               width: double.infinity,
               decoration: BoxDecoration(
-                color: Colors.grey[50],
+                color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
+                    color: Colors.black.withValues(alpha: 0.15),
                     blurRadius: 20,
                     offset: Offset(0, 10),
                     spreadRadius: 2,
@@ -982,7 +1010,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                         width: 40,
                         height: 4,
                         decoration: BoxDecoration(
-                          color: widget.primaryColor.withOpacity(0.3),
+                          color: widget.primaryColor.withValues(alpha: 0.3),
                           borderRadius: BorderRadius.circular(20),
                         ),
                       ),
@@ -1001,7 +1029,8 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.grey[800],
+                                  color:
+                                      isDark ? Colors.grey[200] : Colors.grey[800],
                                   letterSpacing: 0.5,
                                 ),
                               ),
@@ -1010,7 +1039,8 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                                 'Create advanced filter rules',
                                 style: TextStyle(
                                   fontSize: 14,
-                                  color: Colors.grey[600],
+                                  color:
+                                      isDark ? Colors.grey[400] : Colors.grey[600],
                                   fontWeight: FontWeight.w400,
                                 ),
                               ),
@@ -1019,7 +1049,8 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                         ),
                         IconButton(
                           onPressed: () => Navigator.of(context).pop(),
-                          icon: Icon(Icons.close, color: Colors.grey[600]),
+                          icon: Icon(Icons.close,
+                              color: isDark ? Colors.grey[400] : Colors.grey[600]),
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.transparent,
                             shape: CircleBorder(),
@@ -1030,7 +1061,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                   ),
                   Expanded(
                     child: Container(
-                      color: Colors.grey[50],
+                      color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
                       child: SingleChildScrollView(
                         physics: BouncingScrollPhysics(),
                         padding: EdgeInsets.all(16),
@@ -1042,12 +1073,15 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                               margin: EdgeInsets.only(bottom: 24),
                               padding: EdgeInsets.all(16),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: isDark ? Colors.grey[850] : Colors.white,
                                 borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: Colors.grey[200]!),
+                                border: Border.all(
+                                    color: isDark
+                                        ? Colors.grey[700]!
+                                        : Colors.grey[200]!),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.04),
+                                    color: Colors.black.withValues(alpha: 0.04),
                                     blurRadius: 8,
                                     offset: Offset(0, 2),
                                   ),
@@ -1061,7 +1095,9 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
-                                      color: Colors.grey[800],
+                                      color: isDark
+                                          ? Colors.grey[200]
+                                          : Colors.grey[800],
                                     ),
                                   ),
                                   SizedBox(height: 8),
@@ -1077,25 +1113,33 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                                           'Match',
                                           style: TextStyle(
                                             fontSize: 14,
-                                            color: Colors.grey[700],
+                                            color: isDark
+                                                ? Colors.grey[300]
+                                                : Colors.grey[700],
                                           ),
                                         ),
                                         Container(
                                           padding:
                                               EdgeInsets.symmetric(vertical: 8),
                                           decoration: BoxDecoration(
-                                              color: Colors.white,
+                                              color: isDark
+                                                  ? const Color(0xFF2C2C2E)
+                                                  : Colors.white,
                                               borderRadius:
                                                   BorderRadius.circular(8),
                                               border: Border.all(
-                                                  color: Colors.black26)),
+                                                  color: isDark
+                                                      ? Colors.white24
+                                                      : Colors.black26)),
                                           child: DropdownButtonHideUnderline(
                                             child: DropdownButton2<String>(
                                               dropdownStyleData:
-                                                  const DropdownStyleData(
+                                                  DropdownStyleData(
                                                 maxHeight: 300,
                                                 decoration: BoxDecoration(
-                                                  color: Colors.white,
+                                                  color: isDark
+                                                      ? const Color(0xFF2C2C2E)
+                                                      : Colors.white,
                                                   borderRadius:
                                                       BorderRadius.all(
                                                           Radius.circular(8)),
@@ -1106,7 +1150,9 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                                               style: TextStyle(
                                                 fontSize: 14,
                                                 fontWeight: FontWeight.w500,
-                                                color: Colors.black,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : Colors.black,
                                               ),
                                               items: [
                                                 DropdownMenuItem(
@@ -1130,7 +1176,9 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                                           'of the following rules:',
                                           style: TextStyle(
                                             fontSize: 14,
-                                            color: Colors.grey[700],
+                                            color: isDark
+                                                ? Colors.grey[300]
+                                                : Colors.grey[700],
                                           ),
                                         ),
                                       ],
@@ -1149,7 +1197,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                               )
                             else ...[
                               ...List.generate(_filterRules.length,
-                                  (index) => _buildRuleRow(index)),
+                                  (index) => _buildRuleRow(index, isDark)),
                               Container(
                                 margin: EdgeInsets.only(top: 16),
                                 width: double.infinity,
@@ -1185,8 +1233,12 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                   Container(
                     padding: EdgeInsets.fromLTRB(24, 16, 24, 24),
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border(top: BorderSide(color: Colors.grey[200]!)),
+                      color: isDark ? Colors.grey[850] : Colors.white,
+                      border: Border(
+                          top: BorderSide(
+                              color: isDark
+                                  ? Colors.grey[700]!
+                                  : Colors.grey[200]!)),
                       borderRadius:
                           BorderRadius.vertical(bottom: Radius.circular(24)),
                     ),
@@ -1196,8 +1248,12 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                           child: OutlinedButton(
                             onPressed: () => Navigator.of(context).pop(),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.grey[700],
-                              side: BorderSide(color: Colors.grey[300]!),
+                              foregroundColor:
+                                  isDark ? Colors.grey[300] : Colors.grey[700],
+                              side: BorderSide(
+                                  color: isDark
+                                      ? Colors.grey[600]!
+                                      : Colors.grey[300]!),
                               padding: EdgeInsets.symmetric(vertical: 14),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),

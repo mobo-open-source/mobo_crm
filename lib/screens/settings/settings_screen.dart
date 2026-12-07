@@ -11,9 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/providers/theme_provider.dart';
 import '../../global_methods/const.dart';
 import '../../global_methods/widgets/transition/page_transition.dart';
-import '../../initilisation.dart';
 import '../../utils/app_theme.dart';
-import '../../utils/globals.dart';
 import 'my_odoo_account_screen.dart';
 
 /// Screen for app settings: app-lock/biometric configuration and account options.
@@ -24,15 +22,24 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+/// State for [SettingsScreen]: loads the saved app-lock and region preferences and builds the settings sections.
 class _SettingsScreenState extends State<SettingsScreen> {
+  /// Whether biometric app lock is switched on (see `BiometricService`).
   bool _isAppLockEnabled = false;
-  bool _isBiometricAvailable = false;
-  String _authStatusDescription = 'Checking authentication status...';
 
+  /// Whether the device has biometrics that can be used for app lock.
+  bool _isBiometricAvailable = false;
+
+  /// Selected language code (an Odoo locale such as `en_US`), persisted under `selected_language`.
   String _selectedLanguage = 'en_US';
+
+  /// Selected currency code (such as `USD`), persisted under `selected_currency`.
   String _selectedCurrency = 'USD';
+
+  /// Selected timezone name (such as `UTC`), persisted under `selected_timezone`.
   String _selectedTimezone = 'UTC';
 
+  /// Languages offered in the dropdown, as `name` (label) and `code` (Odoo locale).
   static const _languages = [
     {'name': 'English (US)', 'code': 'en_US'},
     {'name': 'Arabic', 'code': 'ar_001'},
@@ -42,6 +49,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     {'name': 'Portuguese', 'code': 'pt'},
   ];
 
+  /// Currencies offered in the dropdown, as `full_name` (label) and `name` (ISO code).
   static const _currencies = [
     {'full_name': 'United States Dollar', 'name': 'USD'},
     {'full_name': 'Euro', 'name': 'EUR'},
@@ -50,6 +58,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     {'full_name': 'UAE Dirham', 'name': 'AED'},
   ];
 
+  /// Timezones offered in the dropdown, as `name` (label) and `code` (tz database name).
   static const _timezones = [
     {'name': 'UTC', 'code': 'UTC'},
     {'name': 'Europe/Brussels', 'code': 'Europe/Brussels'},
@@ -66,6 +75,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadPreferences();
   }
 
+  /// Restores the language, currency and timezone choices from `SharedPreferences`.
+  ///
+  /// Falls back to `en_US`, `USD` and `UTC`. Does nothing if the screen was
+  /// disposed while loading.
   Future<void> _loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
@@ -77,31 +90,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Reads whether app lock is enabled and whether biometrics are available, then updates the toggle state.
+  ///
+  /// Leaves the defaults in place if the biometric status cannot be read.
   Future<void> _loadAuthSettings() async {
     try {
       final isEnabled = await BiometricService.isBiometricEnabled();
       final isAvailable = await BiometricService.isBiometricAvailable();
-      final description = isAvailable
-          ? (isEnabled
-              ? 'Biometric authentication is enabled'
-              : 'Biometric authentication is available but disabled')
-          : 'Biometric authentication is not available on this device';
       if (mounted) {
         setState(() {
           _isAppLockEnabled = isEnabled;
           _isBiometricAvailable = isAvailable;
-          _authStatusDescription = description;
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _authStatusDescription = 'Authentication status unavailable';
-        });
-      }
+      // Biometric status unavailable: keep the defaults.
     }
   }
 
+  /// Turns biometric app lock on or off for [enabled].
+  ///
+  /// Enabling first requires a successful biometric prompt, and is abandoned with an
+  /// error snackbar if the prompt fails. Persists the choice through
+  /// `BiometricService`, refreshes the toggle and shows a success or error snackbar.
   Future<void> _toggleAppLock(bool enabled) async {
     try {
       if (enabled) {
@@ -139,6 +150,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Opens [url] in the external browser or app, or in-app when the system cannot handle it.
+  ///
+  /// [title] is used as the app bar title of the in-app page.
   Future<void> _launchUrlSmart(String url, {String? title}) async {
     final Uri uri = Uri.parse(url);
     if (await canLaunchUrl(uri)) {
@@ -148,6 +162,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Pushes an [InAppWebPage] showing [url] with a sliding transition.
+  ///
+  /// Shows an error snackbar if the page cannot be opened. Does nothing when the
+  /// screen is no longer mounted.
   Future<void> _openInAppWebPage(Uri url, {String? title}) async {
     if (!mounted) return;
     try {
@@ -164,17 +182,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final backgroundColor = isDark ? Colors.grey[900]! : Colors.grey[50]!;
-    final cardColor = isDark ? const Color(0xFF1E1E2C) : Colors.white;
 
     final appBarBg = backgroundColor;
 
     return Theme(
       data: Theme.of(context).copyWith(
         colorScheme: Theme.of(context).colorScheme.copyWith(
-          surface: isDark ? const Color(0xFF1E1E2C) : Colors.white,
-          surfaceContainerLow: isDark ? const Color(0xFF1E1E2C) : Colors.white,
-          surfaceContainerHighest:
-              isDark ? const Color(0xFF2C2C3E) : Colors.white,
+          surface: isDark ? Colors.grey[850] : Colors.white,
+          surfaceContainerLow: isDark ? Colors.grey[850] : Colors.white,
+          surfaceContainerHighest: isDark ? Colors.grey[800] : Colors.white,
           surfaceTint: Colors.transparent,
         ),
         appBarTheme: AppBarTheme(
@@ -185,7 +201,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           surfaceTintColor: Colors.transparent,
         ),
         splashColor: Colors.transparent,
-        highlightColor: Colors.black.withOpacity(0.04),
+        highlightColor: Colors.black.withValues(alpha: 0.04),
       ),
       child: Scaffold(
         backgroundColor: backgroundColor,
@@ -288,7 +304,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() => _selectedLanguage = value);
                   final prefs = await SharedPreferences.getInstance();
                   await prefs.setString('selected_language', value);
-                  if (mounted) {
+                  if (context.mounted) {
                     final name = _languages
                         .firstWhere((l) => l['code'] == value,
                             orElse: () => {'name': value})['name'];
@@ -311,7 +327,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() => _selectedCurrency = value);
                   final prefs = await SharedPreferences.getInstance();
                   await prefs.setString('selected_currency', value);
-                  if (mounted) {
+                  if (context.mounted) {
                     CustomSnackbar.showSuccess(
                         context, 'Currency updated to $value');
                   }
@@ -331,7 +347,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() => _selectedTimezone = value);
                   final prefs = await SharedPreferences.getInstance();
                   await prefs.setString('selected_timezone', value);
-                  if (mounted) {
+                  if (context.mounted) {
                     CustomSnackbar.showSuccess(
                         context, 'Timezone updated to $value');
                   }
@@ -435,6 +451,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Builds a titled card that holds a group of [children] settings rows.
+  ///
+  /// [headerTrailing] is placed at the end of the header row when given.
+  /// [sectionIcon] is accepted but is not currently drawn.
   Widget _buildSectionCard(
     BuildContext context,
     String title,
@@ -446,11 +466,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2C) : Colors.white,
+        color: isDark ? Colors.grey[850] : Colors.white,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.07),
+            color: Colors.black.withValues(alpha: 0.07),
             blurRadius: 8,
             spreadRadius: 0,
             offset: const Offset(0, 2),
@@ -488,6 +508,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Builds a settings row with an icon, [title], [subtitle] and an on/off switch bound to [value].
+  ///
+  /// [onChanged] receives the new value when the switch is tapped.
   Widget _buildSwitchTile(
     BuildContext context,
     String title,
@@ -532,6 +555,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Builds a tappable settings row with an icon, [title], [subtitle] and a chevron.
+  ///
+  /// The row is not interactive when [onTap] is null.
   Widget _buildActionTile(
     BuildContext context,
     String title,
@@ -578,6 +604,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Builds a settings row whose trailing control is a dropdown over [options].
+  ///
+  /// Each option is a map: [displayKey] gives the label and [valueKey] the stored
+  /// value. [value] is the current selection and [onChanged] receives the newly
+  /// selected value.
   Widget _buildDropdownTile(
     BuildContext context,
     String title,
@@ -660,6 +691,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Builds the pill-shaped animated switch used by [_buildSwitchTile].
+  ///
+  /// Tapping anywhere on it calls [onChanged] with the opposite of [value]. [isDark]
+  /// selects the off-state colors.
   Widget _buildModernSwitch(bool value, Function(bool) onChanged, bool isDark) {
     return GestureDetector(
       onTap: () => onChanged(!value),
@@ -672,10 +707,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           borderRadius: BorderRadius.circular(15),
           color: value
               ? AppTheme.primaryColor
-              : (isDark ? Colors.grey[900] : Colors.white),
+              : (isDark ? Colors.transparent : Colors.white),
           border: value
               ? null
-              : Border.all(color: AppTheme.primaryColor, width: 1.5),
+              : Border.all(
+                  color: isDark ? Colors.grey[400]! : AppTheme.primaryColor,
+                  width: 1.5,
+                ),
         ),
         child: AnimatedAlign(
           duration: const Duration(milliseconds: 250),
@@ -690,7 +728,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               color: value ? Colors.white : AppTheme.primaryColor,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.15),
+                  color: Colors.black.withValues(alpha: 0.15),
                   blurRadius: 4,
                   offset: const Offset(0, 2),
                 ),
@@ -702,6 +740,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Builds the "About" section content: website and Play Store links and social media buttons.
+  ///
+  /// Links open through [_launchUrlSmart].
   Widget _buildAboutContent(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -797,6 +838,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Builds a social media icon button for [imagePath] with a colored underline.
+  ///
+  /// Tapping it calls [onPressed]; [underlineColor] is the brand color shown under
+  /// the icon.
   Widget _buildSocialButton(
     BuildContext context,
     String imagePath,

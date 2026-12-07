@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../core/company/session/company_session_manager.dart';
 import '../../../core/navigation/data_loss_warning_dialog.dart';
 import '../../../global_methods/widgets/date_picker/custom_date_picker.dart';
+import '../../../global_methods/widgets/forms/field_label.dart';
 import '../../../global_methods/widgets/textfields/future_single_selection_textfield.dart';
 import '../../../models/activity_model/activity_model.dart';
 import '../../../models/models.dart';
+import '../../../utils/app_theme.dart';
 import '../../../utils/globals.dart';
 
 /// Dialog for editing an existing activity and returning the changes via [onSave].
@@ -23,19 +25,32 @@ class ActivityEditDialog extends StatefulWidget {
   State<ActivityEditDialog> createState() => _ActivityEditDialogState();
 }
 
+/// State for [ActivityEditDialog]; tracks the edited field values and whether any differ from the original activity.
 class _ActivityEditDialogState extends State<ActivityEditDialog> {
+  /// Edits the activity `summary`.
   late TextEditingController summaryController;
+  /// Edits the activity `note`, shown as plain text (HTML tags stripped on load).
   late TextEditingController noteController;
+  /// Selected `date_deadline` string, or null when none is set.
   String? selectedDate;
+  /// Selected `mail.activity.type`, or null when cleared.
   ActivityType? selectedActivity;
+  /// Validation message shown under the activity type picker, or null.
   String? activityTypeError;
+  /// Selected assignee (`res.users`), or null when cleared.
   SalesPersonItem? selectedAssignee;
+  /// Validation message shown under the assignee picker, or null.
   String? assigneeError;
 
+  /// Deadline at open time, used to detect unsaved changes.
   String? _initialDate;
+  /// Activity type id at open time, used to detect unsaved changes.
   int? _initialActivityId;
+  /// Assignee id at open time, used to detect unsaved changes.
   int? _initialAssigneeId;
+  /// Summary text at open time, used to detect unsaved changes.
   String _initialSummary = '';
+  /// Note text at open time, used to detect unsaved changes.
   String _initialNote = '';
 
   @override
@@ -77,8 +92,25 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
     _initialAssigneeId = selectedAssignee?.id;
     _initialSummary = summaryController.text;
     _initialNote = noteController.text;
+
+    // Typing changes whether there is anything to save.
+    summaryController.addListener(_onTextChanged);
+    noteController.addListener(_onTextChanged);
   }
 
+  /// Rebuilds so the Save button reflects whether anything changed.
+  void _onTextChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    summaryController.dispose();
+    noteController.dispose();
+    super.dispose();
+  }
+
+  /// Whether any field differs from its value when the dialog opened.
   bool _hasChanges() {
     return selectedDate != _initialDate ||
         selectedActivity?.id != _initialActivityId ||
@@ -87,6 +119,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
         noteController.text != _initialNote;
   }
 
+  /// Closes the dialog, asking for confirmation first when there are unsaved changes.
   Future<void> _handleClose() async {
     if (!_hasChanges()) {
       if (mounted) Navigator.pop(context);
@@ -102,37 +135,48 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       titlePadding: EdgeInsets.zero,
-      title: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        decoration: BoxDecoration(
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(15),
-            topRight: Radius.circular(15),
+      contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Row(
+              children: [
+                Text(
+                  "Edit Activity",
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: _handleClose,
+                  icon: Icon(Icons.close,
+                      color: isDark ? Colors.grey[400] : Colors.grey,
+                      size: 24),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            const Text(
-              "Edit Activity",
-              style: TextStyle(
-                color: Colors.black,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const Spacer(),
-            IconButton(
-              onPressed: _handleClose,
-              icon: const Icon(Icons.close, color: Colors.grey, size: 24),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-            ),
-          ],
-        ),
+          Divider(
+            height: 1,
+            color: isDark ? Colors.grey.shade700 : Colors.grey.shade200,
+          ),
+        ],
       ),
       content: SizedBox(
         width: MediaQuery.of(context).size.width * 0.95,
@@ -141,13 +185,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                "Activity Type",
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 16,
-                ),
-              ),
+              const FieldLabel("Activity Type", isRequired: true),
               const SizedBox(height: 10),
               SingleSelectSearchableFuture<ActivityType>(
                 items: const [],
@@ -191,94 +229,32 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
                     style: const TextStyle(color: Colors.red, fontSize: 13),
                   ),
                 ),
-              const SizedBox(height: 20),
-              Text(
-                "Due Date",
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 16,
+              const SizedBox(height: 10),
+              const FieldLabel("Due Date"),
+              const SizedBox(height: 10),
+              CustomDatePickerField(
+                  initialValue: selectedDate,
+                  isEditable: true,
+                  onDateChanged: (value) {
+                    setState(() {
+                      selectedDate = value;
+                    });
+                  },
+                  hintText: "Due Date"),
+              const SizedBox(height: 10),
+              const FieldLabel("Summary"),
+              const SizedBox(height: 10),
+              TextField(
+                style: AppTheme.fieldValueStyle(isDark),
+                cursorColor: AppTheme.primaryColor,
+                controller: summaryController,
+                decoration: AppTheme.fieldDecoration(
+                  isDark,
+                  hintText: "e.g. Discuss proposal",
                 ),
               ),
               const SizedBox(height: 10),
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  color: const Color(0xFFF2F4F6),
-                  border: Border.all(color: Colors.transparent, width: 1),
-                ),
-                child: CustomDatePickerField(
-                    initialValue: selectedDate,
-                    isEditable: true,
-                    onDateChanged: (value) {
-                      setState(() {
-                        selectedDate = value;
-                      });
-                    },
-                    hintText: "Due Date"),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                "Summary",
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 16,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  color: const Color(0xFFF2F4F6),
-                  border: Border.all(color: Colors.transparent, width: 1),
-                ),
-                child: TextField(
-                  style: TextStyle(
-                    color: Colors.black87,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  controller: summaryController,
-                  decoration: InputDecoration(
-                    hintText: "e.g. Discuss proposal",
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    hintStyle: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w400,
-                      color: Colors.grey[600],
-                      fontStyle: FontStyle.italic,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(
-                        color: Colors.transparent,
-                        width: 1.5,
-                      ),
-                    ),
-                    focusedBorder: const OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(8)),
-                      borderSide: BorderSide(
-                        color: Color(0xFFC03355),
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                "Assigned To",
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 16,
-                ),
-              ),
+              const FieldLabel("Assigned To", isRequired: true),
               const SizedBox(height: 10),
               SingleSelectSearchableFuture<SalesPersonItem>(
                 items: const [],
@@ -315,63 +291,20 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
                     style: const TextStyle(color: Colors.red, fontSize: 13),
                   ),
                 ),
-              const SizedBox(height: 20),
-              Text(
-                "Note",
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 16,
+              const SizedBox(height: 10),
+              const FieldLabel("Note"),
+              const SizedBox(height: 10),
+              TextField(
+                style: AppTheme.fieldValueStyle(isDark),
+                cursorColor: AppTheme.primaryColor,
+                controller: noteController,
+                maxLines: 3,
+                decoration: AppTheme.fieldDecoration(
+                  isDark,
+                  hintText: "Log a note...",
                 ),
               ),
               const SizedBox(height: 10),
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  color: const Color(0xFFF2F4F6),
-                  border: Border.all(color: Colors.transparent, width: 1),
-                ),
-                child: TextField(
-                  style: TextStyle(
-                    color: Colors.black87,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  controller: noteController,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    hintText: "Log a note...",
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    hintStyle: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w400,
-                      color: Colors.grey[600],
-                      fontStyle: FontStyle.italic,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(
-                        color: Colors.transparent,
-                        width: 1.5,
-                      ),
-                    ),
-                    focusedBorder: const OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(8)),
-                      borderSide: BorderSide(
-                        color: Color(0xFFC03355),
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
             ],
           ),
         ),
@@ -385,8 +318,9 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    foregroundColor:AppStyle.primaryColor,
-                    side: const BorderSide(color: AppStyle.primaryColor, width: 1.5),
+                    foregroundColor: AppStyle.primaryColor,
+                    side: const BorderSide(
+                        color: AppStyle.primaryColor, width: 1.5),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -408,21 +342,41 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
               child: SizedBox(
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: () {
-                    widget.onSave({
-                      "summary": summaryController.text,
-                      "note": noteController.text,
-                      "date_deadline": selectedDate,
-                      "activity_type_id": selectedActivity?.id,
-                      "activity_type_name": selectedActivity?.name,
-                      "user_id": selectedAssignee?.id,
-                      "user_name": selectedAssignee?.name,
-                    });
-                    Navigator.pop(context);
-                  },
+                  // Nothing to save until a field differs from the activity.
+                  onPressed: !_hasChanges()
+                      ? null
+                      : () {
+                          // Both can be cleared in the pickers above, but an
+                          // activity needs them.
+                          setState(() {
+                            activityTypeError = selectedActivity == null
+                                ? 'Activity Type cannot be empty'
+                                : null;
+                            assigneeError = selectedAssignee == null
+                                ? 'Assignee cannot be empty'
+                                : null;
+                          });
+                          if (activityTypeError != null ||
+                              assigneeError != null) {
+                            return;
+                          }
+                          widget.onSave({
+                            "summary": summaryController.text,
+                            "note": noteController.text,
+                            "date_deadline": selectedDate,
+                            "activity_type_id": selectedActivity?.id,
+                            "activity_type_name": selectedActivity?.name,
+                            "user_id": selectedAssignee?.id,
+                            "user_name": selectedAssignee?.name,
+                          });
+                          Navigator.pop(context);
+                        },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppStyle.primaryColor,
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor:
+                        AppTheme.disabledButtonFillFor(isDark),
+                    disabledForegroundColor: AppTheme.disabledButtonText,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
@@ -433,7 +387,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
                     "Save",
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      fontSize: 14,
+                      fontSize: 16,
                     ),
                   ),
                 ),

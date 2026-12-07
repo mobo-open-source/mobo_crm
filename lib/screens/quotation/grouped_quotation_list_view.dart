@@ -1,11 +1,11 @@
-import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 import 'package:mobo_crm/global_methods/widgets/group_by_dropdown.dart';
+import 'package:mobo_crm/global_methods/widgets/no_results_empty_state.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
+import 'package:mobo_crm/screens/quotation/quotation_main_screen.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart';
 import 'package:mobo_crm/screens/quotation/new_quotation_form.dart';
 import 'package:mobo_crm/initilisation.dart';
@@ -14,15 +14,17 @@ import 'package:provider/provider.dart';
 import '../../utils/globals.dart';
 import '../../utils/app_theme.dart';
 
-/// Displays a grouped list of quotations with pagination, filters, and expandable group headers.
+/// Displays a grouped list of quotations with expandable group headers.
 ///
 /// Features:
 /// - Shimmer loading while data is fetching
-/// - Pagination controls for large groups
-/// - Filter chips for group by and custom filters
+/// - One page of groups at a time (the pagination itself sits in the
+///   quotation screen's toolbar)
 /// - Expand/collapse per group
 /// - Tappable quotation cards opening detailed view
 class GroupedQuotationListView extends StatefulWidget {
+  /// Pull-to-refresh callback; when `null` the list is not wrapped in a refresh
+  /// indicator.
   final Future<void> Function()? onRefresh;
 
   const GroupedQuotationListView({super.key, this.onRefresh});
@@ -32,50 +34,33 @@ class GroupedQuotationListView extends StatefulWidget {
       _GroupedQuotationListViewState();
 }
 
+/// State for [GroupedQuotationListView]; builds the grouped, paginated card
+/// list from [QuotationViewProvider].
 class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
-
-  List<Map<String, dynamic>> items = [
-    {'icon': Icons.menu, 'label': 'List', 'assetUrl': 'assets/list.svg'},
-    {
-      'icon': Icons.view_kanban,
-      'label': 'Kanban',
-    },
-    {
-      'icon': Icons.calendar_month,
-      'label': 'Calendar',
-    },
-    {
-      'icon': Icons.bar_chart,
-      'label': 'Graph',
-    },
-    {
-      'icon': Icons.access_time,
-      'label': 'Activity',
-    },
-  ];
-
-  int _selectedIndex = 0;
-
   @override
   Widget build(BuildContext context) {
     return Consumer2<QuotationViewProvider, OdooClientManager>(
       builder: (context, provider, odooInitProvider, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         Widget content;
 
-        if (provider.isLoading) {
+        // isBusy, not isLoading: a search runs without a loading state so the
+        // field stays usable, and the empty placeholder must not stand in for
+        // data that has not arrived yet.
+        if (provider.isBusy) {
           content = _buildShimmerList();
         } else if (provider.groupedQuotations.isEmpty) {
-          content = SingleChildScrollView(
+          content = ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            child: SizedBox(
-              height: MediaQuery.of(context).size.height * 0.6,
-              child: const Center(
-                child: Text(
-                  'No quotations found',
-                  style: TextStyle(fontSize: 16, color: Colors.grey),
-                ),
+            children: [
+              NoResultsEmptyState(
+                emptyTitle: 'No Quotations Found',
+                showClearFilters: isQuotationListNarrowed(provider),
+                onClearFilters: () => context
+                    .findAncestorStateOfType<QuotationMainScreenState>()
+                    ?.clearAllFilters(),
               ),
-            ),
+            ],
           );
         } else {
           final allGroupKeys = provider.groupedQuotations.keys.toList();
@@ -91,7 +76,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
             children: [
               Expanded(
                 child: ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  padding: AppSpacing.listPadding,
                   itemCount: paginatedGroupKeys.length,
                   itemBuilder: (context, index) {
                     final groupKey = paginatedGroupKeys[index];
@@ -102,22 +87,24 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
                     final groupRevenue =
                         provider.getGroupRevenue(groupQuotations);
 
+                    // The shell is a shade darker than the grey[850] cards
+                    // nested in it, so they stay visible in dark mode.
                     return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
+                      margin: const EdgeInsets.only(bottom: AppSpacing.cardGap),
                       decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
+                        color: isDark ? Colors.grey[900] : Colors.white,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
                         boxShadow: [
                           BoxShadow(
                             blurRadius: 16,
                             spreadRadius: 2,
                             offset: const Offset(0, 6),
-                            color: Colors.black.withOpacity(0.08),
+                            color: Colors.black.withValues(alpha: 0.08),
                           ),
                         ],
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
                         child: Column(
                           children: [
                             GroupByHeader(
@@ -137,24 +124,15 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
                               Divider(
                                 height: 1,
                                 thickness: 1,
-                                color: Colors.grey[200],
+                                color: isDark ? Colors.grey[700] : Colors.grey[200],
                               ),
                               Padding(
                                 padding: const EdgeInsets.all(16.0),
                                 child: Column(
                                   children: groupQuotations
-                                      .asMap()
-                                      .entries
-                                      .map((entry) {
-                                    final quotationIndex = entry.key;
-                                    final quotation = entry.value;
-                                    return Column(
-                                      children: [
-                                        _buildQuotationCard(
-                                            context, quotation, provider),
-                                      ],
-                                    );
-                                  }).toList(),
+                                      .map((quotation) => _buildQuotationCard(
+                                          context, quotation, provider))
+                                      .toList(),
                                 ),
                               ),
                             ],
@@ -172,7 +150,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
         if (widget.onRefresh != null) {
           return RefreshIndicator(
             color: Theme.of(context).primaryColor,
-            backgroundColor: Colors.white,
+            backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
             onRefresh: widget.onRefresh!,
             child: content,
           );
@@ -183,7 +161,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
     );
   }
 
-  /// Builds shimmer loading placeholders for quotations
+  /// Builds the list of skeleton cards shown while quotations are loading.
   Widget _buildShimmerList() {
     return ListView.builder(
       itemCount: 10,
@@ -192,254 +170,10 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
     );
   }
 
-  /// Builds filter chips for active group by and custom filters
-  Widget _buildActiveFiltersChips(QuotationViewProvider provider) {
-    final hasGroupBy = provider.currentGroupBy != GroupByOption.none;
-    final hasCustomFilters = provider.hasCustomFilters;
-
-    if (!hasGroupBy && !hasCustomFilters) {
-      return const SizedBox.shrink();
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.grey[50],
-        border: Border(
-          bottom: BorderSide(color: Colors.grey[200]!, width: 1),
-        ),
-      ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        children: [
-          if (hasGroupBy)
-            _buildFilterChip(
-              label:
-                  'Group by: ${_getGroupByDisplayName(provider.currentGroupBy)}',
-              icon: Icons.group_work,
-              color: Colors.blue,
-              onClose: () {
-                provider.setGroupBy(GroupByOption.none);
-                final clientProvider =
-                    Provider.of<OdooClientManager>(context, listen: false);
-                provider.getQuotationsAndReport(
-                  context: context,
-                  session: clientProvider.currentsession,
-                  loading: true,
-                );
-              },
-            ),
-          if (hasCustomFilters)
-            _buildFilterChip(
-              label: 'Custom Filters',
-              icon: Icons.tune,
-              color: Colors.orange,
-              onClose: () {
-                provider.clearCustomFilters();
-                final clientProvider =
-                    Provider.of<OdooClientManager>(context, listen: false);
-                provider.getQuotationsAndReport(
-                  context: context,
-                  session: clientProvider.currentsession,
-                  loading: true,
-                );
-              },
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Builds an individual filter chip with an icon and close button
-  Widget _buildFilterChip({
-    required String label,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onClose,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 14,
-            color: color,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: color,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(width: 4),
-          GestureDetector(
-            onTap: onClose,
-            child: Icon(
-              Icons.close,
-              size: 14,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Maps GroupByOption enum to readable string
-  String _getGroupByDisplayName(GroupByOption option) {
-    switch (option) {
-      case GroupByOption.none:
-        return 'None';
-      case GroupByOption.stage:
-        return 'Stage';
-      case GroupByOption.salesperson:
-        return 'Salesperson';
-      case GroupByOption.partner:
-        return 'Customer';
-      case GroupByOption.team:
-        return 'Sales Team';
-      case GroupByOption.priority:
-        return 'Priority';
-      case GroupByOption.country:
-        return 'Country';
-      case GroupByOption.createDate:
-        return 'Creation Date';
-      case GroupByOption.expectedRevenue:
-        return 'Expected Revenue';
-      case GroupByOption.probability:
-        return 'Probability';
-      default:
-        return option.label;
-    }
-  }
-
-  Widget _buildViewSelector(QuotationViewProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final selectedItem = items[_selectedIndex];
-
-    return Container(
-      constraints: const BoxConstraints(minHeight: 35),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      margin: const EdgeInsets.only(right: 6),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.grey[800] : Colors.grey[100],
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
-          width: 1,
-        ),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton2<int>(
-          value: _selectedIndex,
-
-          /// ✅ THIS replaces buttonStyleData
-          customButton: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                selectedItem['icon'],
-                size: 17,
-                color: isDark ? Colors.white70 : Colors.black87,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  selectedItem['label'],
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: isDark ? Colors.white70 : Colors.black87,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.keyboard_arrow_down,
-                size: 20,
-                color: isDark ? Colors.white : Colors.black,
-              ),
-            ],
-          ),
-
-          onChanged: (index) {
-            if (index != null) {
-              setState(() {
-                _selectedIndex = index;
-              });
-            }
-          },
-
-          /// ✅ Dropdown styling
-          dropdownStyleData: DropdownStyleData(
-            maxHeight: 250,
-            width: 160,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
-              ),
-              color: isDark ? Colors.grey[900] : Colors.white,
-            ),
-          ),
-
-          /// ✅ Items
-          items: items.asMap().entries.map((entry) {
-            final isSelected = _selectedIndex == entry.key;
-
-            return DropdownMenuItem<int>(
-              value: entry.key,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 6,
-                  horizontal: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? (isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.grey.withValues(alpha: 0.15))
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      entry.value['icon'],
-                      size: 20,
-                      color: isDark ? Colors.white : Colors.black,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      entry.value['label'],
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: isDark ? Colors.white : Colors.black,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ),
-    );
-  }
-
-  /// Builds individual quotation card
+  /// Builds the tappable card of one [quotation] row.
+  ///
+  /// Tapping it loads the order into [QuotationFormProvider] and opens
+  /// [NewQuotationForm] for it.
   Widget _buildQuotationCard(BuildContext context,
       Map<dynamic, dynamic> quotation, QuotationViewProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -479,7 +213,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
         margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
           color: isDark ? Colors.grey[850] : Colors.white,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           border: Border.all(
             color: isDark ? Colors.grey[700]! : Colors.grey[200]!,
             width: 0.5,
@@ -516,7 +250,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
                               quotation['partner_id'][1],
                               style: TextStyle(
                                 fontSize: 13,
-                                color: Colors.black54,
+                                color: isDark ? Colors.white60 : Colors.black54,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -536,7 +270,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
                         _formatDate(quotation['date_order']),
                         style: TextStyle(
                           fontSize: 13,
-                          color: Colors.black54,
+                          color: isDark ? Colors.white60 : Colors.black54,
                         ),
                       ),
                       if (quotation['validity_date'] != null) ...[
@@ -545,7 +279,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
                             _formatDate(quotation['validity_date']),
                             style: TextStyle(
                               fontSize: 13,
-                              color: Colors.black54,
+                              color: isDark ? Colors.white60 : Colors.black54,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -562,7 +296,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
                     'Total Amount',
                     style: TextStyle(
                       fontSize: 13,
-                      color: Colors.black54,
+                      color: isDark ? Colors.white60 : Colors.black54,
                     ),
                   ),
                   Text(
@@ -570,7 +304,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
                         quotation['currency_id'], provider),
                     style: TextStyle(
                       fontSize: 13,
-                      color: Colors.black54,
+                      color: isDark ? Colors.white60 : Colors.black54,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -584,6 +318,7 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
     );
   }
 
+  /// Builds the coloured state badge for [quotation] from its `state` field.
   Widget _buildStatusBadge(Map<dynamic, dynamic> quotation, bool isDark) {
     final statusColor = StatusColors.getStatusColor(quotation['state']?.toString());
     return StatusColors.buildStatusBadge(
@@ -593,6 +328,8 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
     );
   }
 
+  /// Maps a `sale.order` `state` value to the label shown in the UI, or
+  /// `Unknown` for unrecognised values.
   String _getStateLabel(dynamic state) {
     switch (state?.toString()) {
       case 'draft':
@@ -610,6 +347,10 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
     }
   }
 
+  /// Formats [amount] with thousands separators and the symbol of [currencyId]
+  /// (`[id, name]` pair) looked up in the provider's symbol map.
+  /// Falls back to `$` when the currency is unknown and to `$0.00` when
+  /// [amount] is `null`.
   String _formatCurrency(
       dynamic amount, dynamic currencyId, QuotationViewProvider provider) {
     if (amount == null) return '\$0.00';
@@ -626,6 +367,8 @@ class _GroupedQuotationListViewState extends State<GroupedQuotationListView> {
     return '$symbol${NumberFormat('#,##0.00').format(amount)}';
   }
 
+  /// Formats an ISO date string as `MMM dd, yyyy`, returning an empty string
+  /// for `null` or unparseable input.
   String _formatDate(dynamic dateString) {
     if (dateString == null) return '';
     try {

@@ -1,7 +1,10 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_crm/core/colors/app_colors.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
 
 /// A table-style activity data grid with horizontal scroll.
 ///
@@ -17,9 +20,27 @@ class ActivityDataGrid extends StatelessWidget {
   final String label;
   final Widget Function(Map<String, dynamic>) itemBuilder;
 
-  static const double _nameColWidth = 140.0;
-  static const double _activityColWidth = 100.0;
+  /// Width of the leading column holding the row number and the record cell built by `itemBuilder`.
+  static const double _nameColWidth = 168.0;
+
+  /// The row number's slot at the start of the name column, under "No.".
+  static const double _numberWidth = 30.0;
+
+  /// The narrowest an activity column gets; a longer heading widens its
+  /// column instead of running into the next one.
+  static const double _minActivityColWidth = 100.0;
+
+  /// Room either side of an activity heading, so it never touches the column
+  /// edge or the table's border.
+  static const double _activityColPadding = 12.0;
+  /// Height of every data row in the grid.
   static const double _rowHeight = 72.0;
+
+  /// Text style for the column headings (name column and activity types).
+  static const TextStyle _headerStyle = TextStyle(
+    fontWeight: FontWeight.w800,
+    fontSize: 15,
+  );
 
   const ActivityDataGrid({
     super.key,
@@ -30,6 +51,10 @@ class ActivityDataGrid extends StatelessWidget {
     required this.itemBuilder,
   });
 
+  /// Builds a vertically centred Lottie animation with a title, optional subtitle and optional action button.
+  ///
+  /// Used for the empty state. The content scrolls with [AlwaysScrollableScrollPhysics] so pull-to-refresh still works
+  /// when the list is empty.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -95,17 +120,24 @@ class ActivityDataGrid extends StatelessWidget {
       );
     }
 
-    final totalWidth =
-        _nameColWidth + (activityTypes.length * _activityColWidth) + 2;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final columnWidths = {
+      for (final activity in activityTypes)
+        activity: _activityColumnWidth(activity, textScaler),
+    };
+    final totalWidth = _nameColWidth +
+        columnWidths.values.fold<double>(0, (sum, w) => sum + w) +
+        2;
 
+    // The side insets sit inside the horizontal scroll, so a swipe moves the
+    // table edge to edge instead of clipping it 16px in from the screen.
+    // The bottom clears the floating add button.
     return SingleChildScrollView(
       scrollDirection: Axis.vertical,
-      child: Align(
-      alignment: Alignment.topCenter,
-      child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+      padding: const EdgeInsets.only(top: 12, bottom: AppSpacing.fabClearance),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Container(
           width: totalWidth,
           decoration: BoxDecoration(
@@ -120,7 +152,7 @@ class ActivityDataGrid extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildHeaderRow(isDark),
+                _buildHeaderRow(isDark, columnWidths),
                 ListView.separated(
                   padding: EdgeInsets.zero,
                   shrinkWrap: true,
@@ -134,8 +166,8 @@ class ActivityDataGrid extends StatelessWidget {
                         : const Color(0xFFEEEEEE),
                   ),
                   itemBuilder: (context, index) {
-                    return _buildDataRow(
-                        context, filteredData[index], index + 1, isDark);
+                    return _buildDataRow(context, filteredData[index],
+                        index + 1, isDark, columnWidths);
                   },
                 ),
               ],
@@ -143,12 +175,29 @@ class ActivityDataGrid extends StatelessWidget {
           ),
         ),
       ),
-    ),
-    ),
     );
   }
 
-  Widget _buildHeaderRow(bool isDark) {
+  /// The heading's own width plus [_activityColPadding] either side, and never
+  /// under [_minActivityColWidth].
+  double _activityColumnWidth(String heading, TextScaler textScaler) {
+    final painter = TextPainter(
+      text: TextSpan(text: heading, style: _headerStyle),
+      maxLines: 1,
+      textDirection: ui.TextDirection.ltr,
+      textScaler: textScaler,
+    )..layout();
+    final width = painter.width.ceilToDouble() + _activityColPadding * 2;
+    painter.dispose();
+    return width < _minActivityColWidth ? _minActivityColWidth : width;
+  }
+
+  /// Builds the fixed-height heading row: the "No."/name column followed by one cell per activity type,
+  /// each sized from [columnWidths].
+  Widget _buildHeaderRow(bool isDark, Map<String, double> columnWidths) {
+    final headerStyle = _headerStyle.copyWith(
+      color: isDark ? Colors.grey[200] : Colors.black,
+    );
     return Container(
       height: 44,
       decoration: BoxDecoration(
@@ -163,29 +212,32 @@ class ActivityDataGrid extends StatelessWidget {
         children: [
           Container(
             width: _nameColWidth,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.only(left: 12),
-            child: Text(
-              label == 'quotation' ? 'Product' : 'Name',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-                color: isDark ? Colors.grey[200] : Colors.black,
-              ),
-              overflow: TextOverflow.ellipsis,
+            padding: const EdgeInsets.only(left: 12, right: 12),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: _numberWidth,
+                  child: Text('No.', style: headerStyle, maxLines: 1),
+                ),
+                Expanded(
+                  child: Text(
+                    label == 'quotation' ? 'Product' : 'Name',
+                    style: headerStyle,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ),
           ...activityTypes.map(
             (activity) => Container(
-              width: _activityColWidth,
+              width: columnWidths[activity],
               alignment: Alignment.center,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: _activityColPadding),
               child: Text(
                 activity,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 15,
-                  color: isDark ? Colors.grey[200] : Colors.black,
-                ),
+                style: headerStyle,
                 textAlign: TextAlign.center,
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
@@ -197,11 +249,17 @@ class ActivityDataGrid extends StatelessWidget {
     );
   }
 
+  /// Builds one grid row for [item], numbered [rowNumber].
+  ///
+  /// Reads the stage, name and revenue fields according to [label] (`lead` or `quotation`) and passes them to `itemBuilder`
+  /// for the name cell. A deadline badge appears only in the column of the record's own activity type; other columns show a dash.
+  /// [columnWidths] maps each activity type to its column width.
   Widget _buildDataRow(
     BuildContext context,
     Map<dynamic, dynamic> item,
     int rowNumber,
     bool isDark,
+    Map<String, double> columnWidths,
   ) {
     String stage = "Unknown";
     double expectedRevenue = 0.0;
@@ -255,16 +313,20 @@ class ActivityDataGrid extends StatelessWidget {
           SizedBox(
             width: _nameColWidth,
             child: Padding(
-              padding: const EdgeInsets.only(left: 12, right: 4),
+              padding: const EdgeInsets.only(left: 12, right: 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    '$rowNumber. ',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  SizedBox(
+                    width: _numberWidth,
+                    child: Text(
+                      '$rowNumber.',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
                     ),
                   ),
                   Expanded(child: itemBuilder(nameCellValue)),
@@ -276,7 +338,7 @@ class ActivityDataGrid extends StatelessWidget {
             final hasActivity = matchedType == activity && activityData != null;
 
             return SizedBox(
-              width: _activityColWidth,
+              width: columnWidths[activity],
               child: Center(
                 child: hasActivity
                     ? _buildActivityBadge(
@@ -297,6 +359,7 @@ class ActivityDataGrid extends StatelessWidget {
     );
   }
 
+  /// Builds the primary-coloured pill that shows [date] formatted as `dd/MM/yy`.
   Widget _buildActivityBadge(String date) {
     final formattedDate = _formatDate(date);
 
@@ -319,6 +382,7 @@ class ActivityDataGrid extends StatelessWidget {
     );
   }
 
+  /// Formats an ISO date string as `dd/MM/yy`, or returns `Invalid` when [date] cannot be parsed.
   String _formatDate(String date) {
     try {
       final parsed = DateTime.parse(date);

@@ -6,7 +6,7 @@ import 'package:mobo_crm/global_methods/services/network_checker.dart';
 import 'package:mobo_crm/global_methods/services/siri_intent_service.dart';
 import 'package:mobo_crm/screens/myActivities/activities_main/activity_main_provider.dart';
 import 'package:mobo_crm/screens/discuss/providers/discuss_provider.dart';
-import 'package:mobo_crm/screens/lead/providers/activity_create_provider.dart';
+import 'package:mobo_crm/screens/lead/providers/activity_create_provider.dart'; 
 import 'package:mobo_crm/auth/auth.dart';
 import 'package:mobo_crm/screens/customers/provider/customer_data_provider.dart';
 import 'package:mobo_crm/screens/customers/customers_main_screen.dart';
@@ -34,14 +34,13 @@ import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart
 import 'package:mobo_crm/screens/quotation/quotation_main_screen.dart';
 import 'package:mobo_crm/screens/settings/screens/profile/provider/provider_profile.dart';
 import 'package:mobo_crm/screens/splash/splash_screen.dart';
-import 'package:mobo_crm/utils/globals.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'core/company/providers/company_provider.dart';
 import 'core/company/services/company_session_service_impl.dart';
 import 'core/navigation/global_keys.dart';
 import 'core/providers/theme_provider.dart';
+import 'core/security/first_launch_guard.dart';
 
 /// Global navigator key used for programmatic navigation across the app
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -73,6 +72,8 @@ void main() async {
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
   );
+
+  await clearStaleSessionOnFreshInstall();
 
   final prefs = await SharedPreferences.getInstance();
   bool isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
@@ -120,10 +121,10 @@ void main() async {
                 sessionService: CompanySessionServiceImpl())),
         ChangeNotifierProvider(create: (context) => ActivityCreateProvider()),
         ChangeNotifierProvider(create: (context) => DiscussProvider()),
-        ChangeNotifierProvider(create: (context) => MailDataProvider()),
-        ChangeNotifierProvider(create: (context) => StageProvider()),
-        ChangeNotifierProvider(
-            create: (context) => ProfileConfigurationProvider()),
+          ChangeNotifierProvider(create: (context) => MailDataProvider()),
+          ChangeNotifierProvider(create: (context) => StageProvider()),
+          ChangeNotifierProvider(
+              create: (context) => ProfileConfigurationProvider()),
       ],
       child: RestartApp(
         child: MyApp(
@@ -139,6 +140,7 @@ void main() async {
 /// Configures the [MaterialApp] with theme support (light/dark),
 /// named routes, global keys, and network status initialization.
 class MyApp extends StatelessWidget {
+  /// Login flag read from SharedPreferences at startup; currently not used when building the app.
   final bool isLoggedIn;
 
   const MyApp({super.key, required this.isLoggedIn});
@@ -160,7 +162,16 @@ class MyApp extends StatelessWidget {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           NetworkStatusNotifier().initialize(context);
         });
-        return child!;
+        // Tapping anywhere that isn't a field or a button puts the keyboard
+        // away, on every screen, dialog and sheet. Translucent so it also
+        // sees taps on empty space; a text field or button underneath still
+        // wins the tap, so typing and pressing are unaffected.
+
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: child!,
+        );
       },
       routes: {
         '/': (context) => const SplashScreen(),
@@ -186,10 +197,14 @@ class MyApp extends StatelessWidget {
 /// Useful when changing language, server URL, theme that requires full rebuild,
 /// or after login/logout in some architectures.
 class RestartApp extends StatefulWidget {
+  /// Subtree rebuilt from scratch whenever [restart] is called.
   final Widget child;
 
   const RestartApp({super.key, required this.child});
 
+  /// Rebuilds the whole widget tree below the nearest [RestartApp], discarding all widget state.
+  ///
+  /// Does nothing if [context] has no [RestartApp] ancestor.
   static void restart(BuildContext context) {
     context.findAncestorStateOfType<_RestartAppState>()?.restartApp();
   }
@@ -198,9 +213,12 @@ class RestartApp extends StatefulWidget {
   State<RestartApp> createState() => _RestartAppState();
 }
 
+/// State of [RestartApp]: replaces its key to force a full rebuild of the child.
 class _RestartAppState extends State<RestartApp> {
+  /// Key of the wrapped subtree; replacing it makes Flutter discard and recreate the subtree.
   Key key = UniqueKey();
 
+  /// Gives the subtree a new key, which rebuilds it from scratch.
   void restartApp() {
     setState(() {
       key = UniqueKey();

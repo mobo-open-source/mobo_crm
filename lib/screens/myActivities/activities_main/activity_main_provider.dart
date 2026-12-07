@@ -19,18 +19,29 @@ import 'isar/activity_model_isar.dart';
 /// and displaying activity details. Supports categorization into overdue,
 /// today, and upcoming activities.
 class ActivitiesMainProvider with ChangeNotifier {
+  /// Session service used to run company-scoped RPC calls for activity writes and actions.
   final CompanySessionService sessionService;
 
   ActivitiesMainProvider({required this.sessionService});
 
+  /// Every activity of the current user from `mail.activity`, as sanitized maps enriched with `contact_*` keys.
   List<dynamic> allActivities = [];
+  /// Activities in [allActivities] whose `date_deadline` is before today.
   List<dynamic> overdue = [];
+  /// Activities in [allActivities] due today.
   List<dynamic> today = [];
+  /// Activities in [allActivities] due after today.
   List<dynamic> upcoming = [];
+  /// Whether a fetch is in progress; starts true so the first build shows the loading state.
   bool isLoading = true;
+  /// Message describing the last failed fetch when no cached data was available, or null.
   String? errorMessage;
+  /// Structured error from the last failed fetch, used to pick the error screen.
   AppError? activityError;
+  /// Whether the error state should be shown; set a short delay after a failed fetch with no cache.
   bool hasError = false;
+  /// Counter identifying the latest [fetchActivities] call so superseded fetches can be discarded.
+  int _fetchGeneration = 0;
 
   /// Handles an action performed on an activity such as marking done or canceling.
   ///
@@ -47,7 +58,9 @@ class ActivitiesMainProvider with ChangeNotifier {
           break;
         case 'mark_done':
           await markActivityDone(client, activity);
-          CustomSnackbar.showSuccess(context, 'Activity marked as done');
+          if (context.mounted) {
+            CustomSnackbar.showSuccess(context, 'Activity marked as done');
+          }
 
           break;
         case 'Cancel':
@@ -55,35 +68,54 @@ class ActivitiesMainProvider with ChangeNotifier {
           break;
       }
     } catch (e) {
-      CustomSnackbar.showError(context, 'Error: $e');
+      if (context.mounted) {
+        CustomSnackbar.showError(context, 'Error: $e');
+      }
     }
   }
 
+  /// Opens [ActivityEditDialog] for [activity] and writes the result to `mail.activity`.
+  ///
+  /// On success the lists are regrouped immediately, [onSaved] is called with the saved values and the activities are refetched. A failed write shows an error snackbar.
   void showEditActivityDialog(
       BuildContext context, Map<String, dynamic> activity, OdooClient client,
       {Function(Map<String, dynamic>)? onSaved}) {
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return ActivityEditDialog(
           activity: activity,
           onSave: (data) async {
-            await sessionService.callKwWithCompanyUpdate({
-              'model': 'mail.activity',
-              'method': 'write',
-              'args': [
-                [activity['id']],
-                {
-                  'activity_type_id': data['activity_type_id'],
-                  'user_id': data['user_id'],
-                  'summary': data['summary'],
-                  'note': data['note'],
-                  'date_deadline': data['date_deadline'],
-                }
-              ],
-              'kwargs': {},
-            });
+            try {
+              await sessionService.callKwWithCompanyUpdate({
+                'model': 'mail.activity',
+                'method': 'write',
+                'args': [
+                  [activity['id']],
+                  {
+                    'activity_type_id': data['activity_type_id'],
+                    'user_id': data['user_id'],
+                    'summary': data['summary'],
+                    'note': data['note'],
+                    'date_deadline': data['date_deadline'],
+                  }
+                ],
+                'kwargs': {},
+              });
+            } catch (e) {
+              // The dialog is already closed by now, so nothing else would
+              // report a rejected save.
+              if (context.mounted) {
+                CustomSnackbar.showError(
+                    context, 'Error updating activity: $e');
+              }
+              return;
+            }
 
+            // Regroup right away: the refetch below enriches every activity
+            // with its own requests and takes long enough for the old
+            // Overdue / Today / Upcoming tab to keep showing the activity.
+            _applyActivityEdit(activity['id'], data);
             onSaved?.call(data);
 
             if (context.mounted) {
@@ -97,6 +129,37 @@ class ActivitiesMainProvider with ChangeNotifier {
     );
   }
 
+  /// Applies the saved edit [data] to the activity [id] in [allActivities]
+  /// and regroups the tabs, without waiting for a refetch.
+  void _applyActivityEdit(dynamic id, Map<String, dynamic> data) {
+    final index = allActivities.indexWhere((a) => a['id'] == id);
+    if (index == -1) return;
+
+    final updated = Map<String, dynamic>.from(allActivities[index]);
+    if (data['date_deadline'] != null) {
+      updated['date_deadline'] = data['date_deadline'];
+    }
+    final summary = data['summary'] as String?;
+    updated['summary'] = (summary == null || summary.isEmpty) ? 'N/A' : summary;
+    final note = data['note'] as String?;
+    updated['note'] = (note == null || note.isEmpty) ? 'N/A' : note;
+    if (data['activity_type_id'] != null &&
+        data['activity_type_name'] != null) {
+      updated['activity_type_id'] = [
+        data['activity_type_id'],
+        data['activity_type_name'],
+      ];
+    }
+    if (data['user_id'] != null && data['user_name'] != null) {
+      updated['user_id'] = [data['user_id'], data['user_name']];
+    }
+
+    allActivities[index] = updated;
+    _categorizeActivities();
+    notifyListeners();
+  }
+
+  /// Pushes [ActivityDetailsScreen] for [activity] of the given [activityType] name.
   void showActivityDetailsDialog(BuildContext context,
       Map<String, dynamic> activity, String activityType) {
     Navigator.push(
@@ -145,19 +208,25 @@ class ActivitiesMainProvider with ChangeNotifier {
   ) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: Colors.white,
-        title: const Text(
+        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        title: Text(
           'Delete Activity',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: 18,
+            color: isDark ? Colors.white : Colors.black87,
           ),
         ),
         content: Text(
           'Are you sure you want to delete this activity?',
-          style: TextStyle(fontSize: 15, color: Colors.grey[700], height: 1.4),
+          style: TextStyle(
+              fontSize: 15,
+              color: isDark ? Colors.grey[400] : Colors.grey[700],
+              height: 1.4),
         ),
         actions: [
           Row(
@@ -225,7 +294,8 @@ class ActivitiesMainProvider with ChangeNotifier {
             ],
           ),
         ],
-      ),
+      );
+      },
     );
   }
 
@@ -234,6 +304,10 @@ class ActivitiesMainProvider with ChangeNotifier {
   /// If [isNotify] is true, notifies listeners while loading.
   /// Saves activities to Isar cache after enrichment.
   Future<void> fetchActivities({bool isNotify = false}) async {
+    // Fetches overlap (screen load, then an edit, mark done or delete); only
+    // the latest one may replace the lists, or an older, slower one lands last
+    // and puts a moved activity back under its old date.
+    final generation = ++_fetchGeneration;
     final prefs = await SharedPreferences.getInstance();
     final userId = prefs.getInt('userId') ?? 0;
     final url = prefs.getString('url') ?? '';
@@ -401,6 +475,8 @@ class ActivitiesMainProvider with ChangeNotifier {
         enrichedActivities.add(sanitized);
       }
 
+      if (generation != _fetchGeneration) return;
+
       final activityCacheObjects = enrichedActivities
           .map((e) => ActivityModelIsar.fromJson(e))
           .toList()
@@ -412,9 +488,8 @@ class ActivitiesMainProvider with ChangeNotifier {
       isLoading = false;
       notifyListeners();
     } catch (e) {
-      bool success = false;
       if (allActivities.isEmpty) {
-        success = await getActivitiesFromIsar();
+        await getActivitiesFromIsar();
       }
 
       if (allActivities.isEmpty) {
@@ -428,8 +503,11 @@ class ActivitiesMainProvider with ChangeNotifier {
       isLoading = false;
       notifyListeners();
     } finally {
-      isLoading = false;
-      notifyListeners();
+      // A superseded fetch leaves the loading state to the newer one.
+      if (generation == _fetchGeneration) {
+        isLoading = false;
+        notifyListeners();
+      }
     }
   }
 

@@ -14,6 +14,7 @@ class ConnectivityService {
   /// Singleton instance
   static final ConnectivityService instance = ConnectivityService._();
 
+  /// Platform connectivity plugin that reports the active network interfaces.
   final Connectivity _connectivity = Connectivity();
 
   /// Emits internet availability changes
@@ -23,12 +24,17 @@ class ConnectivityService {
   /// Emits server reachability changes
   final StreamController<bool> _serverController =
       StreamController<bool>.broadcast();
+  /// Last internet state emitted on [onInternetChanged]; starts false so the first successful probe is emitted.
   bool _lastInternetReachable = false;
+  /// Last server state emitted on [onServerChanged]; starts true so a failing first probe is emitted.
   bool _lastServerReachable = true;
+  /// Server URL being monitored, or null until [setCurrentServerUrl] is called.
   String? _currentServerUrl;
 
+  /// Broadcast stream that emits true or false whenever internet reachability changes.
   Stream<bool> get onInternetChanged => _internetController.stream;
 
+  /// Broadcast stream that emits true or false whenever reachability of the monitored Odoo server changes.
   Stream<bool> get onServerChanged => _serverController.stream;
 
   /// Starts listening to connectivity changes and probes network + server.
@@ -146,6 +152,7 @@ class ConnectivityService {
 
 /// Exception thrown when internet is unavailable.
 class NoInternetException implements Exception {
+  /// Human-readable explanation of why there is no internet.
   final String message;
 
   NoInternetException(this.message);
@@ -156,6 +163,7 @@ class NoInternetException implements Exception {
 
 /// Exception thrown when server cannot be reached.
 class ServerUnreachableException implements Exception {
+  /// Human-readable explanation of why the server is unreachable.
   final String message;
 
   ServerUnreachableException(this.message);

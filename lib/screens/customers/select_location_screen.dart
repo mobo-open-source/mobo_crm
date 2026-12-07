@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
-import 'package:mobo_crm/utils/globals.dart';
 import '../../utils/location_helper.dart';
 import '../../utils/snackbar.dart';
 
@@ -33,11 +32,11 @@ class SelectLocationScreen extends StatefulWidget {
   final Function(double latitude, double longitude)? onLocationSelected;
 
   const SelectLocationScreen({
-    Key? key,
+    super.key,
     this.initialLatitude,
     this.initialLongitude,
     this.onLocationSelected,
-  }) : super(key: key);
+  });
 
   @override
   State<SelectLocationScreen> createState() => _SelectLocationScreenState();
@@ -52,15 +51,23 @@ class SelectLocationScreen extends StatefulWidget {
 /// - Handling loading, error, and saving states
 /// - Confirming and returning selected location
 class _SelectLocationScreenState extends State<SelectLocationScreen> {
+  /// Latitude of the location the user has picked; initially the saved one, if any.
   double? _selectedLatitude;
+  /// Longitude of the location the user has picked; initially the saved one, if any.
   double? _selectedLongitude;
+  /// Latitude of the device's current GPS position; null until it is resolved.
   double? _currentLatitude;
+  /// Longitude of the device's current GPS position; null until it is resolved.
   double? _currentLongitude;
+  /// Reverse-geocoded address of the picked location; null while unknown or when the lookup fails.
   String? _selectedAddress;
+  /// Reverse-geocoded address of the device's current position.
   String? _currentAddress;
+  /// Whether the screen is still resolving the initial location.
   bool _isLoading = true;
-  bool _isGettingAddress = false;
+  /// Message shown in place of the location when it cannot be obtained, e.g. permission denied; null when no error.
   String? _errorMessage;
+  /// Whether the confirmed location is being returned, which disables the confirm button.
   bool _isSaving = false;
 
   @override
@@ -152,10 +159,6 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
   /// Shows address loading indicator while fetching.
   Future<void> _getAddressForCoordinates(
       double latitude, double longitude) async {
-    setState(() {
-      _isGettingAddress = true;
-    });
-
     try {
       String? address =
           await LocationHelper.getAddressFromCoordinates(latitude, longitude);
@@ -168,10 +171,7 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
         }
       });
     } catch (_) {
-    } finally {
-      setState(() {
-        _isGettingAddress = false;
-      });
+      // Address lookup is best-effort; the selected coordinates stay valid.
     }
   }
 
@@ -312,9 +312,9 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? const Color(0xFF181A20) : Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? const Color(0xFF181A20) : Colors.white,
         foregroundColor: isDark ? Colors.white : Colors.black87,
         elevation: 0,
         centerTitle: true,
@@ -614,7 +614,7 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: iconColor.withOpacity(0.1),
+                        color: iconColor.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Icon(icon, color: iconColor, size: 20),
@@ -635,7 +635,7 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFD32F2F).withOpacity(0.1),
+                          color: const Color(0xFFD32F2F).withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(

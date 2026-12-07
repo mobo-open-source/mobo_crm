@@ -2,12 +2,19 @@
 ///
 /// Contains financial totals and partner information.
 class QuotationModel {
+  /// Database id of the `sale.order` record; 0 when missing.
   final int id;
+  /// Name of the customer (`partner_id`), or `Unknown` when unset.
   final String partnerName;
+  /// Currency rate of the order (`currency_rate`); 1.0 when missing.
   final double currencyRate;
+  /// Required down-payment percentage (`prepayment_percent`); 0 when missing.
   final double prepaymentPercent;
+  /// Total tax amount (`amount_tax`); 0 when missing.
   final double amountTax;
+  /// Total including tax (`amount_total`); 0 when missing.
   final double amountTotal;
+  /// Total excluding tax (`amount_untaxed`); 0 when missing.
   final double amountUntaxed;
 
   /// Creates a [QuotationModel] instance.
@@ -44,25 +51,45 @@ class QuotationModel {
 /// Includes metadata, financial totals, order lines,
 /// optional products, and document attachments.
 class SaleOrderData {
+  /// Database id of the `sale.order` record.
   final int saleOrderId;
+  /// Order reference (`name`), for example `S00012`.
   final String quotationName;
+  /// Order state (`state`): `draft`, `sent`, `sale` or `cancel`.
   final String status;
+  /// Name of the customer (`partner_id`).
   final String customerName;
+  /// Name of the company the order belongs to (`company_id`).
   final String companyName;
+  /// Name of the salesperson (`user_id`).
   final String salesperson;
+  /// Name of the marketing campaign (`campaign_id`), or `null` if unset.
   final String? campaign;
+  /// Name of the UTM medium (`medium_id`), or `null` if unset.
   final String? medium;
+  /// Name of the UTM source (`source_id`), or `null` if unset.
   final String? source;
+  /// Quotation expiry date (`validity_date`) as text, or `null` if unset.
   final String? validityDate;
+  /// Order date (`date_order`) as text, or `null` if unset.
   final String? orderDate;
+  /// Whether the customer must sign online to confirm (`require_signature`).
   final bool requireSignature;
+  /// Whether the customer must pay online to confirm (`require_payment`).
   final bool requirePayment;
+  /// Symbol of the order's currency, or `null` if unknown.
   final String? currencySymbol;
+  /// Total including tax (`amount_total`).
   final double totalAmount;
+  /// Total excluding tax (`amount_untaxed`).
   final double totaluntaxed;
+  /// Total tax amount (`amount_tax`).
   final double taxedAmount;
+  /// Order lines, including section and note lines.
   final List<ProductLine> orderLines;
+  /// Optional products offered on the quotation (`sale.order.option` rows as maps).
   final List<Map<String, dynamic>> optionalProducts;
+  /// Base64-encoded customer signature (`signature`), or `null` if the order is unsigned.
   final String? base64;
 
   /// Creates a [SaleOrderData] instance.
@@ -92,17 +119,29 @@ class SaleOrderData {
 
 /// Represents a single product line inside a sale order.
 class ProductLine {
+  /// Database id of the `sale.order.line` record, or `null` for a line not yet saved.
   final int? id;
+  /// Discount percentage (`discount`), or `null` when not applicable.
   final double? discount;
+  /// Product name, or the section/note text for non-product lines.
   final String? product;
+  /// Ordered quantity (`product_uom_qty`).
   final double? quantity;
+  /// Unit price (`price_unit`).
   final double? unitPrice;
+  /// Line subtotal (`price_subtotal`).
   final double? amount;
+  /// Line description (`name`).
   final String? description;
+  /// Ids of the taxes applied to the line (`tax_id`).
   final List<dynamic> taxIds;
+  /// Line `display_type`: `line_section`, `line_note`, or `null` for a regular product line.
   final String? type;
+  /// Ids of the product documents (`product_document_ids`) attached to the line.
   final List<int> productDocumentIds;
+  /// Id of the existing `sale.order.line` this line was loaded from, or `null` for a line created locally.
   int? orderlineId;
+  /// Whether the line is a down-payment line (`is_downpayment`), which cannot be edited like normal lines.
   bool isDownPayment;
 
   /// Creates a [ProductLine] instance.
@@ -181,9 +220,13 @@ class ProductLine {
 
 /// Represents a sale order template configuration.
 class SaleOrderTemplate {
+  /// Database id of the `sale.order.template` record.
   final int id;
+  /// Name of the template (`name`); empty string when missing.
   final String name;
+  /// Many2one `mail_template_id` as `[id, name]`, or an empty list when the template has no mail template.
   final List<dynamic>? mailTemplateId;
+  /// Number of days the quotation stays valid (`number_of_days`), or `null` if unset.
   final int? numberOfDays;
 
   /// Creates a [SaleOrderTemplate] instance.
@@ -208,7 +251,9 @@ class SaleOrderTemplate {
 
 /// Represents a payment term configuration.
 class PaymentTerm {
+  /// Database id of the `account.payment.term` record.
   final int id;
+  /// Name of the payment term (`name`); empty string when missing.
   final String name;
 
   /// Creates a [PaymentTerm] instance.

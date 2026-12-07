@@ -43,9 +43,13 @@ class ViewSelectorDropdown extends StatefulWidget {
   State<ViewSelectorDropdown> createState() => _ViewSelectorDropdownState();
 }
 
+/// State for [ViewSelectorDropdown]: tracks the selected item and the overlay entry of the open menu.
 class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
+  /// Index of the selected item in [ViewSelectorDropdown.items].
   late int selectedIndex;
+  /// The open dropdown menu, or null while it is closed.
   OverlayEntry? _overlayEntry;
+  /// Key attached to the button so the menu can be positioned beneath it.
   final GlobalKey _buttonKey = GlobalKey();
 
   @override
@@ -68,6 +72,7 @@ class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
         _buttonKey.currentContext?.findRenderObject() as RenderBox?;
     if (renderBox == null) return;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final Offset position = renderBox.localToGlobal(Offset.zero);
     final Size size = renderBox.size;
 
@@ -88,7 +93,7 @@ class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
             child: Material(
               color: Colors.transparent,
               child: Card(
-                color: AppColors().fillColor,
+                color: isDark ? const Color(0xFF2C2C2E) : AppColors().fillColor,
                 elevation: 15,
                 child: Container(
                   decoration: BoxDecoration(
@@ -108,19 +113,29 @@ class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
                                 item['assetUrl'],
                                 width: 24,
                                 height: 24,
-                                color:
-                                    isSelected ? Colors.blue : Colors.black54,
+                                colorFilter: ColorFilter.mode(
+                                    isSelected
+                                        ? Colors.blue
+                                        : (isDark
+                                            ? Colors.white70
+                                            : Colors.black54),
+                                    BlendMode.srcIn),
                               )
                             : Icon(
                                 item['icon'],
                                 size: 24,
-                                color:
-                                    isSelected ? Colors.blue : Colors.black54,
+                                color: isSelected
+                                    ? Colors.blue
+                                    : (isDark
+                                        ? Colors.white70
+                                        : Colors.black54),
                               ),
                         title: Text(
                           item['label'],
                           style: TextStyle(
-                            color: isSelected ? Colors.blue : Colors.black87,
+                            color: isSelected
+                                ? Colors.blue
+                                : (isDark ? Colors.white : Colors.black87),
                             fontWeight: isSelected
                                 ? FontWeight.bold
                                 : FontWeight.normal,
@@ -164,6 +179,7 @@ class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return GestureDetector(
       key: _buttonKey,
       onTap: () => _showOverlay(context),
@@ -181,17 +197,18 @@ class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
                 ? SvgPicture.asset(widget.items[selectedIndex]['assetUrl'],
                     width: 24,
                     height: 24,
-                    color: Theme.of(context).primaryColor)
+                    colorFilter: ColorFilter.mode(
+                        Theme.of(context).primaryColor, BlendMode.srcIn))
                 : Icon(
                     widget.items[selectedIndex]['icon'],
                     size: 24,
                     color: Theme.of(context).primaryColor,
                   ),
             const SizedBox(width: 4),
-            const Icon(
+            Icon(
               Icons.arrow_drop_down,
               size: 24,
-              color: Colors.black54,
+              color: isDark ? Colors.white70 : Colors.black54,
             ),
           ],
         ),

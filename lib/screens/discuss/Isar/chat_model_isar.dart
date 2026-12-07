@@ -2,43 +2,55 @@ import 'package:isar_community/isar.dart';
 
 part 'chat_model_isar.g.dart';
 
-/// Local Isar database model representing an Odoo mail channel.
+/// A Discuss channel (`discuss.channel`) cached in Isar for offline use.
 ///
-/// Stores channel metadata and maintains a relationship
-/// with its associated [ChatMessageIsar] messages.
-///
-/// Features:
-/// - Auto-incremented local [id] (Isar primary key)
-/// - Stores server-side channel ID ([serverId])
-/// - Maintains message links via [IsarLinks]
-/// - Tracks unread message counter
-/// - Stores avatar and partner metadata
-/// - Supports offline caching
-///
-/// This model mirrors Odoo Discuss channel structure
-/// and is used for local persistence and offline support.
+/// Holds the channel metadata, the display data resolved when it was loaded
+/// (partner names, company and user name) and links to its [ChatMessageIsar]
+/// messages. [fromJson] maps an Odoo channel record; [toJson] returns the shape
+/// the Discuss screens read.
 @collection
 class ChannelIsar {
+  /// Local Isar primary key, auto-incremented.
   Id id = Isar.autoIncrement;
+  /// Messages cached for this channel; the inverse side of [ChatMessageIsar.channel].
   final messages = IsarLinks<ChatMessageIsar>();
+  /// Server id of the channel (`id`).
   int? serverId;
+  /// Channel name (`name`).
   String? name;
+  /// Channel type (`channel_type`), such as `chat` for direct messages, `group` or `channel`.
   String? channelType;
+  /// Number of members (`member_count`).
   int? memberCount;
+  /// Ids of the channel member records (`channel_member_ids`).
   List<int>? channelMemberIds;
+  /// Whether the current user is a member (`is_member`).
   bool? isMember;
+  /// Display name (`display_name`).
   String? displayName;
+  /// Whether the channel has messages (`has_message`).
   bool? hasMessage;
+  /// Ids of the channel's website messages (`website_message_ids`).
   List<int>? websiteMessageIds;
+  /// Ids of the `res.partner` records that are members (`channel_partner_ids`).
   List<int>? channelPartnerIds;
+  /// Channel avatar as a base64 string, taken from `image_128` or else `avatar_128`; may hold an SVG.
   String? imageBase64Svg;
+  /// Ids of the partners following the channel (`message_partner_ids`).
   List<int>? messagePartnerIds;
+  /// Server token that changes when the avatar does (`avatar_cache_key`).
   String? avatarCacheKey;
+  /// Timestamp of the last activity in the channel (`last_interest_dt`), used for ordering.
   String? lastInterestDt;
+  /// Number of unread messages (`message_unread_counter`); 0 when the server sent none.
   int? messageUnreadCounter;
+  /// Ids of the partners in the channel (`partner_ids`).
   List<int>? partnerIds;
+  /// Name of the company the channel was loaded for; supplied by the caller, not by Odoo.
   String? companyName;
+  /// Name of the logged-in user when the channel was loaded; supplied by the caller.
   String? currentUserName;
+  /// Display names of the partners, resolved by the caller before saving.
   List<String>? partnerNames;
 
   ChannelIsar({
@@ -120,14 +132,10 @@ class ChannelIsar {
     );
   }
 
-  /// Converts the channel object into JSON format.
+  /// Converts the channel to the JSON shape the Discuss screens read.
   ///
-  /// Used for:
-  /// - Local caching
-  /// - Debugging
-  /// - Syncing back to remote if required
-  ///
-  /// Ensures no null values are returned.
+  /// Null values are replaced by empty or zero defaults, and the avatar is
+  /// written to both `image_128` and `avatar_128`.
   Map<String, dynamic> toJson() {
     return {
       'id': serverId,
@@ -154,36 +162,36 @@ class ChannelIsar {
   }
 }
 
-/// Local Isar database model representing a single chat message.
+/// A Discuss message cached in Isar for offline use and incremental fetching.
 ///
-/// Stores:
-/// - Odoo message ID ([messageId])
-/// - Message body
-/// - Message date
-/// - Channel association
-/// - Seen/fetched tracking state
-///
-/// Relationships:
-/// - Linked to [ChannelIsar] via backlink
-///
-/// Supports:
-/// - Offline storage
-/// - Read/unread tracking
-/// - Incremental message fetching
+/// Linked to its [ChannelIsar] through [channel] and carries the seen and
+/// fetched state derived from the channel's `seen_message_id` and
+/// `fetched_message_id`.
 @collection
 class ChatMessageIsar {
+  /// Local Isar primary key, auto-incremented.
   Id id = Isar.autoIncrement;
 
+  /// Server id of the message (`id`).
   int? messageId;
+  /// Message body (`body`), HTML as sent by Odoo.
   String? body;
+  /// Message timestamp (`date`, or `create_date` when absent) as returned by Odoo.
   String? date;
+  /// Server id of the channel the message belongs to (`res_id`).
   int? channelId;
+  /// Id of the last message seen by the channel's members at load time.
   int? seenMessageId;
+  /// Id of the last message fetched by the channel's members at load time.
   int? fetchedMessageId;
+  /// Number of unread messages in the channel when this message was cached.
   int? messageUnreadCounter;
+  /// Whether the message id is at or below [seenMessageId].
   bool? isSeen;
+  /// Whether the message id is at or below [fetchedMessageId].
   bool? isFetched;
 
+  /// The channel this message belongs to.
   @Backlink(to: 'messages')
   final channel = IsarLink<ChannelIsar>();
 
@@ -260,16 +268,10 @@ class ChatMessageIsar {
     )..channel.value = channelIsar;
   }
 
-  /// Converts the message object into JSON format.
+  /// Converts the message to the JSON shape the chat screen reads.
   ///
-  /// Includes:
-  /// - Message ID
-  /// - Body
-  /// - Date
-  /// - Seen/fetched flags
-  /// - Channel reference ID
-  ///
-  /// Ensures safe default values for null fields.
+  /// Null values are replaced by empty or zero defaults, and the seen and
+  /// fetched flags default to true.
   Map<String, dynamic> toJson() {
     return {
       'id': messageId ?? 0,

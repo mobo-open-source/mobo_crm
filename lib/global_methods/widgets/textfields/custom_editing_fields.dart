@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
+import '../../../utils/app_theme.dart';
 import '../../../utils/snackbar.dart';
+import '../forms/field_label.dart';
 
 /// The kind of quick action a field can trigger (call, email, open website, or map).
 enum FieldActionType { phone, email, website, location }
@@ -11,28 +13,76 @@ enum FieldActionType { phone, email, website, location }
 /// action (call, email, open website, or map) selected via [FieldActionType].
 class CustomEditingFields extends StatefulWidget {
   final String title;
+
+  /// Latitude used by the `location` action to open the map.
   final double? lat;
+
+  /// Longitude used by the `location` action to open the map.
   final double? long;
+
+  /// Controller holding the field's text.
   final TextEditingController controller;
+
+  /// Whether the text can be edited; when false the field is read-only.
   final bool isEditable;
+
+  /// Form validator; its message is also shown in the red error row under the field.
   final String? Function(String?)? validator;
+
+  /// Placeholder shown while the field is empty.
   final String hintText;
+
+  /// Keyboard type, ignored in favour of multiline when [isExpanable] is true.
   final TextInputType inputType;
+
+  /// Whether to omit the title label and bottom spacing and render just the input.
   final bool textfieldOnly;
+
+  /// Whether to show [prefixicon] at the start of the field.
   final bool isPrefix;
+
+  /// Called with the new text on every edit.
   final void Function(String)? onChanged;
+
+  /// Icon at the start of the field when [isPrefix] is true.
   final Widget? prefixicon;
+
+  /// Whether to show [suffixicon] at the end of the field (an action icon takes precedence).
   final bool isSuffix;
+
+  /// Icon at the end of the field when [isSuffix] is true and no [actionType] is set.
   final Widget? suffixicon;
+
+  /// Space below the field in logical pixels.
   final double bottomPadding;
+
+  /// Accepted but not read by the current layout.
   final bool isBold;
+
+  /// When true, tapping the field does not show the [message] warning.
   final bool dontShow;
+
+  /// Whether the field grows over several lines (multiline keyboard).
   final bool isExpanable;
+
+  /// Warning shown on tap when [showMessage] is true and [dontShow] is false.
   final String message;
+
+  /// Whether tapping the field shows [message], typically while the form is not in edit mode.
   final bool showMessage;
+
+  /// Quick action offered as a button at the end of the field; null shows none.
   final FieldActionType? actionType;
+
+  /// Whether to append the red required marker to the title.
   final bool isRequired;
+
+  /// Called when the field is tapped, after the optional warning.
   final VoidCallback? onTap;
+
+  /// When [validator] runs on its own; by default only when the enclosing
+  /// `Form` is validated.
+  final AutovalidateMode? autovalidateMode;
 
   const CustomEditingFields({
     super.key,
@@ -58,6 +108,7 @@ class CustomEditingFields extends StatefulWidget {
     this.suffixicon,
     this.isRequired = false,
     this.onTap,
+    this.autovalidateMode,
     this.inputType = TextInputType.name,
   });
 
@@ -65,9 +116,14 @@ class CustomEditingFields extends StatefulWidget {
   State<CustomEditingFields> createState() => _CustomEditingFieldsState();
 }
 
+/// State for [CustomEditingFields]: tracks the validator's latest error for the custom error row.
 class _CustomEditingFieldsState extends State<CustomEditingFields> {
+  /// Latest validation error, shown under the field; null when valid.
   String? _errorText;
 
+  /// Performs the quick action for [CustomEditingFields.actionType] on the current text: dial, compose an email with a template subject and body, open the website (adding `https://` if needed) or open the map at [CustomEditingFields.lat] and [CustomEditingFields.long].
+  ///
+  /// Shows an error snackbar when the field is empty or the coordinates are missing.
   void _handleAction(BuildContext context) async {
     final value = widget.controller.text.trim();
     if (value.isEmpty) {
@@ -110,6 +166,7 @@ class _CustomEditingFieldsState extends State<CustomEditingFields> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     Icon? actionIcon;
     if (widget.actionType != null) {
       switch (widget.actionType!) {
@@ -139,39 +196,16 @@ class _CustomEditingFieldsState extends State<CustomEditingFields> {
           )
         : (widget.isSuffix ? widget.suffixicon : null);
 
-    final inputDecoration = InputDecoration(
+    final inputDecoration = AppTheme.fieldDecoration(
+      isDark,
+      hintText: widget.hintText,
       prefixIcon: widget.isPrefix ? widget.prefixicon : null,
       suffixIcon: suffix,
-      hintStyle: TextStyle(
-        fontWeight: FontWeight.w400,
-        color: Colors.grey[600],
-        fontStyle: FontStyle.italic,
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide.none,
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: Color(0xFFC03355), width: 1.5),
-      ),
-      hintText: widget.hintText,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: Colors.transparent, width: 1.5),
-      ),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      errorStyle: const TextStyle(height: 0, fontSize: 0),
+      hasError: _errorText != null,
     );
 
     final textField = TextFormField(
-      cursorColor: const Color(0xFFC03355),
+      cursorColor: AppTheme.primaryColor,
       onTap: () {
         if (!widget.dontShow && widget.showMessage) {
           CustomSnackbar.showWarning(context, widget.message);
@@ -179,16 +213,19 @@ class _CustomEditingFieldsState extends State<CustomEditingFields> {
         widget.onTap?.call();
       },
       onChanged: widget.onChanged,
-      onTapOutside: (_) => FocusScope.of(context).unfocus(),
+      // Unfocus the field itself, not the page's FocusScope: unfocusing the
+      // scope leaves this field as the page's remembered focus, so closing
+      // any dropdown, date picker or dialog put the cursor back in it.
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       readOnly: !widget.isEditable,
       keyboardType:
           widget.isExpanable ? TextInputType.multiline : widget.inputType,
       minLines: widget.isExpanable ? 1 : null,
       maxLines: widget.isExpanable ? null : 1,
       controller: widget.controller,
-      style: const TextStyle(
-          color: Colors.black87, fontWeight: FontWeight.w600),
+      style: AppTheme.fieldValueStyle(isDark),
       decoration: inputDecoration,
+      autovalidateMode: widget.autovalidateMode,
       validator: (value) {
         final error = widget.validator?.call(value);
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -223,38 +260,9 @@ class _CustomEditingFieldsState extends State<CustomEditingFields> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text.rich(
-          TextSpan(
-            text: widget.title,
-            style: TextStyle(
-              color: Colors.black,
-              fontSize: 16,
-              fontWeight:
-                  widget.isBold ? FontWeight.bold : FontWeight.normal,
-            ),
-            children: widget.isRequired
-                ? const [
-                    TextSpan(
-                      text: ' *',
-                      style: TextStyle(
-                          color: Colors.red, fontWeight: FontWeight.bold),
-                    ),
-                  ]
-                : null,
-          ),
-        ),
+        FieldLabel(widget.title, isRequired: widget.isRequired),
         const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            color: const Color(0xFFF2F4F6),
-            border: Border.all(
-              color: _errorText != null ? Colors.red : Colors.transparent,
-              width: 1,
-            ),
-          ),
-          child: textField,
-        ),
+        textField,
         if (errorRow != null) errorRow,
         SizedBox(height: widget.bottomPadding),
       ],

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/global_methods/widgets/buttons/form_view_icon.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
 
 import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/future_single_selection_textfield.dart';
@@ -11,7 +11,7 @@ import 'package:mobo_crm/models/models.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
-import 'package:mobo_crm/utils/snackbar.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
@@ -55,8 +55,11 @@ class ContactInFormmationWidget extends StatefulWidget {
       _ContactInFormmationWidgetState();
 }
 
+/// State for [ContactInFormmationWidget]: holds the country list loaded from Odoo and builds the contact information form.
 class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
+  /// Whether the `res.country` list is currently being fetched by [fetchCountries].
   bool isCountryLoading = false;
+  /// Countries fetched from `res.country`, used as the options of the country dropdown.
   List<Country> countryList = [];
 
   /// Fetches available countries from Odoo.
@@ -76,7 +79,7 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
   /// - Safe state updates
   ///
   /// Note:
-  /// - Errors are silently ignored (consider logging for debugging).
+  /// - Errors are silently ignored.
   Future<void> fetchCountries(OdooClientManager clientprovider) async {
     try {
       setState(() => isCountryLoading = true);
@@ -130,6 +133,7 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
         OpportunityDataProvider>(
       builder:
           (context, provider, clientprovider, opportunitydataprovider, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -137,7 +141,11 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
               children: [
                 Text(
                   "Contact Information",
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.valueColor(isDark),
+                  ),
                 ),
                 Spacer(),
                 if (provider.data['type'] == 'opportunity') ...[
@@ -163,11 +171,6 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
                                     isOpportunity: true,
                                     isLead: false);
                               }
-                            } else {
-                              if (context.mounted) {
-                                CustomSnackbar.showError(
-                                    context, 'Error saving changes');
-                              }
                             }
                           } else {
                             provider.createOpportunity(
@@ -180,23 +183,24 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
                 ]
               ],
             ),
-            SizedBox(
-              height: 10,
-            ),
+            const SizedBox(height: 10),
             CustomEditingFields(
                 title: "Company Name",
                 controller: provider.compnayNameController,
                 hintText: "Company Name",
+                bottomPadding: 10,
                 isEditable: widget.isedit),
             CustomEditingFields(
                 title: "Contact Name",
                 controller: provider.contactNameController,
                 hintText: "Contact Name",
+                bottomPadding: 10,
                 isEditable: widget.isedit),
             CustomEditingFields(
                 title: "Job Position",
                 controller: provider.jobPositionController,
                 hintText: "Job Position",
+                bottomPadding: 10,
                 isEditable: widget.isedit),
             CustomEditingFields(
                 actionType: FieldActionType.phone,
@@ -204,26 +208,24 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
                 title: "Mobile",
                 controller: provider.mobileController,
                 hintText: "Mobile",
+                bottomPadding: 10,
                 isEditable: widget.isedit),
             Row(
               children: [
                 Text(
                   "Address",
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.valueColor(isDark),
+                  ),
                 ),
                 Spacer(),
               ],
             ),
-            SizedBox(
-              height: 10,
-            ),
-            Text(
-              "Country",
-              style: TextStyle(fontSize: 16, color: AppColors().subHeading),
-            ),
-            SizedBox(
-              height: 10,
-            ),
+            const SizedBox(height: 10),
+            const FieldLabel('Country'),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
@@ -268,16 +270,9 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
                 ),
               ],
             ),
-            SizedBox(
-              height: 20,
-            ),
-            Text(
-              "State",
-              style: TextStyle(fontSize: 16, color: AppColors().subHeading),
-            ),
-            SizedBox(
-              height: 10,
-            ),
+            const SizedBox(height: 10),
+            const FieldLabel('State'),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
@@ -290,11 +285,8 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
                     initialValue: provider.selectedStateId,
                     displayText: (state) => state.name,
                     onSelectionChanged: (state) {
-                      if (state != null) {
-                        setState(() {
-                          provider.selectedStateId = state;
-                        });
-                      }
+                      // null when cleared.
+                      setState(() => provider.selectedStateId = state);
                     },
                     showMessage: provider.selectedCountryId == null,
                     hintText: 'Select a State',
@@ -323,34 +315,34 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
                 ),
               ],
             ),
-            SizedBox(
-              height: 20,
-            ),
+            const SizedBox(height: 10),
             CustomEditingFields(
                 title: "Street",
                 controller: provider.streetController,
                 hintText: "Street",
+                bottomPadding: 10,
                 isEditable: widget.isedit),
             CustomEditingFields(
                 title: "City",
                 controller: provider.cityController,
                 hintText: "City",
+                bottomPadding: 10,
                 isEditable: widget.isedit),
             CustomEditingFields(
                 inputType: TextInputType.number,
                 title: "Zip",
                 controller: provider.zipController,
                 hintText: "Zip",
+                bottomPadding: 10,
                 isEditable: widget.isedit),
             CustomEditingFields(
                 actionType: FieldActionType.website,
                 title: "Website",
                 controller: provider.websiteController,
                 hintText: "Website",
+                bottomPadding: 10,
                 isEditable: widget.isedit),
-            SizedBox(
-              height: 10,
-            ),
+            const SizedBox(height: 10),
           ],
         );
       },

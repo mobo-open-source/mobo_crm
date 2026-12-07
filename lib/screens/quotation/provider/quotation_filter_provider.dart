@@ -10,14 +10,22 @@ import '../../../core/company/session/company_session_manager.dart';
 /// summary information about active filters. Designed to work with
 /// `ChangeNotifier` for Flutter state management.
 class QuotationFilterProvider extends ChangeNotifier {
-  Map<String, dynamic> _activeFilters = {};
+  /// Active filters keyed by filter name; entries are removed when their value
+  /// is cleared.
+  final Map<String, dynamic> _activeFilters = {};
+  /// Option lists (teams, users, companies, currencies, ...) loaded by
+  /// [fetchFilterOptions].
   List<Map<String, dynamic>> _customFilterOptions = [];
+  /// Whether [fetchFilterOptions] is currently running.
   bool _isLoadingFilters = false;
 
+  /// Currently applied filters keyed by filter name.
   Map<String, dynamic> get activeFilters => _activeFilters;
 
+  /// Option lists loaded from Odoo for building custom filters.
   List<Map<String, dynamic>> get customFilterOptions => _customFilterOptions;
 
+  /// Whether the filter options are still being fetched.
   bool get isLoadingFilters => _isLoadingFilters;
 
   /// Clears all active filters.

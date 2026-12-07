@@ -27,8 +27,11 @@ enum ErrorType {
 /// Immutable class representing a structured app error with type, message,
 /// and optional original exception for debugging.
 class AppError {
+  /// Category of the error; it selects the screen title and whether a retry button is offered.
   final ErrorType type;
+  /// User-facing text describing the error.
   final String message;
+  /// The exception or response that caused the error, kept for diagnostics, or null.
   final dynamic originalError;
 
   AppError({
@@ -50,6 +53,7 @@ class ErrorScreen extends StatelessWidget {
   final AppError error;
   final VoidCallback? onRetry;
   final bool goBack;
+  /// Accepted for callers that sign the user out from this screen; the screen itself does not read it.
   final bool isSignOut;
 
   const ErrorScreen({
@@ -68,6 +72,7 @@ class ErrorScreen extends StatelessWidget {
     String? subtitle,
     Widget? button,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(
@@ -84,10 +89,10 @@ class ErrorScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF1A1A1A),
+                      color: isDark ? Colors.white : const Color(0xFF1A1A1A),
                     ),
                   ),
                   if (subtitle != null) ...[
@@ -97,9 +102,9 @@ class ErrorScreen extends StatelessWidget {
                       child: Text(
                         subtitle,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
-                          color: Colors.black54,
+                          color: isDark ? Colors.grey[400] : Colors.black54,
                         ),
                       ),
                     ),
@@ -136,8 +141,9 @@ class ErrorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
       body: SafeArea(
         child: _buildCenteredLottie(
           context: context,
@@ -220,22 +226,73 @@ class ErrorHandler {
     );
   }
 
+  /// Text describing how the last [isPortalUser] check ran (which read succeeded or failed),
+  /// written for diagnostics. Nothing in the app currently reads it, and it is null until
+  /// the first check has run.
+  static String? lastPortalCheckDebug;
+
+  /// Whether the logged-in user is a portal (or public) user rather than an internal one.
+  ///
+  /// First reads `share` on the user's own `res.users` record, then falls back to `has_group('base.group_portal')`.
+  /// Returns `false` when no user id is stored or when the lookups fail, so an unknown user is treated as internal.
   Future<bool> isPortalUser() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final int userId = prefs.getInt('userId') ?? 0;
 
-      if (userId <= 0) return false;
+      if (userId <= 0) {
+        lastPortalCheckDebug = 'no userId in prefs yet';
+        return false;
+      }
 
+      // Reading the `share` field on the user's own record is the most
+      // reliable portal/internal signal: `share == true` means portal or
+      // public user. Reading a basic field on one's own res.users record
+      // is allowed by Odoo's default access rules even for portal users,
+      // unlike calling arbitrary model methods such as `has_group`.
+      try {
+        final shareResult = await CompanySessionManager.callKwWithCompany({
+          'model': 'res.users',
+          'method': 'read',
+          'args': [
+            [userId],
+            ['share']
+          ],
+          'kwargs': {},
+        });
+        lastPortalCheckDebug = 'read(share) => $shareResult';
+        if (shareResult is List && shareResult.isNotEmpty) {
+          final record = shareResult.first;
+          if (record is Map && record['share'] is bool) {
+            return record['share'] as bool;
+          }
+        }
+      } catch (shareError) {
+        lastPortalCheckDebug = 'read(share) failed: $shareError';
+      }
+
+      // has_group(self, group_ext_id)'s call signature differs by Odoo
+      // major version: 17 and earlier take just the group's external id
+      // (the dispatcher forwards it onto an unbrowsed `res.users`
+      // recordset, which falls back to the session's own uid); 18+ expect
+      // the user id leading the args instead, since their dispatcher
+      // browses args[0] as the id before calling the method. Sending the
+      // wrong shape throws server-side and lands in the catch below as
+      // "not portal" on every server that reaches this fallback.
+      final int majorVersion = prefs.getInt('version') ?? 0;
       final result = await CompanySessionManager.callKwWithCompany({
         'model': 'res.users',
         'method': 'has_group',
-        'args': ['base.group_portal'],
+        'args': majorVersion >= 18
+            ? [userId, 'base.group_portal']
+            : ['base.group_portal'],
         'kwargs': {},
       });
 
+      lastPortalCheckDebug = '${lastPortalCheckDebug ?? ''}; has_group => $result';
       return result == true;
     } catch (e) {
+      lastPortalCheckDebug = 'threw: $e';
       return false;
     }
   }
@@ -297,6 +354,20 @@ class ErrorHandler {
       return AppError(
         type: ErrorType.timeout,
         message: 'Request timed out. Please check your connection.',
+      );
+    }
+
+    // A dead session surfaces as Odoo's own "Session expired" reply or, on a
+    // server hosting several databases, as an HTML 404 page: with no session
+    // Odoo can't tell which database the call is for. Either way a retry can't
+    // help, and "something went wrong" hides why nothing loads.
+    if (error is OdooSessionExpiredException ||
+        (error is FormatException &&
+            error.toString().toLowerCase().contains('<!doctype html'))) {
+      return AppError(
+        type: ErrorType.server,
+        message: 'Your session has expired. Please log out and sign in '
+            'again.',
       );
     }
 

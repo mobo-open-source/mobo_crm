@@ -22,7 +22,9 @@ import 'dart:async';
 /// _subscription?.cancel();
 /// ```
 class CompanyRefreshBus {
+  /// Broadcast controller behind [stream].
   static final _controller = StreamController<void>.broadcast();
+  /// Stream that emits once for every [notify] call; listeners must cancel their subscription when disposed.
   static Stream<void> get stream => _controller.stream;
 
   /// Triggers a refresh event to all listeners of [stream].

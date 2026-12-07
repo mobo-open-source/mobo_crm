@@ -10,17 +10,31 @@ import 'package:hugeicons/hugeicons.dart';
 ///   1. **Icon-only** (`isLabel: false`): Small circular avatar (default)
 ///   2. **Labeled badge** (`isLabel: true`): Pill-shaped tag with icon + state text
 ///
-/// Supports `filled` mode (solid background) and custom size/radius.
+/// The [filled] and [radius] parameters are accepted but not used by the current
+/// layout; [size] and [overrideColor] control the icon.
 ///
 /// Typical use: next activity indicator in leads/opportunities, timeline items,
 /// Kanban cards, or activity badges in lists.
 class ActivityIcon extends StatelessWidget {
+  /// Activity type name (`mail.activity.type`), matched case-insensitively to pick the icon and, in [getTypeColor], the colour. Null renders a clock.
   final String? activityType;
+
+  /// Activity state (`planned`, `tomorrow`, `today`, `overdue`) that drives the colour and label text.
   final String? activityState;
+
+  /// Intended to request a solid background; the current layout does not read it.
   final bool filled;
+
+  /// Whether to render the labelled pill (icon plus state text) instead of the bare icon.
   final bool isLabel;
+
+  /// Intended corner radius of the badge; the current layout does not read it.
   final double radius;
+
+  /// Icon size in logical pixels.
   final double size;
+
+  /// Colour used for the bare icon in place of the state colour.
   final Color? overrideColor;
 
   const ActivityIcon({
@@ -42,9 +56,13 @@ class ActivityIcon extends StatelessWidget {
     if (lower.contains('email') || lower.contains('mail')) return Colors.red;
     if (lower.contains('sms') || lower.contains('message')) return Colors.orange;
     if (lower.contains('meeting') || lower.contains('calendar') ||
-        lower.contains('appointment')) return Colors.purple;
+        lower.contains('appointment')) {
+      return Colors.purple;
+    }
     if (lower.contains('todo') || lower.contains('to-do') ||
-        lower.contains('task')) return const Color(0xFF43B75D);
+        lower.contains('task')) {
+      return const Color(0xFF43B75D);
+    }
     return const Color(0xFF43B75D);
   }
 
@@ -145,7 +163,7 @@ class ActivityIcon extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
+        color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(

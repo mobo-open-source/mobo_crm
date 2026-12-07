@@ -23,40 +23,79 @@ import '../isar/profile_model_isar.dart';
 ///
 /// It uses [ChangeNotifier] to notify listeners when profile data changes.
 class ProfileConfigurationProvider extends ChangeNotifier {
+  /// Camera and gallery picker used by [pickImage].
   final ImagePicker _picker = ImagePicker();
+
+  /// Latest profile record read from Odoo or the Isar cache, keyed by field name.
   Map<String, dynamic> _userProfile = {};
+
+  /// Whether the profile is being fetched.
   bool _isLoading = true;
+
+  /// Whether a save is in progress.
   bool _isSaving = false;
+
+  /// Classified error from the last failed profile fetch, or null when there was none.
   AppError? profileError;
+
+  /// Whether the last profile fetch failed, so the screen can show an error state.
   bool hasError = false;
 
+  /// Newly picked profile image as base64, or null when the picture was not changed.
   String? _selectedImageBase64;
 
   /// Text controllers for various editable profile fields.
   final TextEditingController nameController = TextEditingController();
+
+  /// Edits the partner phone number.
   final TextEditingController phoneController = TextEditingController();
+
+  /// Edits the email address.
   final TextEditingController emailController = TextEditingController();
+
+  /// Edits the mobile number.
   final TextEditingController mobileController = TextEditingController();
+
+  /// Edits the website URL.
   final TextEditingController websiteController = TextEditingController();
+
+  /// Edits the street line of the address.
   final TextEditingController streetController = TextEditingController();
+
+  /// Edits the city.
   final TextEditingController cityController = TextEditingController();
+
+  /// Edits the job position (`function`).
   final TextEditingController functionController = TextEditingController();
+
+  /// Edits the login name.
   final TextEditingController usernameController = TextEditingController();
+
+  /// Edits the partner display name.
   final TextEditingController partnerNameController = TextEditingController();
 
+  /// Country picked in the form, or null when none is chosen.
   Country? _selectedCountry;
+
+  /// State picked in the form; null when none is chosen.
   StateClass? _selectedState;
 
+  /// The loaded profile record, keyed by Odoo field name; empty before a fetch succeeds.
   Map<String, dynamic> get userProfile => _userProfile;
 
+  /// Whether the profile is currently being fetched.
   bool get isLoading => _isLoading;
 
+  /// Whether a save to Odoo is currently in progress.
   bool get isSaving => _isSaving;
 
+  /// The newly picked profile image as base64, or null when no new image was picked.
   String? get selectedImageBase64 => _selectedImageBase64;
 
+  /// The country currently selected in the form, if any.
   Country? get selectedCountry => _selectedCountry;
 
+  /// The state currently selected in the form, if any.
   StateClass? get selectedState => _selectedState;
 
   /// Sets the selected profile image and notifies listeners.
@@ -187,7 +226,7 @@ class ProfileConfigurationProvider extends ChangeNotifier {
                   ? user['partner_id'][1]
                   : null;
           user['partner_name'] =
-              partnerName != null ? partnerName : 'No Partner Name';
+              partnerName ?? 'No Partner Name';
 
           final partnerDetails = await CompanySessionManager.callKwWithCompany({
             'model': 'res.partner',
@@ -403,10 +442,12 @@ class ProfileConfigurationProvider extends ChangeNotifier {
   String _formatAddress(Map<String, dynamic> partner) {
     List<String> addressParts = [];
 
-    if (partner['street'] != false && partner['street'] != null)
+    if (partner['street'] != false && partner['street'] != null) {
       addressParts.add(partner['street']);
-    if (partner['city'] != false && partner['city'] != null)
+    }
+    if (partner['city'] != false && partner['city'] != null) {
       addressParts.add(partner['city']);
+    }
     if (partner['state_id'] != false &&
         partner['state_id'] != null &&
         partner['state_id'] is List &&
@@ -483,12 +524,20 @@ class ProfileConfigurationProvider extends ChangeNotifier {
           ? result[0]['partner_id'][0]
           : result[0]['partner_id'];
 
-      final partnerUpdate = {
-        'name': partnerNameController.text.isNotEmpty
-            ? partnerNameController.text
-            : (nameController.text.isNotEmpty ? nameController.text : null),
+      // Everything below is delegated from res.partner. res.users only accepts
+      // a self-service whitelist (name, email, image, language, …) from a user
+      // editing their own record, so fields such as `function` made the whole
+      // write fail with an access error for non-administrators. Writing the
+      // partner carries the same values and every internal user may do it.
+      final partnerName = partnerNameController.text.isNotEmpty
+          ? partnerNameController.text
+          : nameController.text;
+      final partnerUpdate = <String, dynamic>{
+        // A partner must keep a name, so an empty box leaves it untouched
+        // instead of sending null and failing the whole save.
+        if (partnerName.isNotEmpty) 'name': partnerName,
         'phone': phoneController.text.isNotEmpty ? phoneController.text : false,
-        'email': emailController.text.isNotEmpty ? emailController.text : null,
+        if (emailController.text.isNotEmpty) 'email': emailController.text,
         'street':
             streetController.text.isNotEmpty ? streetController.text : false,
         'city': cityController.text.isNotEmpty ? cityController.text : false,
@@ -496,31 +545,17 @@ class ProfileConfigurationProvider extends ChangeNotifier {
         'country_id': _selectedCountry?.id ?? false,
         'website':
             websiteController.text.isNotEmpty ? websiteController.text : false,
-      };
-
-      if (_selectedImageBase64 != null &&
-          _selectedImageBase64!.length < 5 * 1024 * 1024) {
-        partnerUpdate['image_1920'] = _selectedImageBase64!;
-        await CompanySessionManager.callKwWithCompany({
-          'model': 'res.users',
-          'method': 'write',
-          'args': [
-            [userId],
-            {'image_1920': _selectedImageBase64!},
-          ],
-          'kwargs': {},
-        });
-      } else if (_selectedImageBase64 != null) {
-        throw Exception('Image size too large');
-      }
-
-      final userUpdate = {
         'function': functionController.text.isNotEmpty
             ? functionController.text
             : false,
-        'name': nameController.text.isNotEmpty ? nameController.text : null,
-        'email': emailController.text.isNotEmpty ? emailController.text : null,
       };
+
+      if (_selectedImageBase64 != null) {
+        if (_selectedImageBase64!.length >= 5 * 1024 * 1024) {
+          throw Exception('Image size too large');
+        }
+        partnerUpdate['image_1920'] = _selectedImageBase64!;
+      }
 
       final partnerWriteResult = await CompanySessionManager.callKwWithCompany({
         'model': 'res.partner',
@@ -535,20 +570,6 @@ class ProfileConfigurationProvider extends ChangeNotifier {
       if (partnerWriteResult != true) {
         throw Exception(
             'Failed to update partner profile: $partnerWriteResult');
-      }
-
-      final userWriteResult = await CompanySessionManager.callKwWithCompany({
-        'model': 'res.users',
-        'method': 'write',
-        'args': [
-          [userId],
-          userUpdate,
-        ],
-        'kwargs': {},
-      });
-
-      if (userWriteResult != true) {
-        throw Exception('Failed to update user profile: $userWriteResult');
       }
 
       selectedImageBase64 = null;

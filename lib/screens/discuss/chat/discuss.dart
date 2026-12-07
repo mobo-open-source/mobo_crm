@@ -43,6 +43,7 @@ class Discuss extends StatefulWidget {
 /// - Builds tab-based chat layout
 /// - Categorizes chats into All / Unread / Read
 class _DiscussState extends State<Discuss> with TickerProviderStateMixin {
+  /// Controls the All / Unread / Read tabs.
   late TabController _tabController;
 
   @override
@@ -79,7 +80,7 @@ class _DiscussState extends State<Discuss> with TickerProviderStateMixin {
                 : '1970-01-01 12:00 AM',
             latMessageId: chat.id,
             cacheKey: chat.channel.cacheKey,
-            name: chat.channel.name ?? 'Unnamed Channel',
+            name: chat.channel.name,
             message: chat.lastMessage,
             time: chat.lastUpdate.isNotEmpty ? chat.lastUpdate : chat.date,
             avatarBase64Svg: chat.channel.imageBase64Svg,

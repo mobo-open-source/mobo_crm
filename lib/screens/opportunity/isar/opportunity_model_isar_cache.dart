@@ -2,113 +2,113 @@ import 'package:isar_community/isar.dart';
 
 part 'opportunity_model_isar_cache.g.dart';
 
-/// Represents an Opportunity entity stored in the Isar database cache.
+/// A `crm.lead` opportunity cached in Isar for offline use of the opportunity list.
 ///
-/// This model is designed for local caching of opportunity data retrieved
-/// from a remote server (e.g., an Odoo backend). It includes information
-/// about the opportunity itself, the associated partner, user, team, activity,
-/// and financial details.
-///
-/// Fields:
-/// - [id]: Auto-incremented local database ID.
-/// - [serverId]: ID of the opportunity on the server.
-/// - [name]: Name/title of the opportunity.
-/// - [phone]: Contact phone number.
-/// - [mobile]: Mobile number (defaults to [phone] if not provided).
-/// - [emailFrom]: Contact email.
-/// - [city]: City associated with the opportunity.
-/// - [teamId], [teamName]: ID and name of the sales team.
-/// - [countryId], [countryName]: ID and name of the country.
-/// - [userId], [userName]: ID and name of the user responsible.
-/// - [probability]: Probability of closing the opportunity.
-/// - [partnerId], [partnerName]: Associated partner ID and name.
-/// - [priority]: Priority level of the opportunity.
-/// - [tagIds]: List of tag IDs associated with the opportunity.
-/// - [dateOpen], [dateClosed]: Open and closed dates.
-/// - [activityDateDeadline]: Deadline for the next activity.
-/// - [activityIds]: List of related activity IDs.
-/// - [activityTypeId], [activityTypeName]: ID and name of the activity type.
-/// - [activityState]: Current state of the activity.
-/// - [activityUserId], [activityUserName]: ID and name of the activity owner.
-/// - [expectedRevenue]: Expected revenue for the opportunity.
-/// - [proratedRevenue]: Prorated revenue amount.
-/// - [description]: Description of the opportunity.
-/// - [contactName]: Name of the main contact.
-/// - [active]: Indicates if the opportunity is active.
-/// - [type]: Type/category of the opportunity.
-/// - [createDate]: Date when the opportunity was created.
-/// - [stageId], [stageName]: ID and name of the current stage.
-/// - [dayClose]: Number of days to close the opportunity.
-/// - [recurringRevenueMonthly], [recurringRevenueMonthlyProrated],
-///   [recurringRevenueProrated], [recurringRevenue]: Various revenue metrics.
-/// - [dateDeadline]: Deadline date for the opportunity.
-/// - [searchKey]: Indexed field to facilitate quick searches.
-///
-/// Methods:
-/// - [fromJson]: Factory constructor to create an instance from a JSON map.
-///
-/// Helper methods:
-/// - [_asString], [_asInt], [_asDouble], [_parseDate]: Safe type conversion helpers.
-/// - [_getId], [_getName], [_getIdList]: Extract IDs and names from server response.
+/// [fromJson] maps a `search_read` row: many2one fields (`[id, name]`) are split
+/// into an id and a name field, many2many fields become id lists, and values
+/// Odoo returns as `false` become null.
 @collection
 class OpportunityModelIsarCache {
   OpportunityModelIsarCache();
 
+   /// Local Isar primary key, auto-incremented.
    Id id = Isar.autoIncrement;
+  /// Server id of the `crm.lead` (`id`).
   int? serverId;
+  /// Opportunity title (`name`).
   String? name;
+  /// Contact phone (`phone`).
   String? phone;
+  /// Contact mobile (`mobile`), falling back to `phone` when absent.
   String? mobile;
+  /// Contact email (`email_from`).
   String? emailFrom;
+  /// City (`city`).
   String? city;
 
+  /// Id of the sales team (`team_id`).
   int? teamId;
+  /// Name of the sales team.
   String? teamName;
 
+  /// Id of the country (`country_id`).
   int? countryId;
+  /// Name of the country.
   String? countryName;
 
+  /// Id of the salesperson (`user_id`).
   int? userId;
+  /// Name of the salesperson.
   String? userName;
 
+  /// Probability of winning in percent (`probability`).
   double? probability;
 
+  /// Id of the customer (`partner_id`).
   int? partnerId;
+  /// Name of the customer.
   String? partnerName;
 
+  /// Priority value (`priority`), a selection key such as `0`..`3`.
   String? priority;
+  /// Ids of the `crm.tag` records (`tag_ids`); empty when none.
   List<int>? tagIds;
+  /// Assignment date (`date_open`).
   DateTime? dateOpen;
+  /// Closing date (`date_closed`).
   DateTime? dateClosed;
+  /// Deadline of the next activity (`activity_date_deadline`).
   DateTime? activityDateDeadline;
+  /// Ids of the related `mail.activity` records (`activity_ids`); empty when none.
   List<int>? activityIds;
 
+  /// Id of the next activity's type (`activity_type_id`).
   int? activityTypeId;
+  /// Name of the next activity's type.
   String? activityTypeName;
 
+  /// State of the next activity (`activity_state`): `overdue`, `today` or `planned`.
   String? activityState;
 
+  /// Id of the user assigned to the next activity (`activity_user_id`).
   int? activityUserId;
+  /// Name of the user assigned to the next activity.
   String? activityUserName;
 
+  /// Expected revenue (`expected_revenue`).
   double? expectedRevenue;
+  /// Prorated revenue (`prorated_revenue`).
   double? proratedRevenue;
+  /// Internal notes (`description`).
   String? description;
+  /// Name of the contact person (`contact_name`).
   String? contactName;
+  /// Whether the record is active (`active`); false when archived.
   bool? active;
+  /// Record type (`type`): `lead` or `opportunity`.
   String? type;
+  /// Creation date (`create_date`).
   DateTime? createDate;
 
+  /// Id of the pipeline stage (`stage_id`).
   int? stageId;
+  /// Name of the pipeline stage.
   String? stageName;
 
+  /// Days to close (`day_close`).
   double? dayClose;
+  /// Expected monthly recurring revenue (`recurring_revenue_monthly`).
   double? recurringRevenueMonthly;
+  /// Prorated monthly recurring revenue (`recurring_revenue_monthly_prorated`).
   double? recurringRevenueMonthlyProrated;
+  /// Prorated recurring revenue (`recurring_revenue_prorated`).
   double? recurringRevenueProrated;
+  /// Recurring revenue (`recurring_revenue`).
   double? recurringRevenue;
+  /// Expected closing date (`date_deadline`).
   DateTime? dateDeadline;
 
+  /// Value-indexed field meant for local text search; [fromJson] does not set it and nothing currently reads it.
   @Index(type: IndexType.value)
   String? searchKey;
 
@@ -174,21 +174,25 @@ class OpportunityModelIsarCache {
       ..dateDeadline = _parseDate(json['date_deadline']);
   }
 
+  /// Returns [val] when it is a non-empty string, otherwise null.
   static String? _asString(dynamic val) {
     if (val is String && val.isNotEmpty) return val;
     return null;
   }
 
+  /// Returns [val] when it is an int, otherwise null.
   static int? _asInt(dynamic val) {
     if (val is int) return val;
     return null;
   }
 
+  /// Returns [val] as a double when it is a number, otherwise null.
   static double? _asDouble(dynamic val) {
     if (val is num) return val.toDouble();
     return null;
   }
 
+  /// Parses [val] as a date-time string, returning null when it is not a valid non-empty string.
   static DateTime? _parseDate(dynamic val) {
     if (val is String && val.isNotEmpty) {
       return DateTime.tryParse(val);
@@ -196,11 +200,13 @@ class OpportunityModelIsarCache {
     return null;
   }
 
+  /// Returns the integer ids in the list [val]; empty when it is not a list.
   static List<int> _getIdList(dynamic val) {
     if (val is List) return val.whereType<int>().toList();
     return [];
   }
 
+  /// Returns the id (first element) of a `[id, name]` many2one value, or null.
   static int? _getId(dynamic val) {
     if (val is List && val.isNotEmpty && val[0] is int) {
       return val[0];
@@ -208,6 +214,7 @@ class OpportunityModelIsarCache {
     return null;
   }
 
+  /// Returns the name (second element) of a `[id, name]` many2one value, or null.
   static String? _getName(dynamic val) {
     if (val is List && val.length > 1 && val[1] is String) {
       return val[1];

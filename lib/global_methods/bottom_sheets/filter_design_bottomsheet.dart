@@ -1,21 +1,26 @@
 import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
-import 'package:intl/intl.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:mobo_crm/models/LoginPage/session_model.dart';
-import 'package:mobo_crm/utils/date_picker_utils.dart';
 import 'package:mobo_crm/utils/globals.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:provider/provider.dart';
 import '../../screens/quotation/provider/quotation_view_provider.dart';
 import '../../screens/customers/provider/customer_data_provider.dart';
+import '../../utils/app_theme.dart';
 
 /// Represents a single filter option (checkbox, chip, dropdown, range, etc.)
 class FilterOption {
+  /// Label shown for the option.
   final String title;
+  /// Whether the option is currently checked or selected.
   bool value;
+  /// Kind of control to render (`checkbox` by default; `multi_select`, `range` and `date_range` carry extra data).
   final String? type;
+  /// Choices offered by a `multi_select` option, or null for other types.
   final List<Map<String, dynamic>>? options;
+  /// Slider bounds (`min`, `max`) for a `range` option, or null for other types.
   final Map<String, dynamic>? rangeData;
+  /// Current choice of a `multi_select`, `range` or `date_range` option, or null when nothing is chosen.
   dynamic selectedValue;
 
   FilterOption({
@@ -30,8 +35,11 @@ class FilterOption {
 
 /// Logical grouping of related filter options (e.g. "Status", "Date", "Salesperson")
 class FilterGroup {
+  /// Heading of the group.
   final String title;
+  /// Options belonging to the group.
   final List<FilterOption> options;
+  /// Whether the group is expanded in the sheet.
   bool isExpanded;
 
   FilterGroup({
@@ -118,10 +126,19 @@ class PremiumFilterBottomSheet extends StatefulWidget {
 /// Manages state and UI for the premium filter bottom sheet
 class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
     with TickerProviderStateMixin {
+  /// Side inset shared by everything in the sheet (the Filter / Group By
+  /// switch's margin), so the title, chips, Group By rows and buttons all
+  /// start and end on the same line.
+  static const double _inset = 16;
+
+  /// Working copy of the filter groups; edits stay here until the user taps Apply.
   late List<FilterGroup> _tempFilterGroups;
+  /// Working copy of the group-by options; edits stay here until the user taps Apply.
   late List<FilterGroup> _tempGroupByOptions;
+  /// Working copy of the custom (domain-style) filter groups, including their selected values.
   List<FilterGroup> _tempCustomFilterGroups = [];
 
+  /// Controls the Filter / Group By tab switch.
   late TabController _tabController;
 
   @override
@@ -213,7 +230,7 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
             option.type == 'range' ||
             option.type == 'date_range') {
           if (option.selectedValue != null) {
-            result['${groupPrefix}${key}_selected'] = option.selectedValue;
+            result['$groupPrefix${key}_selected'] = option.selectedValue;
           }
         } else {
           result['$groupPrefix$key'] = option.value;
@@ -226,10 +243,11 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       height: MediaQuery.of(context).size.height * 0.8,
       decoration: BoxDecoration(
-        color: Colors.grey[50],
+        color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
         borderRadius: const BorderRadius.vertical(
           top: Radius.circular(16),
         ),
@@ -244,7 +262,7 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey[300],
+                  color: isDark ? Colors.grey[700] : Colors.grey[300],
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -267,16 +285,18 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
     );
   }
 
+  /// Builds the sheet title row with a close button.
   Widget _buildHeader() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.fromLTRB(_inset, 0, _inset, 12),
       child: Row(
         children: [
           Expanded(
             child: Text(
               'Filter & Group By',
               style: TextStyle(
-                color: Colors.black87,
+                color: isDark ? Colors.white : Colors.black87,
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
               ),
@@ -286,8 +306,12 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
             onPressed: () => Navigator.of(context).pop(),
             icon: Icon(
               Icons.close,
-              color: Colors.black54,
+              color: isDark ? Colors.white70 : Colors.black54,
             ),
+            // A 32px tap box: the default 48px one padded the row by 12
+            // above and below the title.
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             splashRadius: 20,
           ),
         ],
@@ -295,7 +319,8 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
     );
   }
 
-  Widget _buildActiveSelections() {
+  /// The "Active Filters" heading and chips, or null when nothing is active.
+  Widget? _buildActiveSelections() {
     Map<String, int> filterCounts = {};
     List<Widget> activeChips = [];
 
@@ -361,45 +386,46 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
       }
     } catch (_) {}
 
-    if (activeChips.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (activeChips.isEmpty) return null;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Active Filters',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppStyle.primaryColor,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        Text(
+          'Active Filters',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: widget.primaryColor,
           ),
-          const SizedBox(height: 15),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: activeChips,
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: activeChips,
+        ),
+      ],
     );
   }
 
+  /// Builds a removable chip summarising one active selection; [type] says which kind it is and [onRemove] clears it.
   Widget _buildActiveChip({
     required String label,
     required String type,
     required VoidCallback onRemove,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // The × takes the label's colour. Mobo text is hard to read on the dark
+    // sheet, so both are white there.
+    final chipColor = isDark ? Colors.white : widget.primaryColor;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: AppStyle.primaryColor.withOpacity(0.08),
+        color: widget.primaryColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0x4DC03355)),
+        border: Border.all(color: widget.primaryColor.withValues(alpha: 0.2)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -408,29 +434,27 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
             label,
             style: TextStyle(
               fontSize: 12,
-              color: AppStyle.primaryColor,
+              color: chipColor,
               fontWeight: FontWeight.w500,
             ),
           ),
-          SizedBox(width: 4),
+          const SizedBox(width: 6),
           GestureDetector(
             onTap: onRemove,
-            child: Icon(
-              Icons.close,
-              size: 14,
-              color: Colors.black54,
-            ),
+            child: Icon(Icons.close, size: 14, color: chipColor),
           ),
         ],
       ),
     );
   }
 
+  /// Builds the Filter / Group By tab switch.
   Widget _buildTabBar() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
+      margin: const EdgeInsets.symmetric(horizontal: _inset),
       decoration: BoxDecoration(
-        color: Colors.grey[100],
+        color: isDark ? Colors.grey[900] : Colors.grey[100],
         borderRadius: BorderRadius.circular(12),
       ),
       child: TabBar(
@@ -443,12 +467,13 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
         indicatorSize: TabBarIndicatorSize.tab,
         dividerColor: Colors.transparent,
         labelColor: Colors.white,
-        unselectedLabelColor: Colors.grey[600],
-        labelStyle: const TextStyle(
+        unselectedLabelColor: isDark ? Colors.grey[500] : Colors.grey[600],
+        // TabBar applies these as-is, without the theme's font.
+        labelStyle: GoogleFonts.manrope(
           fontWeight: FontWeight.w600,
           fontSize: 14,
         ),
-        unselectedLabelStyle: const TextStyle(
+        unselectedLabelStyle: GoogleFonts.manrope(
           fontWeight: FontWeight.w500,
           fontSize: 14,
         ),
@@ -465,54 +490,68 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
     );
   }
 
+  /// Spaced as mobo Events' filter tab: the first heading 16 below the tabs,
+  /// the others 24 below the chips before them, and 12 under the last chips.
   Widget _buildFiltersTab() {
+    final active = _buildActiveSelections();
     return SingleChildScrollView(
-      physics: BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(_inset, 0, _inset, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildActiveSelections(),
-
+          if (active != null) active,
           ...List.generate(_tempFilterGroups.length, (groupIndex) {
-            return _buildFilterGroup(groupIndex);
+            return _buildFilterGroup(
+              groupIndex,
+              top: groupIndex == 0 && active == null ? 16 : 24,
+            );
           }),
         ],
       ),
     );
   }
 
+  /// Builds the Group By tab: a "None" row followed by one row per group-by option.
   Widget _buildGroupByTab() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Material(
-      color: Colors.grey[50],
+      color: isDark ? const Color(0xFF1E1E1E) : Colors.grey[50],
       child: SingleChildScrollView(
-        physics: BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: _inset),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const SizedBox(height: 20),
             Text(
-              'Group quotations by',
+              'Group by',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey[800],
+                color: isDark ? Colors.grey[200] : Colors.grey[800],
               ),
             ),
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
             _buildNoneGroupByOption(),
-            SizedBox(height: 10),
-            Divider(color: Colors.grey[300],thickness: 1,height: 1),
-            SizedBox(height: 10),
+            const SizedBox(height: 10),
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: isDark ? Colors.grey[700] : Colors.grey[300],
+            ),
+            const SizedBox(height: 10),
             ...List.generate(_tempGroupByOptions.length, (groupIndex) {
               return _buildGroupByGroup(groupIndex);
             }),
+            const SizedBox(height: 20),
           ],
         ),
       ),
     );
   }
 
+  /// Builds the "None" row, selected while no group-by option is on; tapping it clears every group-by selection.
   Widget _buildNoneGroupByOption() {
     bool isNoneSelected = true;
     for (var group in _tempGroupByOptions) {
@@ -525,234 +564,97 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
       if (!isNoneSelected) break;
     }
 
-    return Material(
-      color: Colors.transparent,
-      child: RadioListTile<bool>(
-        title: Text(
-          'None',
-          style: TextStyle(
-            color: Colors.black87,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        subtitle: Text(
-          'Display as a simple list',
-          style: TextStyle(
-            color: Colors.grey[600],
-            fontSize: 12,
-          ),
-        ),
-        value: true,
-        groupValue: isNoneSelected,
-        onChanged: (value) {
-          setState(() {
-            for (var group in _tempGroupByOptions) {
-              for (var option in group.options) {
-                option.value = false;
-              }
+    return _GroupByRow(
+      title: 'None',
+      description: 'Display as a simple list',
+      selected: isNoneSelected,
+      onTap: () {
+        setState(() {
+          for (var group in _tempGroupByOptions) {
+            for (var option in group.options) {
+              option.value = false;
             }
-          });
-        },
-        activeColor: widget.primaryColor,
-        contentPadding: EdgeInsets.zero,
-      ),
+          }
+        });
+      },
     );
   }
 
-  Widget _buildFilterGroup(int groupIndex) {
-    final group = _tempFilterGroups[groupIndex];
-    final isDateField = group.title.toLowerCase().contains('date');
-
-    return isDateField
-        ? _buildDateRangeGroup(group, groupIndex)
-        : _buildNonExpandableGroup(group, groupIndex);
-  }
-
-  Widget _buildDateRangeGroup(FilterGroup group, int groupIndex) {
-    final startOption = group.options.firstWhere(
-      (opt) => opt.title.toLowerCase().contains('start') || opt.title.toLowerCase().contains('from'),
-      orElse: () => group.options[0],
-    );
-    final endOption = group.options.firstWhere(
-      (opt) => opt.title.toLowerCase().contains('end') || opt.title.toLowerCase().contains('to'),
-      orElse: () => group.options.length > 1 ? group.options[1] : group.options[0],
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
-          child: Text(
-            group.title,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Colors.grey[600],
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: [
-              _buildDateInput(
-                label: 'From',
-                value: startOption.selectedValue,
-                onTap: () async {
-                  final date = await DatePickerUtils.showStandardDatePicker(
-                    context: context,
-                    initialDate: startOption.selectedValue ?? DateTime.now(),
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                  );
-                  if (date != null) {
-                    setState(() {
-                      startOption.selectedValue = date;
-                      startOption.value = true;
-                    });
-                  }
-                },
-                onClear: () {
-                  setState(() {
-                    startOption.selectedValue = null;
-                    startOption.value = false;
-                  });
-                },
-              ),
-              const SizedBox(height: 8),
-              _buildDateInput(
-                label: 'To',
-                value: endOption.selectedValue,
-                onTap: () async {
-                  final date = await DatePickerUtils.showStandardDatePicker(
-                    context: context,
-                    initialDate: endOption.selectedValue ?? DateTime.now(),
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                  );
-                  if (date != null) {
-                    setState(() {
-                      endOption.selectedValue = date;
-                      endOption.value = true;
-                    });
-                  }
-                },
-                onClear: () {
-                  setState(() {
-                    endOption.selectedValue = null;
-                    endOption.value = false;
-                  });
-                },
-              ),
-            ],
-          ),
-        ),
-      ],
+  /// Every group, date ones included, is a row of chips. The date groups
+  /// ("Creation Date", "Closing Date") hold month options — this month, last
+  /// month, two months ago — which is all the screens can filter on. They
+  /// used to be drawn as a From and a To date picker that only switched a
+  /// month on: the picked dates were dropped, and in October both pickers
+  /// matched the same option ("Oc*to*ber" contains "to"), so they showed
+  /// the same date twice.
+  Widget _buildFilterGroup(int groupIndex, {required double top}) {
+    return _buildNonExpandableGroup(
+      _tempFilterGroups[groupIndex],
+      groupIndex,
+      top: top,
     );
   }
 
-  Widget _buildDateInput({
-    required String label,
-    required dynamic value,
-    required VoidCallback onTap,
-    required VoidCallback onClear,
+  /// Builds the group at [groupIndex] as a titled block of option chips, with [top] padding above the title.
+  Widget _buildNonExpandableGroup(
+    FilterGroup group,
+    int groupIndex, {
+    double top = 24,
   }) {
-    final displayValue = value is DateTime
-        ? DateFormat('MMM dd, yyyy').format(value)
-        : value?.toString() ?? 'Select $label date';
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey[200]!),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              HugeIcons.strokeRoundedCalendar03,
-              size: 18,
-              color: Colors.grey[600],
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                displayValue,
-                style: TextStyle(
-                  color: value != null ? Colors.black87 : Colors.grey[400],
-                  fontSize: 14,
-                ),
-              ),
-            ),
-            if (value != null)
-              GestureDetector(
-                onTap: onClear,
-                child: Icon(
-                  Icons.close,
-                  size: 16,
-                  color: Colors.grey[400],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNonExpandableGroup(FilterGroup group, int groupIndex) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+          padding: EdgeInsets.only(top: top, bottom: 12),
           child: Text(
             group.title,
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
-              color: Colors.grey[600],
+              color: isDark ? Colors.grey[400] : Colors.grey[600],
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: group.options.asMap().entries.map((entry) {
-              final optionIndex = entry.key;
-              return _buildChipOption(groupIndex, optionIndex);
-            }).toList(),
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: group.options.asMap().entries.map((entry) {
+            final optionIndex = entry.key;
+            return _buildChipOption(groupIndex, optionIndex);
+          }).toList(),
         ),
       ],
     );
   }
 
+  /// Builds the selectable chip for one option of a filter group.
   Widget _buildChipOption(int groupIndex, int optionIndex) {
     final option = _tempFilterGroups[groupIndex].options[optionIndex];
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    // An option at rest: in dark mode a neutral grey box with white text and
+    // a grey outline, since the pale Mobo wash that suits the light sheet
+    // glows pink on a dark one.
     return ChoiceChip(
       label: Text(
         option.title,
         style: TextStyle(
           fontSize: 13,
-          fontWeight: option.value ? FontWeight.w600 : FontWeight.w400,
-          color: option.value ? Colors.white : Colors.black87,
+          fontWeight:
+              option.value || isDark ? FontWeight.w600 : FontWeight.w400,
+          color: option.value || isDark ? Colors.white : Colors.black87,
         ),
       ),
       selected: option.value,
       selectedColor: widget.primaryColor,
-      backgroundColor: widget.primaryColor.withOpacity(0.08),
+      backgroundColor: isDark ? AppTheme.darkOptionFill : AppTheme.primaryWash,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(
-          color: option.value ? widget.primaryColor : Colors.grey[300]!,
+          color: option.value
+              ? widget.primaryColor
+              : (isDark ? AppTheme.darkOptionBorder : Colors.grey[300]!),
         ),
       ),
       onSelected: (val) {
@@ -764,19 +666,21 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
     );
   }
 
+  /// Builds the footer with the Clear All and Apply buttons.
   Widget _buildBottomActions() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        bottom: 20 + MediaQuery.of(context).padding.bottom,
-        top: 20,
+        left: _inset,
+        right: _inset,
+        bottom: 16 + MediaQuery.of(context).padding.bottom,
+        top: 16,
       ),
       decoration: BoxDecoration(
-        color: Colors.grey[50],
+        color: isDark ? AppTheme.darkSurface : Colors.grey[50],
         border: Border(
           top: BorderSide(
-            color: Colors.grey[200]!,
+            color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
             width: 1,
           ),
         ),
@@ -862,6 +766,7 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
     );
   }
 
+  /// Builds the rows for every option of the group-by group at [groupIndex].
   Widget _buildGroupByGroup(int groupIndex) {
     final group = _tempGroupByOptions[groupIndex];
 
@@ -872,6 +777,7 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
     );
   }
 
+  /// Builds the row for one group-by option, with a short description; the "None" option is skipped because it has its own row.
   Widget _buildGroupByOption(int groupIndex, int optionIndex) {
     final group = _tempGroupByOptions[groupIndex];
     final option = group.options[optionIndex];
@@ -898,39 +804,127 @@ class _PremiumFilterBottomSheetState extends State<PremiumFilterBottomSheet>
       }
     }
 
-    return Material(
-      color: Colors.transparent,
-      child: RadioListTile<bool>(
-        title: Text(
-          option.title,
-          style: TextStyle(
-            color: Colors.black87,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        subtitle: Text(
-          getDescription(option.title),
-          style: TextStyle(
-            color: Colors.grey[600],
-            fontSize: 12,
-          ),
-        ),
-        value: true,
-        groupValue: option.value,
-        onChanged: (value) {
-          if (mounted) {
-            setState(() {
-              for (var grp in _tempGroupByOptions) {
-                for (var opt in grp.options) {
-                  opt.value = false;
-                }
+    return _GroupByRow(
+      title: option.title,
+      description: getDescription(option.title),
+      selected: option.value,
+      onTap: () {
+        if (mounted) {
+          setState(() {
+            for (var grp in _tempGroupByOptions) {
+              for (var opt in grp.options) {
+                opt.value = false;
               }
-              option.value = true;
-            });
-          }
-        },
-        activeColor: widget.primaryColor,
-        contentPadding: EdgeInsets.zero,
+            }
+            option.value = true;
+          });
+        }
+      },
+    );
+  }
+}
+
+/// A group-by choice, as in mobo Events: a radio, the option's name and a line
+/// on what it does. The whole row is the target, not just the radio.
+class _GroupByRow extends StatelessWidget {
+  final String title;
+  final String description;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _GroupByRow({
+    required this.title,
+    required this.description,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Row(
+            children: [
+              _RadioMark(selected: selected),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.secondaryLabelColor(isDark),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The radio mark, drawn rather than Material's [Radio], whose unselected
+/// ring takes a pink-tinted colour from the Mobo-seeded theme: a neutral grey
+/// ring until picked, then Mobo with a centre dot.
+class _RadioMark extends StatelessWidget {
+  final bool selected;
+
+  const _RadioMark({required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeInOut,
+      width: 20,
+      height: 20,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: selected
+              ? AppTheme.primaryColor
+              : AppTheme.secondaryLabelColor(isDark),
+          width: selected ? 2 : 1.5,
+        ),
+      ),
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeInOut,
+        scale: selected ? 1 : 0,
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppTheme.primaryColor,
+          ),
+        ),
       ),
     );
   }
@@ -947,13 +941,13 @@ class FilterBottomSheet extends StatefulWidget {
   final Color primaryColor;
 
   const FilterBottomSheet({
-    Key? key,
+    super.key,
     required this.filters,
     required this.onApply,
     required this.selectedFilter,
     this.title = 'Select Filter',
     this.primaryColor = AppStyle.primaryColor,
-  }) : super(key: key);
+  });
 
   /// Static convenience method to display the sheet
   static void show({
@@ -986,7 +980,9 @@ class FilterBottomSheet extends StatefulWidget {
 
 /// Internal model for simple filter options (used only in FilterBottomSheet)
 class GraphFilterOption {
+  /// Label of the option.
   final String title;
+  /// Whether the option is the current choice.
   bool isSelected;
 
   GraphFilterOption({
@@ -995,7 +991,9 @@ class GraphFilterOption {
   });
 }
 
+/// State for [FilterBottomSheet]: holds the options and applies the tapped one immediately.
 class _FilterBottomSheetState extends State<FilterBottomSheet> {
+  /// Options built from [FilterBottomSheet.filters], with the current selection flagged.
   late List<GraphFilterOption> _tempFilters;
 
   @override
@@ -1011,13 +1009,14 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.15),
+            color: Colors.black.withValues(alpha: 0.15),
             blurRadius: 20,
             offset: Offset(0, -5),
             spreadRadius: 1,
@@ -1028,13 +1027,13 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: EdgeInsets.only(top: 16, bottom: 8),
+            padding: EdgeInsets.only(top: 12, bottom: 8),
             child: Center(
               child: Container(
                 width: 50,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: widget.primaryColor.withOpacity(0.2),
+                  color: widget.primaryColor.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(20),
                 ),
               ),
@@ -1059,9 +1058,11 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     );
   }
 
+  /// Builds the title row of the sheet.
   Widget _buildHeader() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -1070,7 +1071,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
             style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.w600,
-              color: Colors.black,
+              color: isDark ? Colors.white : Colors.black,
             ),
           ),
         ],
@@ -1078,15 +1079,17 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
     );
   }
 
+  /// Builds the tappable row for the option at [index]; tapping selects it, calls `onApply` and closes the sheet.
   Widget _buildOptionTile(int index) {
     final option = _tempFilters[index];
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         color: option.isSelected
-            ? widget.primaryColor.withOpacity(0.08)
+            ? widget.primaryColor.withValues(alpha: 0.08)
             : Colors.transparent,
       ),
       child: Material(
@@ -1118,7 +1121,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                     border: Border.all(
                       color: option.isSelected
                           ? widget.primaryColor
-                          : widget.primaryColor.withOpacity(0.4),
+                          : widget.primaryColor.withValues(alpha: 0.4),
                       width: 2,
                     ),
                   ),
@@ -1139,8 +1142,12 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
                       fontWeight:
                           option.isSelected ? FontWeight.w600 : FontWeight.w500,
                       color: option.isSelected
-                          ? Colors.black.withOpacity(0.9)
-                          : Colors.black.withOpacity(0.6),
+                          ? (isDark
+                              ? Colors.white.withValues(alpha: 0.9)
+                              : Colors.black.withValues(alpha: 0.9))
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.6)
+                              : Colors.black.withValues(alpha: 0.6)),
                     ),
                   ),
                 ),

@@ -17,23 +17,38 @@ import '../session/company_session_manager.dart';
 /// This provider uses [ChangeNotifier] and persists minimal state in
 /// [SharedPreferences] while syncing important changes to the backend session.
 class CompanyProvider extends ChangeNotifier {
+  /// SharedPreferences key holding the id of the session the saved company selection belongs to; a different session discards the saved selection.
+  static const _selectionSessionKey = 'company_selection_session_id';
+
+  /// Companies the user may use, as `{id, name}` maps read from `res.company`, ordered by name.
   List<Map<String, dynamic>> _companies = [];
+  /// Id of the active company (`res.users.company_id`), or null before [initialize] has resolved it.
   int? _selectedCompanyId;
+  /// Ids of the companies enabled in the switcher (the `allowed_company_ids` sent with requests); always includes [_selectedCompanyId].
   List<int> _selectedAllowedCompanyIds = [];
+  /// Whether [initialize] or [refreshCompaniesList] is running.
   bool _loading = false;
+  /// Whether [switchCompany] is running.
   bool _switching = false;
+  /// Message of the error that stopped [initialize], or null.
   String? _error;
 
+  /// Companies the user may use, as `{id, name}` maps.
   List<Map<String, dynamic>> get companies => _companies;
 
+  /// Id of the active company, or null while unresolved.
   int? get selectedCompanyId => _selectedCompanyId;
 
+  /// Ids of the companies currently enabled in the switcher.
   List<int> get selectedAllowedCompanyIds => _selectedAllowedCompanyIds;
 
+  /// Whether the company list is being loaded.
   bool get isLoading => _loading;
 
+  /// Whether a company switch is in progress.
   bool get isSwitching => _switching;
 
+  /// Message of the last initialization error, or null when there was none.
   String? get error => _error;
 
   /// Returns the full company map for the currently selected company, or null
@@ -146,6 +161,16 @@ class CompanyProvider extends ChangeNotifier {
       }
 
       final prefs = await SharedPreferences.getInstance();
+
+      // A selection saved under another session belongs to an earlier login
+      // or account, so start again from what Odoo has for this user.
+      if (prefs.getString(_selectionSessionKey) != session.sessionId) {
+        await prefs.remove('selected_company_id');
+        await prefs.remove('selected_allowed_company_ids');
+        await prefs.remove('pending_company_id');
+        await prefs.setString(_selectionSessionKey, session.sessionId);
+      }
+
       final restoredId = prefs.getInt('selected_company_id');
       final pendingId = prefs.getInt('pending_company_id');
       final restoredAllowed =
@@ -163,7 +188,10 @@ class CompanyProvider extends ChangeNotifier {
           (companyIds.isNotEmpty ? companyIds.first : null);
       _selectedCompanyId = desiredId;
 
-      List<int> defaultAllowed = companyIds;
+      // Same as Odoo's web client after login: only the default company is
+      // enabled; the others stay selectable in the company switcher.
+      final List<int> defaultAllowed =
+          currentCompanyId != null ? [currentCompanyId] : [];
       final restoredValid = restoredAllowed
           .where((id) => companyIds.contains(id))
           .toList();
@@ -248,7 +276,7 @@ class CompanyProvider extends ChangeNotifier {
       final list = await CompanySessionManager.getAllowedCompaniesList();
       if (list.isNotEmpty) {
         _companies = list;
-      } else {}
+      }
     } catch (_) {
     } finally {
       _loading = false;
@@ -304,6 +332,9 @@ class CompanyProvider extends ChangeNotifier {
     return applied;
   }
 
+  /// Writes `company_id` on the user's own `res.users` record so the server default matches [companyId].
+  ///
+  /// Sends [_selectedAllowedCompanyIds] (or just [companyId] when empty) as the `allowed_company_ids` context. Errors propagate to the caller.
   Future<void> _applyCompanyOnServer(int userId, int companyId) async {
     final allowed = _selectedAllowedCompanyIds.isNotEmpty
         ? _selectedAllowedCompanyIds
@@ -351,17 +382,20 @@ class CompanyProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Enables every company in [companies] in the switcher.
   Future<void> selectAllCompanies() async {
     final allIds = _companies.map((c) => c['id'] as int).toList();
     await setAllowedCompanies(allIds);
   }
 
+  /// Enables only the active company in the switcher; does nothing when none is selected.
   Future<void> deselectAllCompanies() async {
     if (_selectedCompanyId != null) {
       await setAllowedCompanies([_selectedCompanyId!]);
     }
   }
 
+  /// Whether [companyId] is currently enabled in the switcher.
   bool isCompanyAllowed(int companyId) {
     return _selectedAllowedCompanyIds.contains(companyId);
   }

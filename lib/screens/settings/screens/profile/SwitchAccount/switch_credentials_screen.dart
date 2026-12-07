@@ -12,10 +12,12 @@ import '../../../../../bottom_nav_screen.dart';
 import '../../../../../core/company/services/connectivity_service.dart';
 import '../../../../../core/company/session/company_session_manager.dart';
 import '../../../../../core/security/secure_storage_service.dart';
+import '../../../../../global_methods/services/global_error_handler.dart';
 import '../../../../../global_methods/services/isar_caching_service.dart';
 import '../../../../../initilisation.dart';
 import '../../../../../models/LoginPage/session_model.dart';
 import '../../../../../services/app_install_check.dart';
+import '../../../../../services/database_expiry.dart';
 import '../../../../../services/storage_service.dart';
 import '../../../../../utils/globals.dart';
 import '../../../../customers/provider/customer_data_provider.dart';
@@ -30,10 +32,19 @@ import '../../../../opportunity/providers/opportunity_data_provider.dart';
 /// Handles login, session management, URL history saving, and module checks.
 /// Supports two-factor authentication (TOTP) if enabled on the server.
 class SwitchCredentialsScreen extends StatefulWidget {
+  /// Server address without a scheme, normally typed on the previous screen; a scheme, if present, takes precedence over [protocol].
   final String serverUrl;
+
+  /// Odoo database to sign in to.
   final String database;
+
+  /// Scheme (`https://` or `http://`) found to work on the previous screen.
   final String protocol;
+
+  /// Raw text the user entered in the address field; accepted but not read here.
   final String urlInput;
+
+  /// Session of the account that was active before this screen, restored if the new login is rejected.
   final SessionModel session;
 
   const SwitchCredentialsScreen({
@@ -50,16 +61,37 @@ class SwitchCredentialsScreen extends StatefulWidget {
       _SwitchCredentialsScreenState();
 }
 
+/// State for [SwitchCredentialsScreen]: holds the form, the sign-in progress and the
+/// previous session to roll back to.
 class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
+  /// Controller for the login (username) field.
   final _usernameController = TextEditingController();
+
+  /// Controller for the password field.
   final _passwordController = TextEditingController();
+
+  /// Key used to validate the credentials form.
   final _formKey = GlobalKey<FormState>();
+
+  /// Whether a sign-in attempt is running, which disables the button.
   bool _isLoading = false;
+
+  /// Whether the password is shown in clear text.
   bool _isPasswordVisible = false;
+
+  /// Message to show under the form, or null when there is none.
   String? _errorMessage;
+
+  /// Server URL that was active before this screen opened.
   String? _previousUrl;
+
+  /// Database that was active before this screen opened.
   String? _previousDatabase;
+
+  /// Session id of the previously active account, restored on rollback.
   String? _previousSessionId;
+
+  /// Whether there was an active session to return to when a login is rejected.
   bool _hadPreviousSession = false;
 
   @override
@@ -68,12 +100,15 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
     _loadPreviousSessionData();
   }
 
+  /// Remembers the currently active server, database and session id.
+  ///
+  /// They are restored if the new account turns out to be a portal user or lacks
+  /// access to the required modules. Does nothing when the passed-in session has no
+  /// session id.
   Future<void> _loadPreviousSessionData() async {
     final prefs = await SharedPreferences.getInstance();
 
-    if (widget.session != null &&
-        widget.session.sessionId != null &&
-        widget.session.sessionId!.isNotEmpty) {
+    if (widget.session.sessionId.isNotEmpty) {
       _hadPreviousSession = true;
       _previousUrl = prefs.getString('url');
       _previousDatabase = prefs.getString('selectedDatabase');
@@ -119,6 +154,24 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
     await prefs.setStringList('urlHistory', history.take(10).toList());
   }
 
+  /// Normalizes [widget.serverUrl] to a bare host and prepends
+  /// [widget.protocol], so every caller gets a fully-schemed URL
+  /// (e.g. `http://mobo.easyinstance.com`) instead of the bare host that
+  /// [widget.serverUrl] holds on its own.
+  String _buildFullServerUrl() {
+    String finalUrl = widget.serverUrl.trim();
+    String finalProtocol = widget.protocol;
+
+    if (finalUrl.startsWith('https://')) {
+      finalProtocol = 'https://';
+      finalUrl = finalUrl.replaceFirst('https://', '');
+    } else if (finalUrl.startsWith('http://')) {
+      finalProtocol = 'http://';
+      finalUrl = finalUrl.replaceFirst('http://', '');
+    }
+    return '$finalProtocol$finalUrl';
+  }
+
   /// Handles the login process, saves account information, checks required
   /// modules, and navigates to appropriate screens.
   Future<void> _addAccount() async {
@@ -130,17 +183,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
     });
 
     try {
-      String finalUrl = widget.serverUrl.trim();
-      String finalProtocol = widget.protocol;
-
-      if (finalUrl.startsWith('https://')) {
-        finalProtocol = 'https://';
-        finalUrl = finalUrl.replaceFirst('https://', '');
-      } else if (finalUrl.startsWith('http://')) {
-        finalProtocol = 'http://';
-        finalUrl = finalUrl.replaceFirst('http://', '');
-      }
-      final url = '$finalProtocol$finalUrl';
+      final url = _buildFullServerUrl();
 
       final success = await CompanySessionManager.loginAndSaveSession(
         serverUrl: url,
@@ -180,16 +223,160 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
 
       await _saveUrlHistoryWithProtocol(
         widget.protocol,
-        finalUrl,
+        widget.serverUrl.trim().replaceFirst(RegExp(r'^https?://'), ''),
         widget.database,
         _usernameController.text.trim(),
       );
 
-      if (context.mounted) {
-        final checker = AppInstallCheck();
-        final isInstalled = await checker.checkRequiredModules();
+      if (mounted) {
+        // Portal users have no access to internal models and must be
+        // rejected here rather than persisted as a switchable account.
+        final isPortal = await ErrorHandler().isPortalUser();
+        if (isPortal) {
+          await prefs.remove('lastUsername');
+          await storageService.removeAccount(
+            userLogin: session?.userLogin ?? '',
+            userName: session?.userName ?? '',
+            userId: session?.userId ?? 0,
+            url: url,
+            database: widget.database,
+          );
 
-        if (!isInstalled) {
+          await SecureStorageService().deletePassword(
+            url: url,
+            database: widget.database,
+            username: session?.userLogin ?? '',
+          );
+
+          // Always tear down the in-memory client/session cache here,
+          // not only when restoring a previous session below — otherwise
+          // a stale authenticated client from this rejected login lingers
+          // and can leak into the next login attempt.
+          await CompanySessionManager.clearSessionCache();
+
+          if (_hadPreviousSession &&
+              _previousUrl != null &&
+              _previousDatabase != null) {
+            await prefs.setString('url', _previousUrl!);
+            await prefs.setString('selectedDatabase', _previousDatabase!);
+            await prefs.setString('database', _previousDatabase!);
+            await prefs.setString('sessionId', _previousSessionId!);
+            await prefs.setString('userName', widget.session.userName!);
+            await prefs.setString('userLogin', widget.session.userLogin!);
+            await prefs.setInt('userId', widget.session.userId!);
+            await prefs.setString(
+                'serverVersion', widget.session.serverVersion!);
+            await prefs.setString('userLang', widget.session.userLang!);
+            await prefs.setInt('partnerId', widget.session.partnerId!);
+            await prefs.setString('userTimezone', widget.session.userTimezone!);
+            await prefs.setInt('companyId', widget.session.companyId!);
+            await prefs.setString('company_name', widget.session.companyName!);
+            await prefs.setBool('isSystem', widget.session.isSystem);
+            await prefs.setInt('version', widget.session.version!);
+            await prefs.setStringList(
+              'allowed_company_ids',
+              widget.session.allowedCompanyIds
+                  .map((e) => e.toString())
+                  .toList(),
+            );
+
+            await CompanySessionManager.forceRefreshFromPrefs();
+            ConnectivityService.instance.setCurrentServerUrl(_previousUrl!);
+
+            if (mounted) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => ServerUrlScreen(
+                      serverUrl: _previousUrl!,
+                      database: _previousDatabase!,
+                      session: widget.session),
+                ),
+              );
+            }
+          }
+
+          if (mounted) {
+            showAccessDeniedDialog(context);
+          }
+          return;
+        }
+
+        final checker = AppInstallCheck();
+        RequiredModulesBlock? moduleBlock;
+        try {
+          moduleBlock = await checker.requiredModulesBlock();
+        } on ModuleAccessDeniedException {
+          await prefs.remove('lastUsername');
+          await storageService.removeAccount(
+            userLogin: session?.userLogin ?? '',
+            userName: session?.userName ?? '',
+            userId: session?.userId ?? 0,
+            url: url,
+            database: widget.database,
+          );
+
+          await SecureStorageService().deletePassword(
+            url: url,
+            database: widget.database,
+            username: session?.userLogin ?? '',
+          );
+
+          // Always tear down the in-memory client/session cache here,
+          // not only when restoring a previous session below — otherwise
+          // a stale authenticated client from this rejected login lingers
+          // and can leak into the next login attempt.
+          await CompanySessionManager.clearSessionCache();
+
+          if (_hadPreviousSession &&
+              _previousUrl != null &&
+              _previousDatabase != null) {
+            await prefs.setString('url', _previousUrl!);
+            await prefs.setString('selectedDatabase', _previousDatabase!);
+            await prefs.setString('database', _previousDatabase!);
+            await prefs.setString('sessionId', _previousSessionId!);
+            await prefs.setString('userName', widget.session.userName!);
+            await prefs.setString('userLogin', widget.session.userLogin!);
+            await prefs.setInt('userId', widget.session.userId!);
+            await prefs.setString(
+                'serverVersion', widget.session.serverVersion!);
+            await prefs.setString('userLang', widget.session.userLang!);
+            await prefs.setInt('partnerId', widget.session.partnerId!);
+            await prefs.setString('userTimezone', widget.session.userTimezone!);
+            await prefs.setInt('companyId', widget.session.companyId!);
+            await prefs.setString('company_name', widget.session.companyName!);
+            await prefs.setBool('isSystem', widget.session.isSystem);
+            await prefs.setInt('version', widget.session.version!);
+            await prefs.setStringList(
+              'allowed_company_ids',
+              widget.session.allowedCompanyIds
+                  .map((e) => e.toString())
+                  .toList(),
+            );
+
+            await CompanySessionManager.forceRefreshFromPrefs();
+            ConnectivityService.instance.setCurrentServerUrl(_previousUrl!);
+
+            if (mounted) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => ServerUrlScreen(
+                      serverUrl: _previousUrl!,
+                      database: _previousDatabase!,
+                      session: widget.session),
+                ),
+              );
+            }
+          }
+
+          if (mounted) {
+            showAccessDeniedDialog(context);
+          }
+          return;
+        }
+
+        if (moduleBlock != null) {
           await prefs.remove('lastUsername');
           await storageService.removeAccount(
             userLogin: session?.userLogin ?? '',
@@ -235,6 +422,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             await CompanySessionManager.forceRefreshFromPrefs();
             ConnectivityService.instance.setCurrentServerUrl(_previousUrl!);
 
+            if (!mounted) return;
             Navigator.push(
               context,
               MaterialPageRoute(
@@ -246,14 +434,14 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
               ),
             );
 
-            if (context.mounted) {
-              showModuleMissingDialog(context);
+            if (mounted) {
+              showModuleMissingDialog(context, block: moduleBlock);
             }
             return;
           }
         } else {
 
-          if (context.mounted) {
+          if (mounted) {
             try {
               final opportunityProvider = Provider.of<OpportunityDataProvider>(context, listen: false);
               opportunityProvider.clearFilters(reload: false, context: context);
@@ -277,6 +465,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             await IsarService.clearAllData();
           } catch (_) {}
 
+          if (!mounted) return;
           final clientManager = Provider.of<OdooClientManager>(context, listen: false);
 
           await clientManager.initializeOdooClient(context);
@@ -287,7 +476,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
           await prefs.setString('database', widget.database);
 
           if (session != null) {
-            await prefs.setString('sessionId', session.sessionId ?? '');
+            await prefs.setString('sessionId', session.sessionId);
             await prefs.setInt('userId', session.userId ?? 0);
             await prefs.setString('userName', session.userName ?? '');
             await prefs.setString('userLogin', session.userLogin ?? '');
@@ -297,14 +486,12 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             await prefs.setString('userTimezone', session.userTimezone ?? '');
             await prefs.setInt('companyId', session.companyId ?? 0);
             await prefs.setString('companyName', session.companyName ?? '');
-            await prefs.setBool('isSystem', session.isSystem ?? false);
+            await prefs.setBool('isSystem', session.isSystem);
 
-            if (session.allowedCompanyIds != null) {
-              await prefs.setStringList(
-                'allowed_company_ids',
-                session.allowedCompanyIds.map((e) => e.toString()).toList(),
-              );
-            }
+            await prefs.setStringList(
+              'allowed_company_ids',
+              session.allowedCompanyIds.map((e) => e.toString()).toList(),
+            );
           }
 
           await CompanySessionManager.forceRefreshFromPrefs();
@@ -323,15 +510,19 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
     } catch (e) {
       final errorStr = e.toString().toLowerCase();
       if (errorStr.contains('two factor') ||
+          errorStr.contains('two-factor') ||
+          errorStr.contains('mfa') ||
           errorStr.contains('2fa') ||
+          errorStr.contains('totp') ||
+          errorStr.contains('verification code required') ||
           errorStr.contains('null')) {
-        if (context.mounted) {
+        if (mounted) {
           Navigator.push(
             context,
             MaterialPageRoute(
               builder: (_) => TotpPage(
                 protocol: widget.protocol,
-                serverUrl: widget.serverUrl,
+                serverUrl: _buildFullServerUrl(),
                 database: widget.database,
                 username: _usernameController.text.trim(),
                 password: _passwordController.text.trim(),
@@ -348,13 +539,15 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
   }
 
   /// Shows a dialog when required modules are missing on the server.
-  void showModuleMissingDialog(BuildContext context) {
+  void showModuleMissingDialog(BuildContext context,
+      {RequiredModulesBlock? block}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        surfaceTintColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         titlePadding: const EdgeInsets.fromLTRB(24, 32, 24, 0),
         contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
@@ -372,16 +565,94 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
               style: GoogleFonts.manrope(
                 fontWeight: FontWeight.bold,
                 fontSize: 20,
-                color: Colors.black,
+                color: isDark ? Colors.white : Colors.black,
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                (block ?? RequiredModulesBlock.generic).message,
+                style: GoogleFonts.manrope(
+                  fontSize: 15,
+                  color: isDark ? Colors.grey[300] : Colors.black87,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppStyle.primaryColor,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                elevation: 0,
+              ),
+              onPressed: () {
+                Navigator.of(context).pop();
+              },
+              child: Text(
+                'Back to Add Account',
+                style: GoogleFonts.manrope(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shows a dialog when the entered credentials belong to a portal user,
+  /// who has no access to this internal app.
+  void showAccessDeniedDialog(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        surfaceTintColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        titlePadding: const EdgeInsets.fromLTRB(24, 32, 24, 0),
+        contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+        title: Row(
+          children: [
+            const HugeIcon(
+              icon: HugeIcons.strokeRoundedAlertCircle,
+              color: AppStyle.primaryColor,
+              size: 24,
+            ),
+            const SizedBox(width: 12),
+            Text(
+              'Access Denied',
+              style: GoogleFonts.manrope(
+                fontWeight: FontWeight.bold,
+                fontSize: 20,
+                color: isDark ? Colors.white : Colors.black,
               ),
             ),
           ],
         ),
         content: Text(
-          'The required "CRM" module is not installed. Please contact your administrator to enable it.',
+          'This feature is not available for portal users. Please contact your administrator.',
           style: GoogleFonts.manrope(
             fontSize: 15,
-            color: Colors.black87,
+            color: isDark ? Colors.grey[300] : Colors.black87,
             height: 1.5,
           ),
         ),
@@ -417,6 +688,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
 
   /// Maps common login errors to user-friendly messages.
   String _mapError(dynamic error) {
+    if (error is DatabaseExpiredException) return error.message;
     final errorStr = error.toString().toLowerCase();
     if (errorStr.contains('accessdenied') ||
         errorStr.contains('wrong login/password') ||
@@ -468,8 +740,8 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
                   fit: BoxFit.cover,
                   colorFilter: ColorFilter.mode(
                     isDark
-                        ? Colors.black.withOpacity(1)
-                        : Colors.white.withOpacity(1),
+                        ? Colors.black.withValues(alpha: 1)
+                        : Colors.white.withValues(alpha: 1),
                     BlendMode.dstATop,
                   ),
                 ),
@@ -681,7 +953,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
         hintStyle: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w400,
-          color: Colors.black.withOpacity(0.4),
+          color: Colors.black.withValues(alpha: 0.4),
         ),
         prefixIcon: icon != null ? Icon(icon, color: Colors.black26) : null,
         suffixIcon: isPasswordField

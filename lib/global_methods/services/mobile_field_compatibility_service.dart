@@ -20,7 +20,9 @@ import '../../core/company/session/company_session_manager.dart';
 ///   - Use `safeRead`, `safeSearchRead`, `safeWrite` instead of direct RPC calls
 ///     when `mobile` field might be involved
 class MobileFieldCompatibilityService {
+  /// Cache of whether the `mobile` field exists, keyed by Odoo model name.
   static final Map<String, bool> _mobileFieldAvailability = {};
+  /// Whether [initialize] has already probed every model.
   static bool _initialized = false;
 
   /// Initializes compatibility checks for key models.
@@ -61,16 +63,10 @@ class MobileFieldCompatibilityService {
 
       bool hasMobile = result != null && result.containsKey('mobile');
       _mobileFieldAvailability[model] = hasMobile;
-
-      if (hasMobile) {
-      } else {}
-
       return hasMobile;
-    } catch (e) {
+    } catch (_) {
+      // A failed probe means the field cannot be relied on; treat as missing.
       _mobileFieldAvailability[model] = false;
-      String errorMsg = e.toString();
-      if (errorMsg.contains('Invalid field') || errorMsg.contains('mobile')) {
-      } else {}
       return false;
     }
   }
@@ -192,8 +188,7 @@ class MobileFieldCompatibilityService {
 
     Map<String, dynamic> safeValues = Map.from(values);
     if (safeValues.containsKey('mobile')) {
-      if (isMobileFieldAvailable(model)) {
-      } else {
+      if (!isMobileFieldAvailable(model)) {
         final mobileValue = safeValues.remove('mobile');
         safeValues['phone'] = mobileValue;
       }
@@ -220,6 +215,7 @@ class MobileFieldCompatibilityService {
     _initialized = false;
   }
 
+  /// Returns a copy of the per-model `mobile` field availability cache.
   static Map<String, bool> getFieldAvailabilityStatus() {
     return Map.from(_mobileFieldAvailability);
   }

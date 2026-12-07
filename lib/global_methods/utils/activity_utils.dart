@@ -8,7 +8,7 @@
 ///   - Provide color and icon recommendations based on activity state
 ///   - Quick checks for presence of activity data
 ///
-/// All methods are static and safe to use with raw RPC responses (Map<dynamic, dynamic>).
+/// All methods are static and safe to use with raw RPC responses (`Map<dynamic, dynamic>`).
 /// Handles common Odoo edge cases (false/null/empty values, malformed dates).
 class ActivityUtils {
   /// Extracts key activity information from a raw Odoo record map.

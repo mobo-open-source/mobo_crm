@@ -20,6 +20,7 @@ import 'package:provider/provider.dart';
 /// 1. [OdooClientManager] – for Odoo client state.
 /// 2. [ProfileConfigurationProvider] – for user profile data.
 class SettingsProfileCard extends StatelessWidget {
+  /// Odoo client passed through for profile-related calls; may be null before sign-in completes.
   final OdooClient? client;
 
   /// Constructs a [SettingsProfileCard].
@@ -38,9 +39,10 @@ class SettingsProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer2<OdooClientManager, ProfileConfigurationProvider>(
         builder: (context, odooprovider, profileprovider, child) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Card(
         elevation: 0,
-        color: AppColors().fillColor,
+        color: isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
         child: InkWell(
           onTap: () {
             Navigator.push(

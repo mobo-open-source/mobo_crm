@@ -27,8 +27,13 @@ import '../../../../../utils/globals.dart';
 /// - Validation and error handling for network or server issues
 /// - Saves last used server and database in local storage
 class ServerUrlScreen extends StatefulWidget {
+  /// Server address of the account being switched from, used to prefill the URL field.
   final String serverUrl;
+
+  /// Database of the account being switched from; preselected when the server lists it.
   final String database;
+
+  /// Session of the account being switched from.
   final SessionModel session;
 
   const ServerUrlScreen({
@@ -45,21 +50,49 @@ class ServerUrlScreen extends StatefulWidget {
 /// State for [ServerUrlScreen] managing the input, network requests,
 /// and UI state.
 class _ServerUrlScreenState extends State<ServerUrlScreen> {
+  /// The server address as last committed by the field, without a scheme.
   String _url = '';
+
+  /// Controller for the address text field.
   final TextEditingController _urlController = TextEditingController();
+
+  /// Previously used server addresses shown as autocomplete options.
   List<String> _urlSuggestions = [];
-  Map<String, Map<String, String>> _urlHistory = {};
+
+  /// Saved history keyed by full address (scheme included), with the `db` and `username` last used there.
+  final Map<String, Map<String, String>> _urlHistory = {};
+
+  /// Databases the server listed for the current address.
   List<String> _databases = [];
+
+  /// Database chosen from [_databases], or null when none is chosen.
   String? _selectedDatabase;
+
+  /// Whether a database lookup is in flight.
   bool _isLoading = false;
+
+  /// Message shown under the form, or null when there is nothing to report.
   String? _errorMessage;
-  bool _hideHistorySuggestions = false;
+
+  /// Whether autocomplete suggestions from history are suppressed; always false.
+  final bool _hideHistorySuggestions = false;
+
+  /// Controller for the manual database name field.
   final TextEditingController _manualDbController = TextEditingController();
+
+  /// Timer that delays the database lookup until typing pauses.
   Timer? _debounce;
+
+  /// Scheme chosen in the protocol dropdown, `https://` or `http://`.
   String selectedProtocol = 'https://';
+
+  /// Whether the error panel is shown beneath the address field.
   bool showError = false;
+
+  /// Scheme the last successful database lookup used, or null when none has succeeded.
   String? _workingProtocol;
 
+  /// Fetches the database list from the server.
   final NetworkService _networkService = NetworkService();
 
   @override
@@ -175,33 +208,46 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
 
   /// Handles changes in the URL input with debounce to avoid excessive network calls.
   Future<void> _handleUrlChanged(String value) async {
+    if (_debounce?.isActive ?? false) _debounce!.cancel();
+
+    // Clear any previously-fetched database list right away instead of
+    // waiting out the debounce below — otherwise, clearing the address
+    // field (e.g. right after "Add Account" prefills the current
+    // session's server) leaves a stale database shown as selected for
+    // up to a second with no server address to back it.
+    if (value.trim().isEmpty) {
+      setState(() {
+        _url = value;
+        _databases = [];
+        _selectedDatabase = null;
+        _isLoading = false;
+      });
+      return;
+    }
+
     setState(() {
       _isLoading = true;
     });
     final timer = Future.delayed(const Duration(seconds: 2));
-    if (_debounce?.isActive ?? false) _debounce!.cancel();
     _debounce = Timer(const Duration(seconds: 1), () async {
       final url = value.trim();
-      if (url.isNotEmpty) {
-        await _fetchDatabaseList(url);
-        await timer;
+      await _fetchDatabaseList(url);
+      await timer;
 
-        setState(() {
-          _url = value;
-          _isLoading = false;
-        });
-      } else {
-        setState(() {
-          _databases = [];
-          _selectedDatabase = null;
-          _isLoading = false;
-        });
-      }
+      setState(() {
+        _url = value;
+        _isLoading = false;
+      });
     });
   }
 
   /// Fetches the list of databases available at the given [url].
-  /// Automatically tries http and https protocols if not provided.
+  /// If the URL itself includes a scheme (e.g. pasted as "https://host"),
+  /// that scheme is used as-is; otherwise the protocol chosen in the
+  /// dropdown ([selectedProtocol]) is used strictly, with no silent
+  /// fallback to the other scheme — a server that only speaks http must
+  /// fail (and report an error) when https is selected, rather than
+  /// quietly succeeding over http while the UI still shows "https".
   Future<void> _fetchDatabaseList(String url) async {
     try {
       setState(() {
@@ -227,9 +273,6 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
       } else {
         host = rawUrl;
         protocolsToTry = [selectedProtocol];
-        protocolsToTry.add(
-          selectedProtocol == 'https://' ? 'http://' : 'https://',
-        );
       }
 
       bool success = false;
@@ -335,13 +378,14 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return WillPopScope(
-      onWillPop: () async {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
         Navigator.push(
           context,
           MaterialPageRoute(builder: (context) => HomeScreen()),
         );
-        return false;
       },
       child: Scaffold(
         body: Stack(
@@ -355,8 +399,8 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
                     fit: BoxFit.cover,
                     colorFilter: ColorFilter.mode(
                       isDark
-                          ? Colors.black.withOpacity(1)
-                          : Colors.white.withOpacity(1),
+                          ? Colors.black.withValues(alpha: 1)
+                          : Colors.white.withValues(alpha: 1),
                       BlendMode.dstATop,
                     ),
                   ),
@@ -589,65 +633,40 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
       ),
     );
   }
-
-  /// Builds a text field for manual database entry.
-  Widget _buildManualDbInput() {
-    return TextFormField(
-      controller: _manualDbController,
-      validator: (value) {
-        if (value == null || value.trim().isEmpty)
-          return 'Database name is required';
-        return null;
-      },
-      decoration: InputDecoration(
-        hintText: 'Enter Database Name',
-        hintStyle: GoogleFonts.manrope(
-          fontSize: 14,
-          fontWeight: FontWeight.w400,
-          color: Colors.black.withOpacity(.4),
-        ),
-        prefixIcon: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(width: 6),
-            Icon(
-              HugeIcons.strokeRoundedDatabase,
-              size: 18,
-              color: Colors.black54,
-            ),
-            const SizedBox(width: 12),
-          ],
-        ),
-        prefixIconConstraints: const BoxConstraints(
-          minWidth: 14,
-          minHeight: 20,
-        ),
-        filled: true,
-        fillColor: Colors.white,
-        contentPadding:
-        const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-      ),
-    );
-  }
 }
 
 /// Widget for the URL input field with protocol selector and autocomplete.
 ///
 /// Provides autocomplete options from URL history and allows protocol switching.
 class _UrlInputField extends StatelessWidget {
+  /// Controller of the address text field.
   final TextEditingController controller;
+
+  /// Scheme selected in the protocol dropdown.
   final String protocol;
+
+  /// Current address without a scheme.
   final String url;
+
+  /// Whether a database lookup is running, which shows a progress indicator.
   final bool isLoading;
+
+  /// Previously used full addresses offered as autocomplete options.
   final List<String> urlSuggestions;
+
+  /// Saved history keyed by full address, with the `db` and `username` last used there.
   final Map<String, Map<String, String>> urlHistory;
+
+  /// Called when the address text changes.
   final void Function(String) onUrlChanged;
+
+  /// Called when the user picks a different protocol.
   final void Function(String?) onProtocolChanged;
+
+  /// Called with the database stored in history when a suggestion is chosen.
   final void Function(String) onDatabaseSelected;
+
+  /// Whether history suggestions are suppressed.
   final bool hideHistorySuggestions;
 
   const _UrlInputField({
@@ -703,7 +722,7 @@ class _UrlInputField extends StatelessWidget {
             hintStyle: GoogleFonts.manrope(
               fontSize: 14,
               fontWeight: FontWeight.w400,
-              color: Colors.black.withOpacity(.4),
+              color: Colors.black.withValues(alpha: .4),
             ),
             prefixIcon: Row(
               mainAxisSize: MainAxisSize.min,
@@ -722,7 +741,7 @@ class _UrlInputField extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: Border(
                       right: BorderSide(
-                        color: Colors.black.withOpacity(0.2),
+                        color: Colors.black.withValues(alpha: 0.2),
                         width: 1,
                       ),
                     ),
@@ -784,8 +803,8 @@ class _UrlInputField extends StatelessWidget {
                 ),
               ],
             ),
-            prefixIconColor: MaterialStateColor.resolveWith(
-              (states) => states.contains(MaterialState.disabled)
+            prefixIconColor: WidgetStateColor.resolveWith(
+              (states) => states.contains(WidgetState.disabled)
                   ? Colors.black26
                   : Colors.black54,
             ),
@@ -827,7 +846,7 @@ class _UrlInputField extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.2),
+                    color: Colors.black.withValues(alpha: 0.2),
                     blurRadius: 4,
                     offset: const Offset(0, 2),
                   ),
@@ -866,8 +885,13 @@ class _UrlInputField extends StatelessWidget {
 
 /// Dropdown widget to select a database from the fetched list.
 class _DatabaseDropdown extends StatelessWidget {
+  /// Database names the dropdown offers.
   final List<String> databases;
+
+  /// Currently selected database, or null when none is chosen.
   final String? selectedDatabase;
+
+  /// Called with the newly selected database.
   final void Function(String?) onDatabaseChanged;
 
   const _DatabaseDropdown({
@@ -890,7 +914,7 @@ class _DatabaseDropdown extends StatelessWidget {
           style: GoogleFonts.manrope(
             fontSize: 14,
             fontWeight: FontWeight.w400,
-            color: Colors.black.withOpacity(.4),
+            color: Colors.black.withValues(alpha: .4),
           ),
         ),
       ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/global_methods/widgets/custom_filters.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/models/models.dart';
@@ -15,34 +16,53 @@ import '../../../../core/company/session/company_session_manager.dart';
 /// - Handle search, stage, and date filters.
 /// - Provide color coding for activity states.
 class ActivityDataProvider extends ChangeNotifier {
+  /// Whether [getActivityData] is loading a page of records.
   bool isLoading = false;
+  /// The `crm.lead` records of the current page that have activities, with Odoo `false` values mapped to null.
   List<Map<dynamic, dynamic>> activityData = [];
+  /// Names of all `mail.activity.type` records, used by the calendar and schedule views.
   List<String> activityNames = [];
+  /// Colours used for the `overdue`, `today` and `planned` activity states.
   final Map<String, Color> activityStateColors = {
     "overdue": Colors.red,
     "today": Colors.orange,
     "planned": const Color(0xFF43B75D),
   };
+  /// Whether the current user belongs to `base.group_system`; set by [canManageSkills].
   bool isAdmin = false;
+  /// Index into [viewItems] of the view being shown; 1 (kanban) by default.
   int selectedViewIndex = 1;
 
+  /// Zero-based index of the page currently loaded.
   int _currentPage = 0;
+  /// Page size used for `search_read` and for the page arithmetic.
   final int _limit = 40;
+  /// Total number of records matching the current filters (`search_count`).
   int _totalCount = 0;
+  /// Whether more records exist beyond the current page.
   bool _hasMoreData = false;
 
+  /// Zero-based index of the page currently loaded.
   int get currentPage => _currentPage;
+  /// Number of records fetched per page.
   int get limit => _limit;
+  /// Total number of records matching the current filters.
   int get totalCount => _totalCount;
+  /// Whether more records exist beyond the current page.
   bool get hasMoreData => _hasMoreData;
 
+  /// Whether a page before the current one exists.
   bool get hasPreviousPage => _currentPage > 0;
+  /// Whether a page after the current one exists.
   bool get hasNextPage => (_currentPage + 1) * _limit < _totalCount;
 
+  /// Number of pages needed for [totalCount] records at [limit] per page.
   int get totalPages => (_totalCount / _limit).ceil();
 
+  /// One-based index of the first record on the current page, or 0 when there are none.
   int get startRecord => _totalCount == 0 ? 0 : (_currentPage * _limit) + 1;
 
+  /// One-based index of the last record on the current page, or 0 when there are none.
   int get endRecord {
     if (_totalCount == 0) return 0;
     return ((_currentPage + 1) * _limit > _totalCount
@@ -50,6 +70,7 @@ class ActivityDataProvider extends ChangeNotifier {
         : (_currentPage + 1) * _limit);
   }
 
+  /// Entries of the view-selector dropdown (`icon` and `label`); the order matches `MyActivitesMainScreen`'s view widgets.
   List<Map<String, dynamic>> viewItems = [
     {
       'icon': Icons.vertical_distribute_rounded,
@@ -64,7 +85,7 @@ class ActivityDataProvider extends ChangeNotifier {
       'label': 'Graph',
     },
     {
-      'icon': Icons.calendar_month,
+      'icon': HugeIcons.strokeRoundedCalendar03,
       'label': 'Calendar',
     },
     {
@@ -73,6 +94,7 @@ class ActivityDataProvider extends ChangeNotifier {
     },
   ];
 
+  /// Switches to the view at [index] in [viewItems] and notifies listeners.
   void updateViewIndex(int index) {
     selectedViewIndex = index;
     notifyListeners();
@@ -93,40 +115,48 @@ class ActivityDataProvider extends ChangeNotifier {
     return 0;
   }
 
-  /// Checks whether the current user has admin permissions.
+  /// Checks whether the current user belongs to `base.group_system` and stores it in [isAdmin].
+  ///
+  /// A failed lookup leaves the flag unchanged.
   Future<void> canManageSkills() async {
     final prefs = await SharedPreferences.getInstance();
-    final String version = prefs.getString('serverVersion') ?? '0';
     final int userId = prefs.getInt('userId') ?? 0;
-    final int majorVersion = parseMajorVersion(version);
+    final int majorVersion = prefs.getInt('version') ?? 0;
 
+    // has_group(self, group_ext_id)'s call signature differs by Odoo major
+    // version: 17 and earlier take just the group's external id (the
+    // dispatcher forwards it onto an unbrowsed `res.users` recordset,
+    // which falls back to the session's own uid); 18+ expect the user id
+    // leading the args instead, since their dispatcher browses args[0] as
+    // the id before calling the method. Sending the wrong shape throws a
+    // TypeError server-side before has_group ever runs.
     Future<bool> hasGroup(String groupExtId) async {
-      if (majorVersion >= 18) {
-        return await CompanySessionManager.callKwWithCompany({
-          'model': 'res.users',
-          'method': 'has_group',
-          'args': [userId, groupExtId],
-          'kwargs': {},
-        }) ==
-            true;
-      } else {
-        return await CompanySessionManager.callKwWithCompany({
-          'model': 'res.users',
-          'method': 'has_group',
-          'args': [groupExtId],
-          'kwargs': {},
-        }) ==
-            true;
-      }
+      return await CompanySessionManager.callKwWithCompany({
+            'model': 'res.users',
+            'method': 'has_group',
+            'args': majorVersion >= 18
+                ? [userId, groupExtId]
+                : [groupExtId],
+            'kwargs': {},
+          }) ==
+          true;
     }
 
-    final admin = await hasGroup('base.group_system');
+    final bool admin;
+    try {
+      admin = await hasGroup('base.group_system');
+    } catch (_) {
+      // A failed lookup (e.g. expired session) isn't a "no"; keep the flag.
+      return;
+    }
 
     isAdmin = admin;
     notifyListeners();
   }
 
-  /// Delete activity.
+  /// Deletes the `crm.lead` with [id] from the server and removes it from [activityData].
+  ///
+  /// Errors are swallowed and leave the list unchanged.
   Future<void> deleteLead(int id) async {
     try {
       await CompanySessionManager.callKwWithCompany({
@@ -144,9 +174,13 @@ class ActivityDataProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Name of the measure plotted in the graph (for example `Count` or `Expected Revenue`).
   String selectedFilter = "Count";
+  /// Selected chart type of the graph view: 0 line, 1 bar.
   int selectedIndexActivity = 0;
+  /// Per-stage totals of the loaded leads, one map per stage, plotted by the graph view.
   List<Map<String, dynamic>> activityGraphData = [];
+  /// Controller of the search field above the views.
   TextEditingController searchController = TextEditingController();
 
   /// Fetches activity data from Odoo and processes it for display.
@@ -258,6 +292,9 @@ class ActivityDataProvider extends ChangeNotifier {
       filters.add(['team_id', 'ilike', '%$searchText']);
     }
 
+    final prefs = await SharedPreferences.getInstance();
+    final int version = prefs.getInt('version') ?? 0;
+
     try {
       final countResponse = await CompanySessionManager.callKwWithCompany({
         'model': 'crm.lead',
@@ -312,7 +349,8 @@ class ActivityDataProvider extends ChangeNotifier {
             'date_closed',
             'message_bounce',
             'description',
-            'duplicate_lead_ids',
+            // Computed per lead; 19 fails the whole read for restricted users.
+            if (version < 19) 'duplicate_lead_ids',
             'active',
             'activity_user_id',
             'day_close',
@@ -465,7 +503,7 @@ class ActivityDataProvider extends ChangeNotifier {
     }
   }
 
-  /// Go to next pagination page
+  /// Loads the next page with the given filters; does nothing on the last page or while loading.
   Future<void> goToNextPage({
     required BuildContext context,
     bool myActivities = true,
@@ -513,7 +551,7 @@ class ActivityDataProvider extends ChangeNotifier {
     );
   }
 
-  /// Go to previous pagination page
+  /// Loads the previous page with the given filters; does nothing on the first page or while loading.
   Future<void> goToPreviousPage({
     required BuildContext context,
     bool myActivities = true,

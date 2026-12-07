@@ -92,7 +92,7 @@ class _ChatTileState extends State<ChatTile> {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF000000).withOpacity(0.03),
+            color: const Color(0xFF000000).withValues(alpha: 0.03),
             offset: const Offset(0, 6),
             blurRadius: 8,
             spreadRadius: 0,
@@ -298,7 +298,7 @@ class _ChatTileState extends State<ChatTile> {
     } else {
       return ClipOval(
         child: SvgPicture.asset(
-          color: getTagColor(channelId),
+          colorFilter: ColorFilter.mode(getTagColor(channelId), BlendMode.srcIn),
           channelType == 'channel'
               ? 'assets/channel.svg'
               : 'assets/group_avatar.svg',

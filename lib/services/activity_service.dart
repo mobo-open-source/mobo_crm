@@ -13,6 +13,11 @@ import '../core/company/session/company_session_manager.dart';
 /// It provides CRUD operations, activity summaries,
 /// and helper methods for fetching activity-related metadata.
 class ActivityService {
+  /// Odoo RPC client supplied at construction.
+  ///
+  /// The RPC calls themselves go through
+  /// `CompanySessionManager.callKwWithCompany`, so this client is not used
+  /// directly by the methods below.
   final OdooClient client;
 
   ActivityService({required this.client});

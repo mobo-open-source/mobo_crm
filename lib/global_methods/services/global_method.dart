@@ -38,13 +38,14 @@ class GlobalMethod {
   ///   - Scrollable error message
   ///   - Blue "Close" button at bottom-right
   static Widget contentBox(BuildContext context, String error) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Stack(
       children: <Widget>[
         Container(
           padding: const EdgeInsets.fromLTRB(24, 24, 56, 28),
           decoration: BoxDecoration(
             shape: BoxShape.rectangle,
-            color: Colors.white,
+            color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
             borderRadius: BorderRadius.circular(16),
             boxShadow: const [
               BoxShadow(
@@ -58,31 +59,37 @@ class GlobalMethod {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.report_problem_outlined,
                     color: Colors.red,
                     size: 28,
                   ),
-                  SizedBox(width: 10),
-                  Text(
-                    "Invalid Operation",
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      "Invalid Operation",
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 20),
-              Text(
-                error,
-                style: const TextStyle(
-                  fontSize: 15,
-                  color: Colors.black54,
-                  height: 1.6,
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Text(
+                    error,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: isDark ? Colors.grey[400] : Colors.black54,
+                      height: 1.6,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -96,13 +103,13 @@ class GlobalMethod {
             child: Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
+                color: isDark ? Colors.grey[800] : Colors.grey[100],
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 Icons.close,
                 size: 18,
-                color: Colors.grey[600],
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
               ),
             ),
           ),

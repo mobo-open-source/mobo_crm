@@ -33,15 +33,25 @@ import '../../../core/company/session/company_session_manager.dart';
 /// Acts as the business logic layer between:
 /// UI → Odoo RPC → Local Isar Cache
 class DiscussProvider with ChangeNotifier {
+  /// Partner id (`res.partner`) of the logged-in user, used to find their channel memberships; null until [initializeData] has fetched it.
   int? userId;
+  /// The latest message of each channel the user is a member of, one entry per channel, shown in the chat list.
   List<ChatMessage> chats = [];
+  /// Company logo for the Discuss header; not set by this provider.
   String? companyLogo;
+  /// Whether the chat list is loading; starts true.
   bool isLoading = true;
+  /// Whether the last load failed and the list fell back to the cached chats.
   bool hasError = false;
+  /// Context of the Discuss screen, needed to reach `OdooClientManager` when connectivity returns.
   BuildContext? context;
+  /// Guard set by [allowClearCache] and consumed by [clearAll].
   bool _allowClearCache = false;
+  /// Whether the last known connectivity state was offline; used to reload only on the offline-to-online transition.
   bool _wasOffline = false;
+  /// Connectivity checker used to detect online and offline state.
   final Connectivity _connectivity = Connectivity();
+  /// Subscription to connectivity changes, cancelled in [dispose].
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
   /// Initializes connectivity listener to monitor
@@ -174,13 +184,11 @@ class DiscussProvider with ChangeNotifier {
         continue;
       }
 
-      List<String> partnerNames =
-          channel.partnerNames ?? [channel.displayName ?? 'Unnamed Channel'];
       final client =
           Provider.of<OdooClientManager>(context!, listen: false).client;
       if (client != null && await _checkNetworkAvailability()) {
         try {
-          partnerNames = await getPartnerNames(channel.channelMemberIds ?? []);
+          await getPartnerNames(channel.channelMemberIds ?? []);
         } catch (_) {}
       }
 
@@ -249,10 +257,12 @@ class DiscussProvider with ChangeNotifier {
   /// Falls back to cached data on error.
   Future<void> discussData(BuildContext context) async {
     try {
+      final clientManager =
+          Provider.of<OdooClientManager>(context, listen: false);
       final client = await CompanySessionManager.getClientEnsured();
-      final versionInfo = await CompanySessionManager.callVersion();
-      final serverVersion = versionInfo['server_version']?.toString() ?? '';
-      final isOdoo18 = serverVersion.startsWith('18.0');
+      // The app-wide flag treats Odoo 19 like 18: both have `last_interest_dt` and
+      // `avatar_cache_key`, and a version-string prefix check would miss 19.
+      final isOdoo18 = clientManager.isOdoo18;
 
       final fields = [
         'id',
@@ -488,6 +498,7 @@ class DiscussProvider with ChangeNotifier {
         final url = Uri.parse('$odooServerUrl/discuss/channel/mark_as_read');
         final headers = {
           'Content-Type': 'application/json',
+          ...CompanySessionManager.skipSessionRotationHeader,
           'Cookie': 'session_id=$sessionId',
         };
         final body = jsonEncode({
@@ -572,6 +583,7 @@ class DiscussProvider with ChangeNotifier {
     final url = Uri.parse('$odooServerUrl/discuss/channel/messages');
     final headers = {
       'Content-Type': 'application/json',
+      ...CompanySessionManager.skipSessionRotationHeader,
       'Cookie': 'session_id=$sessionId',
     };
     final body = jsonEncode({

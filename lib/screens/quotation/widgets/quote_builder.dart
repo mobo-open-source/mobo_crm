@@ -22,6 +22,8 @@ import 'package:shimmer/shimmer.dart';
 /// - [QuotationFormProvider] for quotation state and edit mode.
 /// - [QuotationViewProvider] for additional quotation view context.
 class QuoteBuilderWidget extends StatelessWidget {
+  /// Optional callback intended to report edits to the parent; it is not
+  /// currently invoked.
   final VoidCallback? onFormChanged;
 
   const QuoteBuilderWidget({super.key, this.onFormChanged});
@@ -36,9 +38,11 @@ class QuoteBuilderWidget extends StatelessWidget {
           return _buildShimmerPlaceholder();
         }
 
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+
         return Container(
           decoration: BoxDecoration(
-            color: AppColors().fillColor,
+            color: isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
             borderRadius: BorderRadius.circular(16),
           ),
           child: SingleChildScrollView(
@@ -61,7 +65,7 @@ class QuoteBuilderWidget extends StatelessWidget {
                       children: [
                         HugeIcon(
                           icon: HugeIcons.strokeRoundedFile02,
-                          color: Colors.grey[700]!,
+                          color: isDark ? Colors.grey[300]! : Colors.grey[700]!,
                           size: 22,
                         ),
                         const SizedBox(width: 10),
@@ -70,7 +74,7 @@ class QuoteBuilderWidget extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w600,
-                            color: Colors.grey[900],
+                            color: isDark ? Colors.white : Colors.grey[900],
                             letterSpacing: -0.3,
                           ),
                         ),
@@ -79,7 +83,7 @@ class QuoteBuilderWidget extends StatelessWidget {
                   ),
                   Divider(
                     height: 1,
-                    color: Colors.grey[200],
+                    color: isDark ? Colors.grey[700] : Colors.grey[200],
                     indent: 16,
                     endIndent: 16,
                   ),
@@ -126,7 +130,7 @@ class QuoteBuilderWidget extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey[500],
+                          color: isDark ? Colors.grey[400] : Colors.grey[500],
                         ),
                         textAlign: TextAlign.center,
                       ),
@@ -275,13 +279,15 @@ class QuoteBuilderWidget extends StatelessWidget {
 
   /// Displays a placeholder when a section has no files.
   Widget _buildEmptySection(BuildContext context, String message) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 24.0),
       decoration: BoxDecoration(
-        color: Colors.grey[100],
+        color: isDark ? Colors.grey[850] : Colors.grey[100],
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey[300]!),
+        border: Border.all(
+            color: isDark ? Colors.grey[700]! : Colors.grey[300]!),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -291,7 +297,7 @@ class QuoteBuilderWidget extends StatelessWidget {
           Text(
             message,
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: Colors.grey[600],
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
                 ),
           ),
         ],
@@ -307,6 +313,7 @@ class QuoteBuilderWidget extends StatelessWidget {
       String section, QuoteBuilderProvider provider, bool isEdit,
       {int? lineId}) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     bool isSelected = section == 'header' &&
             provider.selectedHeaderIds.contains(file['id']) ||
@@ -337,8 +344,8 @@ class QuoteBuilderWidget extends StatelessWidget {
                     const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? theme.primaryColor.withOpacity(0.15)
-                      : AppColors().fillColor,
+                      ? theme.primaryColor.withValues(alpha: 0.15)
+                      : (isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: isSelected
@@ -349,7 +356,7 @@ class QuoteBuilderWidget extends StatelessWidget {
                   boxShadow: isSelected
                       ? [
                           BoxShadow(
-                            color: theme.primaryColor.withOpacity(0.2),
+                            color: theme.primaryColor.withValues(alpha: 0.2),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
                           )
@@ -372,7 +379,6 @@ class QuoteBuilderWidget extends StatelessWidget {
                       ),
                     ),
 
-                    /// Custom fields display for selected file
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
                       padding: const EdgeInsets.all(4),
@@ -418,9 +424,10 @@ class QuoteBuilderWidget extends StatelessWidget {
                   ? Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: AppColors().fillColor,
+                        color: isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.grey[300]!),
+                        border: Border.all(
+                            color: isDark ? Colors.grey[700]! : Colors.grey[300]!),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -465,7 +472,8 @@ class QuoteBuilderWidget extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   filled: true,
-                                  fillColor: Colors.grey[50],
+                                  fillColor:
+                                      isDark ? Colors.grey[850] : Colors.grey[50],
                                   contentPadding: const EdgeInsets.symmetric(
                                     horizontal: 16,
                                     vertical: 16,

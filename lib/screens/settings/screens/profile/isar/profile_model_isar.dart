@@ -8,25 +8,58 @@ part 'profile_model_isar.g.dart';
 /// address details, and optional base64-encoded profile image.
 @collection
 class ProfileModelIsar {
+  /// Local Isar primary key, assigned automatically on first save.
   Id id = Isar.autoIncrement;
+
+  /// Odoo `res.users` id of the profile owner.
   int? userId;
+
+  /// Odoo `res.partner` id linked to the user.
   int? partnerId;
+
+  /// Login name (`res.users.login`), usually the email address.
   String? username;
 
+  /// Display name of the user.
   String? name;
+
+  /// Landline phone number.
   String? phone;
+
+  /// Email address.
   String? email;
+
+  /// Job position or title (`function` on `res.partner`).
   String? function;
 
+  /// First line of the street address.
   String? street;
+
+  /// City.
   String? city;
+
+  /// Odoo `res.country.state` id.
   int? stateId;
+
+  /// Display name of the state.
   String? stateName;
+
+  /// Odoo `res.country` id.
   int? countryId;
+
+  /// Display name of the country.
   String? countryName;
+
+  /// Mobile phone number.
   String? mobile;
+
+  /// Website URL.
   String? website;
+
+  /// Free-form address text.
   String? address;
+
+  /// Profile picture as a base64-encoded string, or null when there is none.
   String? imageBase64;
 
   ProfileModelIsar({

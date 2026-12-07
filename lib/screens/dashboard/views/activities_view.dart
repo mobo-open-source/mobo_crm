@@ -9,6 +9,7 @@ import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/global_methods/views/global_pivot_view.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:mobo_crm/core/company/session/company_session_manager.dart';
 
 /// Main Activities dashboard screen.
 ///
@@ -49,26 +50,37 @@ class _ActivitiesViewState extends State<ActivitiesView> {
     super.initState();
   }
 
+  /// Index of the visible tab: 0 graph, 1 pivot, 2 list.
   int _selectedIndex = 0;
+  /// Tab bodies, indexed like [_selectedIndex].
   final List<Widget> widgets = [
     const ActivitiesGraph(),
     const ActivityPivot(),
     const ActivitiesListView()
   ];
 
+  /// Icons of the tab selector, in the same order as [widgets].
   final List<IconData> iconsTabs = [
     Icons.bar_chart,
     Icons.grid_on,
     Icons.list,
   ];
 
+  /// Filter: include only leads (`type = lead`).
   bool isLead = false;
+  /// Filter: include only opportunities (`type = opportunity`).
   bool isOpportunity = false;
+  /// Filter: restrict to the last 12 months; on by default.
   bool trial12Months = true;
+  /// Filter: include only activities on won opportunities.
   bool isWon = false;
+  /// Whether the completion-date section of the filter sheet is expanded.
   bool showCompletionDate = false;
+  /// Filter: completion date within the current month.
   bool currentMonthBool = false;
+  /// Filter: completion date within the previous month.
   bool previousMonthBool = false;
+  /// Filter: completion date within the month before the previous one.
   bool twoMonthsBeforeBool = false;
 
   /// Displays a modal bottom sheet for filtering activities.
@@ -85,6 +97,7 @@ class _ActivitiesViewState extends State<ActivitiesView> {
   /// - Calls [DashboardProvider.getActivityReport]
   /// - Refreshes activity analytics
   void showFilterBottomSheet(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     DateTime now = DateTime.now();
     String currentMonth = DateFormat('MMMM yyyy').format(now);
     String previousMonth =
@@ -103,14 +116,14 @@ class _ActivitiesViewState extends State<ActivitiesView> {
     showModalBottomSheet(
       isScrollControlled: true,
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setModalState) {
             return Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
               ),
               child: SingleChildScrollView(
@@ -299,6 +312,7 @@ class _ActivitiesViewState extends State<ActivitiesView> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Consumer<OdooClientManager>(
         builder: (context, clientprovider, child) {
       return Column(
@@ -322,16 +336,21 @@ class _ActivitiesViewState extends State<ActivitiesView> {
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
                           color: _selectedIndex == index
-                              ? Colors.grey[300]
-                              : Colors.white,
+                              ? (isDark ? Colors.grey[700] : Colors.grey[300])
+                              : (isDark
+                                  ? const Color(0xFF181A20)
+                                  : Colors.white),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.grey.shade400),
+                          border: Border.all(
+                              color: isDark
+                                  ? Colors.grey[600]!
+                                  : Colors.grey.shade400),
                         ),
                         child: Icon(
                           iconsTabs[index],
                           color: _selectedIndex == index
                               ? Theme.of(context).primaryColor
-                              : Colors.grey,
+                              : (isDark ? Colors.grey[400] : Colors.grey),
                         ),
                       ),
                     );
@@ -356,10 +375,8 @@ class _ActivitiesViewState extends State<ActivitiesView> {
 
 /// Displays graphical analytics for activities.
 ///
-/// Supports multiple chart types:
-/// - Line chart
-/// - Bar chart
-/// - Pie chart
+/// Offers a line chart and a bar chart; the third toggle (pie) currently
+/// shows a placeholder message.
 ///
 /// Uses activity data from [DashboardProvider].
 class ActivitiesGraph extends StatefulWidget {
@@ -378,6 +395,7 @@ class ActivitiesGraph extends StatefulWidget {
 /// - Chart rendering logic
 /// - Filter selection for graph metrics
 class _ActivitiesGraphState extends State<ActivitiesGraph> {
+  /// Chart shown in [_buildGraph]: 0 line, 1 bar, 2 pie (the pie option currently shows a placeholder).
   int selectedIndexActivity = 0;
 
   @override
@@ -440,7 +458,7 @@ class _ActivitiesGraphState extends State<ActivitiesGraph> {
   /// Graph types:
   /// 0 → Line chart
   /// 1 → Bar chart
-  /// 2 → Pie chart
+  /// anything else → a "Select a Graph Type" placeholder
   ///
   /// Displays loading state when graph data is being fetched.
   Widget _buildGraph(DashboardProvider provider) {
@@ -691,9 +709,13 @@ class ActivitiesListView extends StatelessWidget {
 /// - Shimmer loading state
 /// - Image fallback on error
 class ActivityCard extends StatelessWidget {
+  /// Many2one `[id, name]` pair of the activity author (`res.partner`); null when unknown.
   final List<dynamic>? authorId;
+  /// Many2one `[id, name]` pair of the activity type.
   final List<dynamic>? activityType;
+  /// Many2one `[id, name]` pair of the company the activity belongs to.
   final List<dynamic>? company;
+  /// Ids of the `crm.tag` records on the related lead.
   final List<dynamic>? tags;
   final String? date;
   final OdooClientManager clientProvider;
@@ -710,6 +732,7 @@ class ActivityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       elevation: 4,
@@ -729,25 +752,25 @@ class ActivityCard extends StatelessWidget {
                 children: [
                   Text(
                     authorId?[1] ?? 'Unknown Author',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: Colors.black87,
+                      color: isDark ? Colors.white : Colors.black87,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'Type: ${activityType != null && activityType!.length > 1 ? activityType![1] : 'Unknown'}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
-                      color: Colors.black54,
+                      color: isDark ? Colors.grey[400] : Colors.black54,
                     ),
                   ),
                   Text(
                     'Company: ${company != null && company!.length > 1 ? company![1] : 'N/A'}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
-                      color: Colors.black54,
+                      color: isDark ? Colors.grey[400] : Colors.black54,
                     ),
                   ),
                 ],
@@ -761,7 +784,7 @@ class ActivityCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: Colors.black,
+                    color: isDark ? Colors.white : Colors.black,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -784,39 +807,45 @@ class ActivityCard extends StatelessWidget {
   /// - Shimmer effect while loading
   /// - Default asset fallback if author is null
   Widget _buildProfileImage() {
-    return ClipOval(
-      child: Container(
-        width: 50,
-        height: 50,
-        decoration: BoxDecoration(
-          border: Border.all(color: Colors.grey.shade300, width: 1),
-        ),
-        child: authorId == null || authorId!.isEmpty
-            ? Image.asset(
-                "assets/profile.jpg",
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return const Icon(Icons.person, size: 50, color: Colors.grey);
-                },
-              )
-            : CachedNetworkImage(
-                imageUrl:
-                    "${clientProvider.url}/web/image/res.partner/${authorId![0]}/avatar_128",
-                httpHeaders: {
-                  "Cookie":
-                      "session_id=${clientProvider.currentsession!.sessionId}",
-                },
-                fit: BoxFit.cover,
-                placeholder: (context, url) => Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey,
-                  child: Container(color: Colors.white),
+    return Builder(builder: (context) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      return ClipOval(
+        child: Container(
+          width: 50,
+          height: 50,
+          decoration: BoxDecoration(
+            border: Border.all(color: Colors.grey.shade300, width: 1),
+          ),
+          child: authorId == null || authorId!.isEmpty
+              ? Image.asset(
+                  "assets/profile.jpg",
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return const Icon(Icons.person,
+                        size: 50, color: Colors.grey);
+                  },
+                )
+              : CachedNetworkImage(
+                  imageUrl:
+                      "${clientProvider.url}/web/image/res.partner/${authorId![0]}/avatar_128",
+                  httpHeaders: {
+                    ...CompanySessionManager.skipSessionRotationHeader,
+                    "Cookie":
+                        "session_id=${clientProvider.currentsession!.sessionId}",
+                  },
+                  fit: BoxFit.cover,
+                  placeholder: (context, url) => Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey,
+                    child: Container(
+                        color: isDark ? Colors.grey[850] : Colors.white),
+                  ),
+                  errorWidget: (context, url, error) =>
+                      const Icon(Icons.person, size: 50, color: Colors.grey),
                 ),
-                errorWidget: (context, url, error) =>
-                    const Icon(Icons.person, size: 50, color: Colors.grey),
-              ),
-      ),
-    );
+        ),
+      );
+    });
   }
 
   /// Formats activity date string into `MMM d, yyyy`.

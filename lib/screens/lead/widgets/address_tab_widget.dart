@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/future_single_selection_textfield.dart';
 import 'package:mobo_crm/initilisation.dart';
@@ -6,6 +7,7 @@ import 'package:mobo_crm/models/models.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_data_provider.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
@@ -57,10 +59,16 @@ class AddressTabWidget extends StatefulWidget {
   State<AddressTabWidget> createState() => _AddressTabWidgetState();
 }
 
+/// State for [AddressTabWidget]: holds the country list loaded from Odoo and builds the address form.
 class _AddressTabWidgetState extends State<AddressTabWidget> {
+  /// Whether the `res.country` list is currently being fetched by [fetchCountries].
   bool isCountryLoading = false;
+  /// Countries fetched from `res.country`, used as the options of the country dropdown.
   List<Country> countryList = [];
 
+  /// Loads `id` and `name` of every `res.country` record into [countryList], toggling [isCountryLoading].
+  ///
+  /// Failures are swallowed, leaving the list as it was. [clientprovider] is not used.
   Future<void> fetchCountries(OdooClientManager clientprovider) async {
     try {
       setState(() => isCountryLoading = true);
@@ -90,30 +98,24 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
         OpportunityDataProvider, LeadDataProvider>(
       builder: (context, provider, clientprovider, opportunitydataprovider,
           leaddataprovider, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                ),
-              ),
+            Padding(
+              padding: const EdgeInsets.all(16),
               child: Text(
                 "Address Information",
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 16,
                   fontWeight: FontWeight.w600,
-                  color: Colors.grey[900],
-                  letterSpacing: -0.3,
+                  color: AppTheme.valueColor(isDark),
                 ),
               ),
             ),
             Divider(
               height: 1,
-              color: Colors.grey[200],
+              color: isDark ? Colors.grey[700] : Colors.grey.shade200,
             ),
             Padding(
               padding: const EdgeInsets.all(16.0),
@@ -121,14 +123,8 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (widget.isEdit) ...[
-                    Text(
-                      "Country",
-                      style: TextStyle(
-                          color: Colors.black54,
-                          fontSize: 16,
-                          fontWeight: FontWeight.normal),
-                    ),
-                    SizedBox(height: 10),
+                    const FieldLabel('Country'),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -140,17 +136,13 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                                   initialValue: provider.selectedCountryId,
                                   displayText: (country) => country.name,
                                   onSelectionChanged: (country) {
-                                    if (country != null) {
-                                      setState(() {
-                                        provider.selectedCountryId = country;
-                                        provider.selectedStateId = null;
-                                      });
-                                    } else {
-                                      setState(() {
-                                        provider.selectedCountryId = null;
-                                        provider.selectedStateId = null;
-                                      });
-                                    }
+                                    // null when cleared; either way the
+                                    // state belongs to the old country.
+                                    setState(() {
+                                      provider.selectedCountryId = country;
+                                      provider.selectedStateId = null;
+                                    });
+                                    provider.markFormEdited();
                                   },
                                   hintText: 'Select a country',
                                   onEmptyItemsFetch: () async {
@@ -181,14 +173,14 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                         Text(
                           "Country",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         Text(
                           provider.selectedCountryId?.name ?? "None",
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -197,16 +189,10 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                       ],
                     ),
                   ],
-                  SizedBox(height: 20),
+                  const SizedBox(height: 10),
                   if (widget.isEdit) ...[
-                    Text(
-                      "State",
-                      style: TextStyle(
-                          color: Colors.black54,
-                          fontSize: 16,
-                          fontWeight: FontWeight.normal),
-                    ),
-                    SizedBox(height: 10),
+                    const FieldLabel('State'),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -219,11 +205,9 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                             initialValue: provider.selectedStateId,
                             displayText: (state) => state.name,
                             onSelectionChanged: (state) {
-                              if (state != null) {
-                                setState(() {
-                                  provider.selectedStateId = state;
-                                });
-                              }
+                              // null when cleared.
+                              setState(() => provider.selectedStateId = state);
+                              provider.markFormEdited();
                             },
                             showMessage: provider.selectedCountryId == null,
                             hintText: 'Select a State',
@@ -263,14 +247,14 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                         Text(
                           "State",
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                         Text(
                           provider.selectedStateId?.name ?? "None",
                           style: TextStyle(
-                            color: Colors.black,
+                            color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.normal,
                             fontSize: 14,
                           ),
@@ -279,13 +263,14 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                       ],
                     ),
                   ],
-                  SizedBox(height: 20),
+                  const SizedBox(height: 10),
                   widget.isEdit
                       ? CustomEditingFields(
                           title: "Street",
                           controller: provider.streetController,
                           hintText: "Street",
                           isEditable: widget.isEdit,
+                          bottomPadding: 0,
                         )
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -293,7 +278,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                             Text(
                               "Street",
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -302,7 +287,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                                   ? "None"
                                   : provider.streetController.text,
                               style: TextStyle(
-                                color: Colors.black,
+                                color: isDark ? Colors.white : Colors.black,
                                 fontWeight: FontWeight.normal,
                                 fontSize: 14,
                               ),
@@ -310,13 +295,14 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                             )
                           ],
                         ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   widget.isEdit
                       ? CustomEditingFields(
                           title: "City",
                           controller: provider.cityController,
                           hintText: "City",
                           isEditable: widget.isEdit,
+                          bottomPadding: 0,
                         )
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -324,7 +310,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                             Text(
                               "City",
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -333,7 +319,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                                   ? "None"
                                   : provider.cityController.text,
                               style: TextStyle(
-                                color: Colors.black,
+                                color: isDark ? Colors.white : Colors.black,
                                 fontWeight: FontWeight.normal,
                                 fontSize: 14,
                               ),
@@ -341,7 +327,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                             )
                           ],
                         ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   widget.isEdit
                       ? CustomEditingFields(
                           inputType: TextInputType.number,
@@ -349,6 +335,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                           controller: provider.zipController,
                           hintText: "Zip",
                           isEditable: widget.isEdit,
+                          bottomPadding: 0,
                         )
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -356,7 +343,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                             Text(
                               "Zip",
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -365,7 +352,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                                   ? "None"
                                   : provider.zipController.text,
                               style: TextStyle(
-                                color: Colors.black,
+                                color: isDark ? Colors.white : Colors.black,
                                 fontWeight: FontWeight.normal,
                                 fontSize: 14,
                               ),
@@ -373,7 +360,7 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
                             )
                           ],
                         ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                 ],
               ),
             ),

@@ -64,7 +64,9 @@ class _PipelineViewState extends State<PipelineView> {
     super.initState();
   }
 
+  /// Index of the visible tab: 0 graph, 1 pivot, 2 list.
   int _selectedIndex = 0;
+  /// Tab bodies, indexed like [_selectedIndex].
   final List<Widget> widgets = [
     const PipelineGraphWidget(),
     const PipelinePivot(),
@@ -73,35 +75,56 @@ class _PipelineViewState extends State<PipelineView> {
     )
   ];
 
+  /// Icons of the tab selector, in the same order as [widgets].
   final List<IconData> icons = [
     Icons.bar_chart,
     Icons.grid_on,
     Icons.list,
   ];
 
+  /// Whether the pipeline filter group is active; mirrors [filterByPipeline] once filters are applied.
   bool showPipelineFilter = false;
+  /// Whether any of the Won, Lost or Ongoing stage filters is active.
   bool showStageFilter = false;
+  /// Filter: restrict to the current user's pipeline (their own or assigned opportunities).
   bool filterByPipeline = false;
+  /// Filter: include only leads.
   bool filterByLead = false;
+  /// Filter: include only opportunities; on by default.
   bool filterByOpportunity = true;
 
+  /// Stage filter: won opportunities.
   bool filterWon = false;
+  /// Stage filter: lost opportunities.
   bool filterLost = false;
+  /// Stage filter: opportunities still open.
   bool filterOngoing = false;
 
+  /// Creation date filter: the current month.
   bool filterCurrentMonth = false;
+  /// Creation date filter: the previous month.
   bool filterPreviousMonth = false;
+  /// Creation date filter: the month before the previous one.
   bool filterTwoMonthsAgo = false;
+  /// Whether any creation date filter is active.
   bool hasCreationDateFilters = false;
 
+  /// Closing date filter: the previous month.
   bool filterPreviousMonthClose = false;
+  /// Closing date filter: the month before the previous one.
   bool filterTwoMonthsAgoClose = false;
+  /// Whether any closing date filter is active.
   bool hasClosingDateFilters = false;
+  /// Closing date filter: the current month.
   bool filterCurrentMonthClose = false;
 
+  /// Whether any expected closing date filter is active.
   bool filterExpectedClosing = false;
+  /// Expected closing filter: the month before the previous one.
   bool filterTwoMonthsAgoExpected = false;
+  /// Expected closing filter: the previous month.
   bool filterPreviousMonthExpected = false;
+  /// Expected closing filter: the current month.
   bool filterCurrentMonthExpected = false;
 
   /// Displays a modal bottom sheet to filter opportunities.
@@ -119,6 +142,7 @@ class _PipelineViewState extends State<PipelineView> {
   /// - Calls [OpportunityDataProvider.getOpportunities]
   /// - Refreshes UI
   void showFilterBottomSheet(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     bool tempFilterPipeline = filterByPipeline;
     bool tempFilterWon = filterWon;
     bool tempFilterLost = filterLost;
@@ -148,14 +172,14 @@ class _PipelineViewState extends State<PipelineView> {
     showModalBottomSheet(
       isScrollControlled: true,
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setModalState) {
             return Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
               ),
               child: SingleChildScrollView(
@@ -173,8 +197,9 @@ class _PipelineViewState extends State<PipelineView> {
                     ),
                     const SizedBox(height: 16),
                     CheckboxListTile(
-                      title:
-                          Text('Lead', style: TextStyle(color: Colors.white)),
+                      title: Text('Lead',
+                          style: TextStyle(
+                              color: isDark ? Colors.white : Colors.black87)),
                       value: tempFilterLead,
                       activeColor: Colors.green,
                       checkColor: Colors.white,
@@ -186,7 +211,8 @@ class _PipelineViewState extends State<PipelineView> {
                     ),
                     CheckboxListTile(
                       title: Text('Opportunity',
-                          style: TextStyle(color: Colors.white)),
+                          style: TextStyle(
+                              color: isDark ? Colors.white : Colors.black87)),
                       value: tempFilterOpportunity,
                       activeColor: Colors.green,
                       checkColor: Colors.white,
@@ -198,7 +224,8 @@ class _PipelineViewState extends State<PipelineView> {
                     ),
                     CheckboxListTile(
                       title: Text('Pipeline',
-                          style: TextStyle(color: Colors.white)),
+                          style: TextStyle(
+                              color: isDark ? Colors.white : Colors.black87)),
                       value: tempFilterPipeline,
                       activeColor: Colors.green,
                       checkColor: Colors.white,
@@ -209,7 +236,9 @@ class _PipelineViewState extends State<PipelineView> {
                       },
                     ),
                     CheckboxListTile(
-                      title: Text('Won', style: TextStyle(color: Colors.white)),
+                      title: Text('Won',
+                          style: TextStyle(
+                              color: isDark ? Colors.white : Colors.black87)),
                       value: tempFilterWon,
                       activeColor: Colors.green,
                       checkColor: Colors.white,
@@ -220,8 +249,9 @@ class _PipelineViewState extends State<PipelineView> {
                       },
                     ),
                     CheckboxListTile(
-                      title:
-                          Text('Lost', style: TextStyle(color: Colors.white)),
+                      title: Text('Lost',
+                          style: TextStyle(
+                              color: isDark ? Colors.white : Colors.black87)),
                       value: tempFilterLost,
                       activeColor: Colors.green,
                       checkColor: Colors.white,
@@ -505,6 +535,7 @@ class _PipelineViewState extends State<PipelineView> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Consumer2<OdooClientManager, OpportunityDataProvider>(
         builder: (context, clientprovider, opportunityprovider, child) {
       return Column(
@@ -554,16 +585,21 @@ class _PipelineViewState extends State<PipelineView> {
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
                           color: _selectedIndex == index
-                              ? Colors.grey[300]
-                              : Colors.white,
+                              ? (isDark ? Colors.grey[700] : Colors.grey[300])
+                              : (isDark
+                                  ? const Color(0xFF181A20)
+                                  : Colors.white),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.grey.shade400),
+                          border: Border.all(
+                              color: isDark
+                                  ? Colors.grey[600]!
+                                  : Colors.grey.shade400),
                         ),
                         child: Icon(
                           icons[index],
                           color: _selectedIndex == index
                               ? Theme.of(context).primaryColor
-                              : Colors.grey,
+                              : (isDark ? Colors.grey[400] : Colors.grey),
                         ),
                       ),
                     );
@@ -663,6 +699,7 @@ class _PipelineGraphWidgetState extends State<PipelineGraphWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Consumer2<DashboardProvider, OpportunityDataProvider>(
       builder: (context, provider, dataprovider, child) {
         if (provider.isloading) {
@@ -705,11 +742,13 @@ class _PipelineGraphWidgetState extends State<PipelineGraphWidget> {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: isDark ? Colors.grey[850] : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.08),
+                          color: isDark
+                              ? Colors.black26
+                              : Colors.black.withValues(alpha: 0.08),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
@@ -786,7 +825,8 @@ class _PipelineGraphWidgetState extends State<PipelineGraphWidget> {
       "Recurring Revenue"
     ];
 
-    final dropdownWidth = (MediaQuery.of(context).size.width * 0.45).clamp(140.0, 220.0);
+    final dropdownWidth =
+        (MediaQuery.of(context).size.width * 0.45).clamp(140.0, 220.0);
     final buttonBg = isDark ? Colors.grey[800] : Colors.grey[100];
     final buttonFg = isDark ? Colors.white70 : Colors.black87;
 
@@ -854,7 +894,6 @@ class _PipelineGraphWidgetState extends State<PipelineGraphWidget> {
       ),
     );
   }
-
 }
 
 /// Displays pipeline data in pivot table format.

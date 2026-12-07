@@ -9,9 +9,12 @@ part 'lead_tag_model_isar.g.dart';
 @collection
 class LeadTagModelIsar {
   LeadTagModelIsar();
+   /// Local auto-incremented Isar id.
    Id id = Isar.autoIncrement;
 
+  /// Id of the `crm.tag` record on the server, or `null` if it could not be read.
   int? serverId;
+  /// Name of the tag, trimmed; `null` when empty or missing.
   String? name;
 
   /// Creates a [LeadTagModelIsar] instance from JSON data.

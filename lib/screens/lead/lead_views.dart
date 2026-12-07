@@ -7,6 +7,8 @@ import 'package:mobo_crm/global_methods/views/global_calendar_view.dart';
 import 'package:mobo_crm/global_methods/views/global_kanban_view.dart';
 import 'package:mobo_crm/global_methods/views/global_pivot_view.dart';
 import 'package:mobo_crm/global_methods/widgets/custom_list_tile.dart';
+import 'package:mobo_crm/global_methods/widgets/group_by_dropdown.dart';
+import 'package:mobo_crm/global_methods/widgets/no_results_empty_state.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/screens/lead/new_lead_form.dart';
@@ -18,6 +20,7 @@ import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 
 import '../../global_methods/services/global_error_handler.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import 'lead_main_screen.dart';
 
@@ -44,6 +47,7 @@ class LeadActivity extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer3<LeadDataProvider, LeadFormProvider, OdooClientManager>(
         builder: (context, provider, leadformprovider, clientprovider, child) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       Widget content = Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: ActivityDataGrid(
@@ -79,7 +83,7 @@ class LeadActivity extends StatelessWidget {
                         '${lead['stage'] ?? ''} • ${lead['expected_revenue']?.toStringAsFixed(2) ?? '0.00'}',
                         style: TextStyle(
                           fontSize: 11,
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -97,7 +101,7 @@ class LeadActivity extends StatelessWidget {
       if (onRefresh != null) {
         return RefreshIndicator(
           color: Theme.of(context).primaryColor,
-          backgroundColor: Colors.white,
+          backgroundColor: isDark ? Colors.grey[850] : Colors.white,
           onRefresh: onRefresh!,
           child: content,
         );
@@ -134,12 +138,14 @@ class LeadGraphWidget extends StatefulWidget {
   State<LeadGraphWidget> createState() => _LeadGraphWidgetState();
 }
 
+/// State for [LeadGraphWidget]: renders the loading, error, empty or chart content for the selected graph type.
 class _LeadGraphWidgetState extends State<LeadGraphWidget> {
 
   @override
   Widget build(BuildContext context) {
     return Consumer<LeadDataProvider>(
       builder: (context, provider, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         Widget content;
 
         if (provider.isLoading) {
@@ -159,7 +165,7 @@ class _LeadGraphWidgetState extends State<LeadGraphWidget> {
                     height: 500,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: isDark ? Colors.grey[850] : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
@@ -180,7 +186,7 @@ class _LeadGraphWidgetState extends State<LeadGraphWidget> {
         if (widget.onRefresh != null) {
           return RefreshIndicator(
             color: Theme.of(context).primaryColor,
-            backgroundColor: Colors.white,
+            backgroundColor: isDark ? Colors.grey[850] : Colors.white,
             onRefresh: widget.onRefresh!,
             child: content,
           );
@@ -193,9 +199,7 @@ class _LeadGraphWidgetState extends State<LeadGraphWidget> {
 
   /// Builds the chart widget based on the selected graph type.
   ///
-  /// 0 → Line Chart
-  /// 1 → Bar Chart
-  /// 2 → Pie Chart
+  /// 0 is the line chart, 1 the bar chart and 2 the pie chart.
   Widget _buildGraph(LeadDataProvider provider) {
     switch (provider.graphViewIndex) {
       case 0:
@@ -215,13 +219,6 @@ class _LeadGraphWidgetState extends State<LeadGraphWidget> {
     }
   }
 
-  /// Builds the dropdown used to select the metric for graphs.
-  ///
-  /// Example metrics:
-  /// - Count
-  /// - Expected Revenue
-  /// - Probability
-  /// - Recurring Revenue
 }
 
 /// Displays leads in a Kanban board grouped by stage.
@@ -243,7 +240,9 @@ class LeadKanbanScreen extends StatefulWidget {
   State<LeadKanbanScreen> createState() => _LeadKanbanScreenState();
 }
 
+/// State for [LeadKanbanScreen]: builds the stage columns and the loading, empty and error states.
 class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
+  /// Builds a scrollable empty or error placeholder with a Lottie animation, a [title], an optional [subtitle] and an optional [button].
   Widget _buildTopLottie({
     required String lottie,
     required String title,
@@ -311,22 +310,7 @@ class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: isDark ? Colors.white : AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark
-                      ? Colors.grey[600]!
-                      : AppStyle.primaryColor, width: 1.5
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
+          ? ClearAllFiltersButton(
               onPressed: () async {
                 final provider =
                     Provider.of<LeadDataProvider>(context, listen: false);
@@ -337,14 +321,6 @@ class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
                   mainState.resetLocalFilterFlags();
                 }
               },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: isDark ? Colors.white : AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
             )
           : null,
     );
@@ -362,7 +338,7 @@ class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
       Widget content = Column(
         children: [
           Expanded(
-            child: provider.isLoading && provider.leads.isEmpty
+            child: provider.isBusy && provider.leads.isEmpty
                 ? KanbanShimmer()
                 : provider.leadError != null
                     ? ErrorScreen(
@@ -371,7 +347,7 @@ class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
                           provider.getLeads(context: context, loading: true);
                         },
                       )
-                    : (provider.isLoading == false && provider.leads.isEmpty)
+                    : (provider.isBusy == false && provider.leads.isEmpty)
                         ? _buildEmptyState(context, provider)
                         : KanbanBoard<Map<dynamic, dynamic>>(
                             label: 'leads',
@@ -394,22 +370,31 @@ class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
                                 );
                               },
                               onDelete: () {
+                                final isDark = Theme.of(context).brightness ==
+                                    Brightness.dark;
                                 showDialog(
                                   context: context,
                                   builder: (ctx) => AlertDialog(
                                     shape: RoundedRectangleBorder(
                                         borderRadius:
                                             BorderRadius.circular(16)),
-                                    backgroundColor: Colors.white,
-                                    title: const Text('Delete Lead',
+                                    backgroundColor: isDark
+                                        ? const Color(0xFF1E1E1E)
+                                        : Colors.white,
+                                    title: Text('Delete Lead',
                                         style: TextStyle(
                                             fontWeight: FontWeight.bold,
-                                            fontSize: 18)),
+                                            fontSize: 18,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black87)),
                                     content: Text(
                                       'Are you sure you want to delete this lead?',
                                       style: TextStyle(
                                           fontSize: 15,
-                                          color: Colors.grey[700],
+                                          color: isDark
+                                              ? Colors.grey[400]
+                                              : Colors.grey[700],
                                           height: 1.4),
                                     ),
                                     actions: [
@@ -454,7 +439,7 @@ class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
                                                 onPressed: () {
                                                   Navigator.pop(ctx);
                                                   provider.deleteLead(
-                                                      lead['id']);
+                                                      lead['id'], context);
                                                 },
                                                 style:
                                                     ElevatedButton.styleFrom(
@@ -512,7 +497,7 @@ class LeadsPivot extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.all(8.0),
       child: Consumer<LeadDataProvider>(builder: (context, provider, child) {
-        if (provider.isLoading && provider.leads.isEmpty) {
+        if (provider.isBusy && provider.leads.isEmpty) {
           return Center(
             child: CircularProgressIndicator(
               color: Theme.of(context).primaryColor,
@@ -549,6 +534,7 @@ class LeadsCalendar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Consumer<LeadDataProvider>(builder: (context, provider, child) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       Widget content = Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: MyCalendarView(eventsData: provider.leads),
@@ -557,7 +543,7 @@ class LeadsCalendar extends StatelessWidget {
       if (onRefresh != null) {
         return RefreshIndicator(
           color: Theme.of(context).primaryColor,
-          backgroundColor: Colors.white,
+          backgroundColor: isDark ? Colors.grey[850] : Colors.white,
           onRefresh: onRefresh!,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -592,7 +578,9 @@ class LeadListView extends StatefulWidget {
   State<LeadListView> createState() => _LeadListViewState();
 }
 
+/// State for [LeadListView]: builds the lead list from [LeadDataProvider] with shimmer, empty and error states.
 class _LeadListViewState extends State<LeadListView> {
+  /// Controller of the lead list's scroll view.
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -606,26 +594,6 @@ class _LeadListViewState extends State<LeadListView> {
     super.dispose();
   }
 
-  /// Filters leads locally based on search text.
-  ///
-  /// Matches against:
-  /// - Lead name
-  /// - Customer/partner name
-  List<Map<dynamic, dynamic>> _getFilteredLeads(
-      List<Map<dynamic, dynamic>> leads) {
-    final provider = Provider.of<LeadDataProvider>(context, listen: false);
-    final searchText = provider.searchController.text.trim().toLowerCase();
-
-    if (searchText.isEmpty) return leads;
-
-    return leads.where((lead) {
-      final name = lead['name']?.toString().toLowerCase() ?? '';
-      final partner = lead['partner_name']?.toString().toLowerCase() ?? '';
-
-      return name.contains(searchText) || partner.contains(searchText);
-    }).toList();
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -636,10 +604,21 @@ class _LeadListViewState extends State<LeadListView> {
       child: Consumer3<LeadDataProvider, LeadFormProvider, OdooClientManager>(
         builder:
             (context, provider, leadformprovider, odooclientprovider, child) {
+          // The server does the searching, across every record the filters
+          // allow. The rows are shown as returned: re-filtering this page here
+          // (by name and partner only) threw away leads the server had matched
+          // on their email, phone, contact or sales team.
+          //
+          // A pending search shows the skeleton, not the previous rows, which
+          // would read as the unfiltered answer to the text already typed.
+          final bool searching =
+              provider.searchController.text.trim().isNotEmpty;
+
           Widget content = Column(
             children: [
               Expanded(
-                child: provider.isLoading && provider.leads.isEmpty
+                child: (provider.isBusy && provider.leads.isEmpty) ||
+                        provider.isSearchPending
                     ? _buildShimmerList()
                     : provider.leadError != null
                         ? ErrorScreen(
@@ -649,22 +628,25 @@ class _LeadListViewState extends State<LeadListView> {
                                   context: context, loading: true);
                             },
                           )
-                        : provider.isLoading == false && provider.leads.isEmpty
-                            ? _buildEmptyState(context, provider)
-                            : () {
-                                final filteredLeads =
-                                    _getFilteredLeads(provider.leads);
-                                final searchText =
-                                    provider.searchController.text.trim();
-
-                                if (filteredLeads.isEmpty &&
-                                    searchText.isNotEmpty) {
-                                  return _buildNoSearchResults(isDark);
-                                }
-
-                                return _buildLeadsList(
-                                    filteredLeads, leadformprovider, provider);
-                              }(),
+                        : provider.leads.isEmpty
+                            ? ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                children: [
+                                  NoResultsEmptyState(
+                                    emptyTitle: 'No Leads Found',
+                                    showClearFilters: searching ||
+                                        provider.selectedFilters.isNotEmpty ||
+                                        provider.currentGroupBy !=
+                                            GroupByOption.none,
+                                    onClearFilters: () => context
+                                        .findAncestorStateOfType<
+                                            LeadMainScreenState>()
+                                        ?.clearFiltersGroupingAndSearch(),
+                                  ),
+                                ],
+                              )
+                            : _buildLeadsList(
+                                provider.leads, leadformprovider, provider),
               ),
             ],
           );
@@ -672,7 +654,7 @@ class _LeadListViewState extends State<LeadListView> {
           if (widget.onRefresh != null) {
             return RefreshIndicator(
               color: Theme.of(context).primaryColor,
-              backgroundColor: Colors.white,
+              backgroundColor: isDark ? Colors.grey[850] : Colors.white,
               onRefresh: widget.onRefresh!,
               child: content,
             );
@@ -693,149 +675,13 @@ class _LeadListViewState extends State<LeadListView> {
     );
   }
 
-  Widget _buildTopLottie({
-    required String lottie,
-    required String title,
-    String? subtitle,
-    Widget? button,
-    required bool isDark,
-  }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final screenHeight = MediaQuery.of(context).size.height;
-        final isSmall = screenHeight < 700;
-        final topPad = isSmall ? 16.0 : 32.0;
-        final lottieWidth = isSmall ? 180.0 : 240.0;
-        return SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Padding(
-            padding: EdgeInsets.only(top: topPad),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Lottie.asset(lottie, width: lottieWidth),
-                const SizedBox(height: 8),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: isDark ? Colors.white60 : Colors.black54,
-                    ),
-                  ),
-                ],
-                if (button != null) ...[const SizedBox(height: 16), button],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// Displays a friendly empty state when no leads are found.
-  ///
-  /// If filters are active, shows a "Clear All Filters" button.
-  Widget _buildEmptyState(BuildContext context, LeadDataProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final filters = provider.selectedFilters;
-
-    final hasActiveFilters = filters.isNotEmpty;
-
-    return _buildTopLottie(
-      lottie: 'assets/empty_ghost.json',
-      title: 'No Leads Found',
-      subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
-      isDark: isDark,
-      button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: isDark ? Colors.white : AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark
-                      ? Colors.grey[600]!
-                      : AppStyle.primaryColor, width: 1.5,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final provider =
-                    Provider.of<LeadDataProvider>(context, listen: false);
-                provider.clearFilters(reload: true, context: context);
-                final mainState =
-                    context.findAncestorStateOfType<State<LeadMainScreen>>();
-                if (mainState is LeadMainScreenState) {
-                  mainState.resetLocalFilterFlags();
-                }
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: isDark ? Colors.white : AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
-            )
-          : null,
-    );
-  }
-
-  /// Displays UI when search returns no matching leads.
-  Widget _buildNoSearchResults(bool isDark) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.search_off,
-            size: 64,
-            color: isDark ? Colors.grey[400] : Colors.grey[600],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'No matching leads',
-            style: TextStyle(
-              color: isDark ? Colors.white : Colors.grey[800],
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Try adjusting your search terms',
-            style: TextStyle(
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
-              fontSize: 14,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
+  /// Builds the scrollable list of [LeadListTile]s for [leads]; tapping a tile clears the form state and opens [NewLeadForm] for that lead.
   Widget _buildLeadsList(List<Map<dynamic, dynamic>> leads,
       LeadFormProvider leadformprovider, LeadDataProvider leadProvider) {
     return ListView.builder(
       controller: _scrollController,
       itemCount: leads.length,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, AppSpacing.fabClearance),
       itemBuilder: (context, index) {
         final lead = leads[index];
         return LeadListTile(
@@ -858,20 +704,25 @@ class _LeadListViewState extends State<LeadListView> {
             });
           },
           onDelete: () {
+            final isDark =
+                Theme.of(context).brightness == Brightness.dark;
             showDialog(
               context: context,
               builder: (ctx) => AlertDialog(
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16)),
-                backgroundColor: Colors.white,
-                title: const Text('Delete Lead',
+                backgroundColor:
+                    isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                title: Text('Delete Lead',
                     style: TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 18)),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color: isDark ? Colors.white : Colors.black87)),
                 content: Text(
                   'Are you sure you want to delete this lead?',
                   style: TextStyle(
                       fontSize: 15,
-                      color: Colors.grey[700],
+                      color: isDark ? Colors.grey[400] : Colors.grey[700],
                       height: 1.4),
                 ),
                 actions: [
@@ -906,7 +757,7 @@ class _LeadListViewState extends State<LeadListView> {
                           child: ElevatedButton(
                             onPressed: () {
                               Navigator.pop(ctx);
-                              leadProvider.deleteLead(lead['id']);
+                              leadProvider.deleteLead(lead['id'], context);
                             },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppStyle.primaryColor,
@@ -931,24 +782,6 @@ class _LeadListViewState extends State<LeadListView> {
           },
         );
       },
-    );
-  }
-
-  /// Navigates to the previous page of leads.
-  void _goToPreviousPage(
-      LeadDataProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToPreviousPage(
-      context: context,
-      searchText: provider.searchController.text,
-    );
-  }
-
-  /// Navigates to the next page of leads.
-  void _goToNextPage(
-      LeadDataProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToNextPage(
-      context: context,
-      searchText: provider.searchController.text,
     );
   }
 }

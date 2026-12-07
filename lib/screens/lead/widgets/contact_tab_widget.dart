@@ -4,6 +4,7 @@ import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_data_provider.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -54,7 +55,9 @@ class ContactTabWidget extends StatefulWidget {
   State<ContactTabWidget> createState() => _ContactTabWidgetState();
 }
 
+/// State for [ContactTabWidget]: reads the stored Odoo major version and builds the contact fields accordingly.
 class _ContactTabWidgetState extends State<ContactTabWidget> {
+  /// Odoo major version read from preferences (`version`); the default of 18 applies until [_initialize] completes.
   int version = 18;
 
   @override
@@ -63,6 +66,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
     _initialize();
   }
 
+  /// Loads the saved Odoo major version from shared preferences (0 when none is stored) into [version].
   Future<void> _initialize() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
@@ -76,30 +80,24 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
         OpportunityDataProvider, LeadDataProvider>(
       builder: (context, provider, clientprovider, opportunitydataprovider,
           leaddataprovider, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                ),
-              ),
+            Padding(
+              padding: const EdgeInsets.all(16),
               child: Text(
                 "Contact Information",
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 16,
                   fontWeight: FontWeight.w600,
-                  color: Colors.grey[900],
-                  letterSpacing: -0.3,
+                  color: AppTheme.valueColor(isDark),
                 ),
               ),
             ),
             Divider(
               height: 1,
-              color: Colors.grey[200],
+              color: isDark ? Colors.grey[700] : Colors.grey.shade200,
             ),
             Padding(
               padding: const EdgeInsets.all(16.0),
@@ -112,6 +110,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                           controller: provider.compnayNameController,
                           hintText: "Company Name",
                           isEditable: widget.isEdit,
+                          bottomPadding: 0,
                         )
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -119,7 +118,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             Text(
                               'Company Name',
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -128,7 +127,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                                   ? provider.compnayNameController.text
                                   : "None",
                               style: TextStyle(
-                                color: Colors.black,
+                                color: isDark ? Colors.white : Colors.black,
                                 fontWeight: FontWeight.normal,
                                 fontSize: 14,
                               ),
@@ -136,13 +135,14 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             ),
                           ],
                         ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   widget.isEdit
                       ? CustomEditingFields(
                           title: "Contact Name",
                           controller: provider.contactNameController,
                           hintText: "Contact Name",
                           isEditable: widget.isEdit,
+                          bottomPadding: 0,
                         )
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -150,7 +150,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             Text(
                               'Contact Name',
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -159,7 +159,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                                   ? provider.contactNameController.text
                                   : "None",
                               style: TextStyle(
-                                color: Colors.black,
+                                color: isDark ? Colors.white : Colors.black,
                                 fontWeight: FontWeight.normal,
                                 fontSize: 14,
                               ),
@@ -167,13 +167,14 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             ),
                           ],
                         ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   widget.isEdit
                       ? CustomEditingFields(
                           title: "Job Position",
                           controller: provider.jobPositionController,
                           hintText: "Job Position",
                           isEditable: widget.isEdit,
+                          bottomPadding: 0,
                         )
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -181,7 +182,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             Text(
                               'Job Position',
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -190,7 +191,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                                   ? provider.jobPositionController.text
                                   : "None",
                               style: TextStyle(
-                                color: Colors.black,
+                                color: isDark ? Colors.white : Colors.black,
                                 fontWeight: FontWeight.normal,
                                 fontSize: 14,
                               ),
@@ -198,7 +199,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             ),
                           ],
                         ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   if (version <= 18) ...[
                     widget.isEdit
                         ? CustomEditingFields(
@@ -208,6 +209,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             controller: provider.mobileController,
                             hintText: "Mobile",
                             isEditable: widget.isEdit,
+                            bottomPadding: 0,
                           )
                         : Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -215,7 +217,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                               Text(
                                 'Mobile',
                                 style: TextStyle(
-                                  color: Colors.grey[600],
+                                  color: isDark ? Colors.grey[400] : Colors.grey[600],
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -224,7 +226,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                                     ? provider.mobileController.text
                                     : "None",
                                 style: TextStyle(
-                                  color: Colors.black,
+                                  color: isDark ? Colors.white : Colors.black,
                                   fontWeight: FontWeight.normal,
                                   fontSize: 14,
                                 ),
@@ -232,7 +234,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                               ),
                             ],
                           ),
-                    SizedBox(height: 10),
+                    const SizedBox(height: 10),
                   ],
                   widget.isEdit
                       ? CustomEditingFields(
@@ -241,6 +243,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                           controller: provider.websiteController,
                           hintText: "Website",
                           isEditable: widget.isEdit,
+                          bottomPadding: 0,
                         )
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -248,7 +251,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             Text(
                               'Website',
                               style: TextStyle(
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -257,7 +260,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                                   ? provider.websiteController.text
                                   : "None",
                               style: TextStyle(
-                                color: Colors.black,
+                                color: isDark ? Colors.white : Colors.black,
                                 fontWeight: FontWeight.normal,
                                 fontSize: 14,
                               ),
@@ -266,7 +269,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                           ],
                         ),
                   if (widget.type == 'lead') ...[
-                    SizedBox(height: 10),
+                    const SizedBox(height: 10),
                     widget.isEdit
                         ? CustomEditingFields(
                             title: "Bounce",
@@ -274,6 +277,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                             hintText: "Bounce",
                             isEditable: widget.isEdit,
                             inputType: TextInputType.number,
+                            bottomPadding: 0,
                           )
                         : Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -281,14 +285,14 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
                               Text(
                                 'Bounce',
                                 style: TextStyle(
-                                  color: Colors.grey[600],
+                                  color: isDark ? Colors.grey[400] : Colors.grey[600],
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
                               Text(
                                 provider.messageBounceController.text,
                                 style: TextStyle(
-                                  color: Colors.black,
+                                  color: isDark ? Colors.white : Colors.black,
                                   fontWeight: FontWeight.normal,
                                   fontSize: 14,
                                 ),

@@ -13,6 +13,7 @@ class ActivityOpportunityModelIsar {
   ///
   /// This is automatically incremented by Isar.
    Id id = Isar.autoIncrement;
+  /// Opportunity title cached for offline use; empty when the source had none.
   late String name;
 
    /// Default constructor for creating a new empty instance.

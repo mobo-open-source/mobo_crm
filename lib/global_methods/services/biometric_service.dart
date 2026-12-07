@@ -30,7 +30,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// await BiometricService.setBiometricEnabled(true);
 /// ```
 class BiometricService {
+  /// Shared `LocalAuthentication` instance, created on first use by [_ensureInitialized].
   static LocalAuthentication? _localAuth;
+  /// Whether [_localAuth] has been created.
   static bool _isInitialized = false;
 
   /// Ensures the `LocalAuthentication` instance is created (lazy init)
@@ -161,8 +163,6 @@ class BiometricService {
         return 'PIN/Pattern';
       case BiometricType.strong:
         return 'Strong Biometric';
-      default:
-        return 'Biometric';
     }
   }
 

@@ -10,25 +10,42 @@ import '../../../core/company/services/company_session_service.dart';
 /// product line documents, saving customized form fields, and updating the
 /// sale order with the selected PDF configuration.
 class QuoteBuilderProvider extends ChangeNotifier {
+  /// Session service used to issue RPC calls scoped to the active company.
   final CompanySessionService sessionService;
 
   QuoteBuilderProvider({required this.sessionService});
 
+  /// Raw result of `get_update_included_pdf_params` for the current order, with
+  /// `headers`, `footers` and `lines` entries.
   Map<String, dynamic> _pdfData = {};
+  /// Ids of the header documents ticked for the quotation PDF.
   final Set<int> _selectedHeaderIds = {};
+  /// Ids of the footer documents ticked for the quotation PDF.
   final Set<int> _selectedFooterIds = {};
+  /// Ticked product documents keyed by `sale.order.line` id.
   final Map<int, Set<int>> _selectedProductDocs = {};
+  /// Whether the PDF configuration is being fetched or saved.
   bool isLoading = false;
+  /// Text controllers of the header documents' custom form fields, keyed by
+  /// `headerId_fieldName`.
   Map<String, TextEditingController> headerFieldControllers = {};
+  /// Text controllers of the footer documents' custom form fields, keyed by
+  /// `footerId_fieldName`.
   Map<String, TextEditingController> footerFieldControllers = {};
+  /// Text controllers of the product documents' custom form fields, keyed by
+  /// `docId_fieldName`.
   Map<String, TextEditingController> productFieldControllers = {};
 
+  /// Raw PDF configuration of the current order as fetched from Odoo.
   Map<String, dynamic> get pdfData => _pdfData;
 
+  /// Ids of the selected header documents.
   Set<int> get selectedHeaderIds => _selectedHeaderIds;
 
+  /// Ids of the selected footer documents.
   Set<int> get selectedFooterIds => _selectedFooterIds;
 
+  /// Selected product documents keyed by order line id.
   Map<int, Set<int>> get selectedProductDocs => _selectedProductDocs;
 
   /// Disposes all TextEditingControllers used for header, footer, and product fields.
@@ -61,7 +78,8 @@ class QuoteBuilderProvider extends ChangeNotifier {
   ///
   /// Resets selected headers, footers, and line documents, then populates
   /// [_pdfData] with fetched data. Initializes selected IDs for pre-selected
-  /// documents.
+  /// documents. Also clears `quotation_document_ids` on the order, so any
+  /// previously saved document selection is discarded server-side.
   ///
   /// Returns `true` if data was successfully fetched, `false` on error.
   Future<bool> fetchPDFData(

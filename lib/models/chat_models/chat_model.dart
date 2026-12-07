@@ -7,17 +7,29 @@ import 'package:intl/intl.dart';
 /// Contains channel metadata, members, unread counters,
 /// and avatar-related information.
 class Channel {
+  /// Database id of the `discuss.channel` record.
   final int id;
+  /// Display name resolved for the current user: for a `chat` the other participants' names, otherwise the channel name.
   final String name;
+  /// Channel kind (`channel_type`): `channel`, `chat` (direct message) or `group`.
   final String channelType;
+  /// Number of members in the channel (`member_count`).
   final int memberCount;
+  /// Ids of the channel's member records (`channel_member_ids`).
   final List<int> channelMemberIds;
+  /// Decoded avatar image, or `null` when the channel has none or it has not been loaded.
   final MemoryImage? image;
+  /// Whether the current user is a member of the channel (`is_member`).
   final bool isMember;
+  /// Raw `display_name` of the channel, or `Unnamed Channel` when the server sends `false`.
   final String displayName;
+  /// Avatar cache key (`avatar_cache_key`) used to detect changed avatars; empty string when unavailable.
   final String cacheKey;
+  /// Base64 avatar data (`image_128`), or `null` when the channel has no image.
   final String? imageBase64Svg;
+  /// Number of unread messages for the current user (`message_unread_counter`).
   final int messageUnreadCounter;
+  /// Ids of the partners taking part in the channel (`partner_ids`); empty when not sent.
   final List<int> partnerIds;
 
   /// Creates a [Channel] instance.
@@ -103,17 +115,29 @@ class Channel {
 
 /// Represents a message inside a specific channel.
 class ChatMessage {
+  /// Id of the message (`mail.message`).
   final int id;
+  /// Raw HTML body of the message (`body`).
   final String body;
+  /// Date of the message as sent by the server (`date`).
   final String date;
+  /// Id of the channel the message belongs to (`res_id`).
   final int channelId;
+  /// Title shown for the conversation, taken from the channel's display name.
   final String recordTitle;
+  /// Avatar of the conversation, taken from the channel, or `null` if none.
   final MemoryImage? recordImage;
+  /// Plain-text preview of the message body, or `No Message` when the body is empty.
   final String lastMessage;
+  /// Whether the latest message has been seen by the other participants.
   final bool isSeen;
+  /// Whether the latest message has been delivered to the other participants.
   final bool isFetched;
+  /// Number of unread messages in the channel.
   final int messageUnreadCounter;
+  /// Channel this message belongs to.
   final Channel channel;
+  /// Time of the message formatted as `h:mm a` in the device's timezone.
   final String lastUpdate;
 
   /// Creates a [ChatMessage] instance.
@@ -238,20 +262,35 @@ class ChatMessage {
 /// Represents chat list preview model used for
 /// conversation overview screens.
 class ChatModel {
+  /// Conversation title shown in the list.
   final String name;
+  /// Plain-text preview of the last message.
   final String message;
+  /// Time (or date text) shown beside the conversation.
   final String time;
+  /// Timestamp text used to sort conversations by recent activity.
   final String date;
+  /// Id of the latest message in the conversation (the name is a typo of `last`).
   final int latMessageId;
+  /// Base64 avatar data, or `null` when the conversation has no image.
   final String? avatarBase64Svg;
+  /// Channel kind: `channel`, `chat` or `group`.
   final String channelType;
+  /// Id of the `discuss.channel` record.
   final int channelId;
+  /// Partner id of the other participant in a direct chat, or -1 when there is none.
   final int recipientId;
+  /// Number of unread messages.
   final int unreadCount;
+  /// Whether the other participant is online; not currently populated and always `false`.
   final bool isOnline;
+  /// Whether the last message has been seen.
   final bool isSeen;
+  /// Whether the last message has been delivered.
   final bool isFetched;
+  /// Avatar cache key used to refresh the cached avatar; mutable so it can be updated in place.
   String cacheKey;
+  /// Channel id, used as the unique identifier of the conversation.
   final int id;
 
   /// Creates a [ChatModel] instance.
@@ -276,17 +315,29 @@ class ChatModel {
 
 /// Represents a detailed mail message from Odoo.
 class Message {
+  /// Id of the message's author partner (`author_id`), or 0 when unknown.
   final int createId;
+  /// Name of the user who created the message (`create_uid`), or `Unknown`.
   final String author;
+  /// URL of the author's avatar; currently always empty.
   final String avatarUrl;
+  /// Creation time (`create_date`) converted to local time.
   final DateTime date;
+  /// Creation time formatted as `h:mm a`.
   final String time;
+  /// Plain-text body, or the subtype description when the body and tracking values are empty.
   final String content;
+  /// Domain part of the sender's email (`email_from`), or `Unknown`.
   final String company;
+  /// Odoo `message_type`, such as `comment` or `notification`; empty string when missing.
   final String messageType;
+  /// Whether the author's name contains `odoo`, which marks automated messages.
   final bool isBot;
+  /// Id of the record the message is posted on (`res_id`), not the id of the message itself.
   final int id;
+  /// Name of the message subtype (`subtype_id`), for example `Note`; empty when missing.
   final String subType;
+  /// Field changes attached to the message (`tracking_value_ids`); empty when none.
   final List<TrackingValue> trackingValues;
 
   /// Creates a [Message] instance.
@@ -311,9 +362,14 @@ class Message {
   /// - Parses HTML body
   /// - Converts timestamps
   /// - Maps tracking values
+  ///
+  /// [subtypeDescriptions] maps a subtype id to its description, shown for
+  /// a message that carries no text of its own — like Odoo's chatter does
+  /// for e.g. "Lead/Opportunity created", whose body is empty.
   factory Message.fromJson(
     Map<String, dynamic> json, {
     Map<int, TrackingValue>? trackingMap,
+    Map<int, String>? subtypeDescriptions,
   }) {
     final authorData =
         json['create_uid'] is List && json['create_uid'].length >= 2
@@ -325,9 +381,13 @@ class Message {
     final sub = json['subtype_id'] is List && json['subtype_id'].length >= 2
         ? json['subtype_id'][1]
         : null;
-    final company =
-        json['email_from']?.split('@')?.last.split('.')[0] ?? 'Unknown';
-    final rawBody = json['body'] ?? '';
+    // Odoo sends `false` for empty fields; one such message used to throw
+    // here and take the whole chatter down with it.
+    final emailFrom = json['email_from'];
+    final company = emailFrom is String && emailFrom.contains('@')
+        ? emailFrom.split('@').last.split('.')[0]
+        : 'Unknown';
+    final rawBody = json['body'] is String ? json['body'] as String : '';
     final parsedBody = html_parser.parse(rawBody).body?.text.trim() ?? '';
     final id = json['res_id'];
     String createDateString =
@@ -352,6 +412,13 @@ class Message {
             .toList()
         : [];
 
+    final subtypeId = json['subtype_id'] is List && json['subtype_id'].isNotEmpty
+        ? json['subtype_id'][0]
+        : null;
+    final content = parsedBody.isEmpty && trackingValues.isEmpty
+        ? (subtypeDescriptions?[subtypeId] ?? '')
+        : parsedBody;
+
     return Message(
       id: id,
       createId: authorId,
@@ -359,8 +426,8 @@ class Message {
       avatarUrl: '',
       date: createDate,
       time: formattedTime,
-      subType: sub,
-      content: parsedBody,
+      subType: sub is String ? sub : '',
+      content: content,
       company: company,
       messageType: json['message_type'] ?? '',
       isBot: authorData.toLowerCase().contains('odoo'),
@@ -374,9 +441,13 @@ class Message {
 /// Used for showing old and new values when
 /// a record is updated.
 class TrackingValue {
+  /// Database id of the `mail.tracking.value` record.
   final int id;
+  /// Previous value as text (`old_value_char` or `old_value_float`); `None` when empty.
   final String oldValue;
+  /// New value as text (`new_value_char` or `new_value_float`); `None` when empty.
   final String newValue;
+  /// Label of the tracked field (`field_id`) with the technical suffix in parentheses removed.
   final String fieldId;
 
   /// Creates a [TrackingValue] instance.

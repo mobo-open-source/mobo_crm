@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/quotation/widgets/other_info.dart';
 import 'package:mobo_crm/screens/quotation/widgets/product_screen.dart';
-import 'package:mobo_crm/screens/quotation/widgets/quote_builder.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
-import 'package:mobo_crm/screens/quotation/provider/quotebuilder_provider.dart';
 import 'package:mobo_crm/screens/quotation/widgets/signature.dart';
 import 'package:provider/provider.dart';
 
@@ -14,13 +12,22 @@ class QuotationTabBar extends StatefulWidget {
   const QuotationTabBar({super.key});
 
   @override
-  _QuotationTabBarState createState() => _QuotationTabBarState();
+  State<QuotationTabBar> createState() => _QuotationTabBarState();
 }
 
+/// State for [QuotationTabBar]; keeps the selected pill scrolled into view as
+/// the tab controller changes.
 class _QuotationTabBarState extends State<QuotationTabBar> {
+  /// Scroll controller of the horizontally scrolling pill row.
   final ScrollController _tabScrollController = ScrollController();
+  /// Tab controller currently being listened to; swapped when the ambient
+  /// controller changes.
   TabController? _tabController;
+  /// One key per tab, used to locate each pill's render object when scrolling
+  /// it into view.
   List<GlobalKey> _tabKeys = [];
+  /// Last tab index the row was scrolled to during a swipe animation, to avoid
+  /// repeated scrolls.
   int _lastScrolledIndex = -1;
 
   @override
@@ -31,6 +38,8 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
     super.dispose();
   }
 
+  /// Starts listening to [controller] (and its swipe animation), detaching from
+  /// the previous controller first.
   void _attachController(TabController controller, int tabCount) {
     if (_tabController == controller) return;
     _tabController?.removeListener(_onTabChanged);
@@ -40,6 +49,7 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
     controller.animation?.addListener(_onAnimationChanged);
   }
 
+  /// Scrolls the pill row as the tab animation passes the midpoint between two tabs.
   void _onAnimationChanged() {
     if (_tabController == null || !mounted) return;
     final roundedIndex = _tabController!.animation!.value.round();
@@ -49,12 +59,15 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
     }
   }
 
+  /// Scrolls the pill row to the newly selected tab once a tap-driven tab
+  /// change has settled.
   void _onTabChanged() {
     if (_tabController == null || !mounted) return;
     if (_tabController!.indexIsChanging) return;
     _scrollToTab(_tabController!.index);
   }
 
+  /// Scrolls the pill for tab [index] to the centre of the row after the current frame.
   void _scrollToTab(int index) {
     if (!mounted || index >= _tabKeys.length) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -76,26 +89,15 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer4<QuotationFormProvider, QuotationViewProvider,
-            OdooClientManager, QuoteBuilderProvider>(
+    return Consumer3<QuotationFormProvider, QuotationViewProvider,
+            OdooClientManager>(
         builder: (context, quotationformprovider, quotationviewprovider,
-            clientprovider, quotebuilderprovider, child) {
-      final isSaleManagementInstalled =
-          quotationformprovider.isSaleManagementInstalled;
-
-      final tabs = isSaleManagementInstalled
-          ? [
-              "Order Lines",
-              "Quote Builder",
-              "Other Info",
-              "Optional Products",
-              "Signature",
-            ]
-          : [
-              "Order Lines",
-              "Other Info",
-              "Signature",
-            ];
+            clientprovider, child) {
+      final tabs = [
+        "Order Lines",
+        "Other Info",
+        "Signature",
+      ];
 
       if (_tabKeys.length != tabs.length) {
         _tabKeys = List.generate(tabs.length, (_) => GlobalKey());
@@ -106,7 +108,6 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
         length: tabs.length,
         child: Builder(builder: (context) {
           final tabController = DefaultTabController.of(context);
-          if (tabController == null) return const SizedBox.shrink();
 
           _attachController(tabController, tabs.length);
 
@@ -116,34 +117,36 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
             children: [
               Padding(
                 padding: const EdgeInsets.only(top: 0, bottom: 12),
+                // Equal-width pills across the full row, as the pipeline
+                // form's tabs: the three always fit, so nothing scrolls and
+                // the row lines up with the card below.
                 child: SizedBox(
                   height: 40,
-                  child: ListView.separated(
-                    controller: _tabScrollController,
-                    scrollDirection: Axis.horizontal,
-                    physics: const ClampingScrollPhysics(),
-                    itemCount: tabs.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                    itemBuilder: (context, index) {
-                      return AnimatedBuilder(
-                        animation: tabController.animation!,
-                        builder: (context, _) {
-                          final activeIndex =
-                              tabController.animation!.value.round();
-                          return GestureDetector(
-                            key: _tabKeys[index],
-                            onTap: () {
-                              tabController.animateTo(index);
-                              quotationformprovider.indexSelection(index);
-                              _scrollToTab(index);
-                            },
-                            child: _buildPillTab(
-                              context: context,
-                              label: tabs[index],
-                              isSelected: activeIndex == index,
+                  child: AnimatedBuilder(
+                    animation: tabController.animation!,
+                    builder: (context, _) {
+                      final activeIndex =
+                          tabController.animation!.value.round();
+                      return Row(
+                        children: [
+                          for (var index = 0; index < tabs.length; index++) ...[
+                            if (index > 0) const SizedBox(width: 8),
+                            Expanded(
+                              child: GestureDetector(
+                                key: _tabKeys[index],
+                                onTap: () {
+                                  tabController.animateTo(index);
+                                  quotationformprovider.indexSelection(index);
+                                },
+                                child: _buildPillTab(
+                                  context: context,
+                                  label: tabs[index],
+                                  isSelected: activeIndex == index,
+                                ),
+                              ),
                             ),
-                          );
-                        },
+                          ],
+                        ],
                       );
                     },
                   ),
@@ -152,16 +155,15 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
 
               Expanded(
                 child: Container(
-                  margin: EdgeInsets.only(
-                    bottom: MediaQuery.of(context).size.height < 700 ? 12 : 24,
-                  ),
+                  // 12 above the totals bar on every screen size.
+                  margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.06),
+                        color: Colors.black.withValues(alpha: 0.06),
                         blurRadius: 12,
                         offset: const Offset(0, 4),
                       ),
@@ -176,19 +178,11 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
                       return false;
                     },
                     child: TabBarView(
-                      children: isSaleManagementInstalled
-                          ? [
-                              MainScreen(),
-                              QuoteBuilderWidget(),
-                              OtherInfoScreen(),
-                              OPtionalProductScreen(),
-                              SignatureWidget(),
-                            ]
-                          : [
-                              MainScreen(),
-                              OtherInfoScreen(),
-                              SignatureWidget(),
-                            ],
+                      children: [
+                        MainScreen(),
+                        OtherInfoScreen(),
+                        SignatureWidget(),
+                      ],
                     ),
                   ),
                 ),
@@ -200,6 +194,8 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
     });
   }
 
+  /// Builds one pill-shaped tab labelled [label]; the selected pill is inverted
+  /// (black in light mode, white in dark mode).
   Widget _buildPillTab({
     required BuildContext context,
     required String label,
@@ -207,28 +203,32 @@ class _QuotationTabBarState extends State<QuotationTabBar> {
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    // As mobo Events' segment pills: radius 10, and the selected one inverts
+    // to white in dark mode so it still stands out.
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
       decoration: BoxDecoration(
         color: isSelected
-            ? Colors.black
+            ? (isDark ? Colors.white : Colors.black)
             : (isDark ? Colors.grey[800] : Colors.white),
         border: Border.all(
           color: isSelected
-              ? Colors.black
+              ? (isDark ? Colors.white : Colors.black)
               : (isDark ? Colors.grey[600]! : Colors.grey[300]!),
           width: 1,
         ),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Center(
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: isSelected
-                ? Colors.white
+                ? (isDark ? Colors.black : Colors.white)
                 : (isDark ? Colors.grey[400] : Colors.grey[700]),
-            fontSize: 15,
+            fontSize: 14,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
           ),
         ),

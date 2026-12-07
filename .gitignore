@@ -73,3 +73,7 @@ windows/flutter/ephemeral/
 # SonarQube / SonarLint
 .scannerwork/
 sonar-project.properties
+
+# Local assistant / tooling files
+CLAUDE.md
+.codex
