@@ -4,7 +4,6 @@
 ![Dart](https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![iOS](https://img.shields.io/badge/iOS-000000?style=for-the-badge&logo=ios&logoColor=white)
-![Odoo](https://img.shields.io/badge/Odoo-14--19-875A7B.svg?style=for-the-badge&logo=odoo&logoColor=white)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg?style=for-the-badge)
 
 Mobo CRM for Odoo is a full-featured mobile CRM that brings your Odoo sales pipeline to Android and iOS. Built with Flutter, it lets sales teams manage leads, opportunities, customers, quotations, and activities on the go — with real-time synchronization to your Odoo backend, offline caching, and an in-app team chat.
@@ -43,14 +42,13 @@ Mobo CRM for Odoo is a full-featured mobile CRM that brings your Odoo sales pipe
 ##  App Demo
 
 <p align="center">
-  <img src="assets/git/opportunity.png" width="18%" />
-  <img src="assets/git/opportunity_graph.png" width="18%" />
-  <img src="assets/git/quotation.png" width="18%" />
-  <img src="assets/git/activities.png" width="18%" />
-  <img src="assets/git/mail_activities.png" width="18%" />
+  <img src="assets/1.png" width="23%" alt="Opportunity pipeline Kanban board" />
+  <img src="assets/2.png" width="23%" alt="Opportunity details with quick actions" />
+  <img src="assets/3.png" width="23%" alt="Lead details with convert and lost actions" />
+  <img src="assets/4.png" width="23%" alt="Quotations list" />
 </p>
 
-*Visual preview of the Mobo CRM opportunity pipeline, analytics, quotations, and activity screens.*
+*Visual preview of the Mobo CRM pipeline board, opportunity and lead details, and the quotations list.*
 
 ##  Technology Stack
 
@@ -96,7 +94,7 @@ lib/
 
 ### Prerequisites
 - [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart SDK `>=3.4.4 <4.0.0`)
-- Odoo Instance (Tested Versions: 14 - 19)
+- An Odoo instance
 - Android Studio / VS Code
 
 ### Installation
