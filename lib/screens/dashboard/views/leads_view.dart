@@ -30,6 +30,7 @@ class LeadReportingGraphWidget extends StatefulWidget {
       _LeadReportingGraphWidgetState();
 }
 
+/// Selected graph type shared by every [LeadReportingGraphWidget] instance (module-level, so it survives rebuilds); 0 is the first chart.
 int _selectedIndexlead = 0;
 
 /// State class for [LeadReportingGraphWidget].

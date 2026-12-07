@@ -43,8 +43,12 @@ class ActivityOverlay extends StatefulWidget {
   State<ActivityOverlay> createState() => _ActivityOverlayState();
 }
 
+/// State for [ActivityOverlay]: loads the record's `mail.activity` list through an
+/// [ActivityProvider] and handles mark-done, edit and delete actions.
 class _ActivityOverlayState extends State<ActivityOverlay> {
+  /// Provider that fetches and mutates the activities of the record in [ActivityOverlay.resId].
   late ActivityProvider _activityProvider;
+  /// Whether the current user belongs to `base.group_system`, resolved by [canManageSkills].
   bool isAdmin = false;
 
   @override
@@ -71,31 +75,36 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
   /// Checks whether the current user has admin permissions.
   Future<void> canManageSkills() async {
     final prefs = await SharedPreferences.getInstance();
-    final String version = prefs.getString('serverVersion') ?? '0';
     final int userId = prefs.getInt('userId') ?? 0;
-    final int majorVersion = parseMajorVersion(version);
+    final int majorVersion = prefs.getInt('version') ?? 0;
 
+    // has_group(self, group_ext_id)'s call signature differs by Odoo major
+    // version: 17 and earlier take just the group's external id (the
+    // dispatcher forwards it onto an unbrowsed `res.users` recordset,
+    // which falls back to the session's own uid); 18+ expect the user id
+    // leading the args instead, since their dispatcher browses args[0] as
+    // the id before calling the method. Sending the wrong shape throws a
+    // TypeError server-side before has_group ever runs.
     Future<bool> hasGroup(String groupExtId) async {
-      if (majorVersion >= 18) {
-        return await CompanySessionManager.callKwWithCompany({
-              'model': 'res.users',
-              'method': 'has_group',
-              'args': [userId, groupExtId],
-              'kwargs': {},
-            }) ==
-            true;
-      } else {
-        return await CompanySessionManager.callKwWithCompany({
-              'model': 'res.users',
-              'method': 'has_group',
-              'args': [groupExtId],
-              'kwargs': {},
-            }) ==
-            true;
-      }
+      return await CompanySessionManager.callKwWithCompany({
+            'model': 'res.users',
+            'method': 'has_group',
+            'args': majorVersion >= 18
+                ? [userId, groupExtId]
+                : [groupExtId],
+            'kwargs': {},
+          }) ==
+          true;
     }
 
-    final admin = await hasGroup('base.group_system');
+    final bool admin;
+    try {
+      admin = await hasGroup('base.group_system');
+    } catch (_) {
+      // A failed lookup (e.g. expired session) isn't a "no"; keep the flag.
+      return;
+    }
+    if (!mounted) return;
 
     setState(() {
       isAdmin = admin;
@@ -167,12 +176,13 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
 
   /// Shows bottom sheet with activity action options (Mark Done, Edit, Delete)
   void _showActivityActions(ActivityModel activity) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: BoxDecoration(
-          color: AppColors().fillColor,
+          color: isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: Column(
@@ -242,19 +252,25 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
 
   /// Shows confirmation dialog before deleting an activity
   void _showDeleteConfirmation(ActivityModel activity) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Activity'),
+        title: Text('Delete Activity',
+            style: TextStyle(color: isDark ? Colors.white : Colors.black87)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'You\'re about to permanently delete this activity. Once deleted, it cannot be recovered.',
-              style: TextStyle(fontSize: 14, height: 1.5),
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: isDark ? Colors.grey[400] : Colors.black87,
+              ),
             ),
             const SizedBox(height: 24),
             Row(
@@ -327,6 +343,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return ChangeNotifierProvider<ActivityProvider>.value(
       value: _activityProvider,
       child: Consumer<ActivityProvider>(
@@ -334,7 +351,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
           return Container(
             height: MediaQuery.of(context).size.height * 0.8,
             decoration: BoxDecoration(
-              color: AppColors().fillColor,
+              color: isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(20)),
             ),
@@ -370,7 +387,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
                               widget.recordName,
                               style: TextStyle(
                                 fontSize: 14,
-                                color: Colors.grey[600],
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -430,7 +447,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
                                           'No activities found',
                                           style: TextStyle(
                                             fontSize: 16,
-                                            color: Colors.grey[600],
+                                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                                             fontWeight: FontWeight.w500,
                                           ),
                                         ),
@@ -479,7 +496,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
                                           'No activities found',
                                           style: TextStyle(
                                             fontSize: 16,
-                                            color: Colors.grey[600],
+                                            color: isDark ? Colors.grey[400] : Colors.grey[600],
                                             fontWeight: FontWeight.w500,
                                           ),
                                         ),
@@ -563,7 +580,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
                                                         style: TextStyle(
                                                           fontSize: 14,
                                                           color:
-                                                              Colors.grey[600],
+                                                              isDark ? Colors.grey[400] : Colors.grey[600],
                                                         ),
                                                       ),
                                                     ],
@@ -584,7 +601,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
                                                 padding:
                                                     const EdgeInsets.all(12),
                                                 decoration: BoxDecoration(
-                                                  color: Colors.grey[100],
+                                                  color: isDark ? Colors.grey[850] : Colors.grey[100],
                                                   borderRadius:
                                                       BorderRadius.circular(8),
                                                 ),
@@ -592,7 +609,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
                                                   activity.note,
                                                   style: TextStyle(
                                                     fontSize: 14,
-                                                    color: Colors.grey[700],
+                                                    color: isDark ? Colors.grey[400] : Colors.grey[700],
                                                   ),
                                                 ),
                                               ),
@@ -604,7 +621,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
                                                   HugeIcons
                                                       .strokeRoundedCalendar03,
                                                   size: 16,
-                                                  color: Colors.grey[600],
+                                                  color: isDark ? Colors.grey[400] : Colors.grey[600],
                                                 ),
                                                 const SizedBox(width: 4),
                                                 Text(
@@ -615,7 +632,7 @@ class _ActivityOverlayState extends State<ActivityOverlay> {
                                                   ),
                                                   style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.grey[600],
+                                                    color: isDark ? Colors.grey[400] : Colors.grey[600],
                                                   ),
                                                 ),
                                                 const Spacer(),

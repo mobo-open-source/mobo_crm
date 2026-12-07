@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:intl/intl.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/global_methods/widgets/buttons/form_view_icon.dart';
 import 'package:mobo_crm/global_methods/widgets/date_picker/custom_date_picker.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/mobo_form_card.dart';
 import 'package:mobo_crm/global_methods/widgets/stage_widget.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/future_single_selection_textfield.dart';
@@ -19,9 +22,19 @@ import 'package:mobo_crm/screens/lead/widgets/contact_tab_widget.dart';
 import 'package:mobo_crm/screens/lead/widgets/messge_screen.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
 import 'package:provider/provider.dart';
 import '../../../global_methods/dialog boxes/loading_dialog.dart';
 import '../../../utils/snackbar.dart';
+import 'package:mobo_crm/core/company/session/company_session_manager.dart';
+
+/// Formats a raw Odoo date/datetime string for read-only display, e.g. "Jan 15, 2026".
+String _formatDisplayDate(String? rawDate) {
+  if (rawDate == null || rawDate.trim().isEmpty) return "None";
+  final parsed = DateTime.tryParse(rawDate);
+  if (parsed == null) return rawDate;
+  return DateFormat('MMM dd, yyyy').format(parsed);
+}
 
 /// Main content widget for Lead/Opportunity create & edit form.
 ///
@@ -72,6 +85,7 @@ class MainContentWidget extends StatefulWidget {
 ///   - Marking opportunity as won/lost
 ///   - Restoring archived records
 class _MainContentWidgetState extends State<MainContentWidget> {
+  /// Key of the main content form, used to validate its fields.
   final _formKey = GlobalKey<FormState>();
 
   @override
@@ -80,56 +94,28 @@ class _MainContentWidgetState extends State<MainContentWidget> {
             OpportunityDataProvider>(
         builder:
             (context, provider, clientprovider, quotation, opportunity, child) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Stack(children: [
         Form(
           key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: MoboFormCard(
+            title: 'Pipeline Information',
+            spacing: 0,
             children: [
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(16),
-                    topRight: Radius.circular(16),
-                  ),
-                ),
-                child: Text(
-                  'Pipeline Information',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey[900],
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ),
-              Divider(
-                height: 1,
-                color: Colors.grey[200],
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
+              Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (provider.isEdit &&
                         provider.data['type'] == 'opportunity' &&
                         provider.active == true &&
                         provider.initialState != null) ...[
-                      Text(
-                        "Stage",
-                        style: TextStyle(
-                          color: AppColors().subHeading,
-                          fontSize: 16,
-                        ),
-                      ),
+                      const FieldLabel('Stage'),
                       const SizedBox(height: 10),
                       StageWidget(
                         isExpanded: true,
                         stageName: provider.currentStageName ?? "New",
-                        isEditable: provider.isEdit &&
-                            provider.stagesList.isNotEmpty,
+                        isEditable:
+                            provider.isEdit && provider.stagesList.isNotEmpty,
                         stageOptions: provider.stagesList.isNotEmpty
                             ? provider.stagesList
                                 .map((e) => e['name'] as String)
@@ -145,9 +131,7 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                         },
                         fontSize: 16,
                       ),
-                    SizedBox(
-                      height: 12,
-                    ),
+                      const SizedBox(height: 10),
                     ],
                     if (!provider.isEdit)
                       Row(
@@ -179,254 +163,243 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                             ),
                           ],
                           if (!provider.isEdit) ...[
-                          if (widget.leadData.isNotEmpty) ...[
-                            Consumer3<LeadFormProvider, OdooClientManager,
-                                    OpportunityDataProvider>(
-                                builder: (context, provider, clientprovider,
-                                    opportunitydataprovider, child) {
-                              return FormViewCustomIcon(
-                                icon: FontAwesomeIcons.message.data,
-                                onTap: () {
-                                  if (widget.leadData.isNotEmpty) {
-                                    provider.fetchMessages(
-                                        clientprovider.client!,
-                                        'crm.lead',
-                                        widget.leadData['id'],
-                                        loading: true);
-
-                                    Navigator.push(
-                                        context,
-                                        SlidingPageTransitionRL(
-                                            page: MessagesScreen(
-                                          model: 'crm.lead',
-                                          id: widget.leadData['id'],
-                                          leadData: widget.leadData,
-                                        )));
-                                  } else {
-                                    CustomSnackbar.showWarning(context,
-                                        'Create The ${widget.type} First');
-                                  }
-                                },
-                                isIcon: false,
-                                url: "assets/message.png",
-                              );
-                            }),
-                            SizedBox(
-                              width: 8,
-                            ),
-                          ],
-                          Consumer4<LeadFormProvider, OdooClientManager,
-                                  OpportunityDataProvider, LeadDataProvider>(
-                              builder: (context,
-                                  provider,
-                                  clientprovider,
-                                  opportunitydataprovider,
-                                  leaddataprovider,
-                                  child) {
-                            return FormViewCustomIcon(
-                                icon: provider.isEdit
-                                    ? Icons.save
-                                    : FontAwesomeIcons.penToSquare.data,
-                                buttonColor: Colors.black,
-                                onTap: () async {
-                                  if (provider.isEdit) {
-                                    if (provider.nameController.text.isEmpty) {
-                                      CustomSnackbar.showWarning(
-                                          context, 'Name can\'t be empty');
-                                    }
-                                    if (_formKey.currentState!.validate()) {
-                                      if (provider.data['id'] != null) {
-                                        bool success =
-                                            await provider.saveChanges(
+                            if (widget.leadData.isNotEmpty) ...[
+                              Consumer3<LeadFormProvider, OdooClientManager,
+                                      OpportunityDataProvider>(
+                                  builder: (context, provider, clientprovider,
+                                      opportunitydataprovider, child) {
+                                return FormViewCustomIcon(
+                                  icon: FontAwesomeIcons.message.data,
+                                  onTap: () {
+                                    if (widget.leadData.isNotEmpty) {
+                                      provider.fetchMessages(
                                           clientprovider.client!,
+                                          'crm.lead',
+                                          widget.leadData['id'],
+                                          loading: true);
+
+                                      Navigator.push(
                                           context,
-                                          {'id': provider.data['id']},
-                                        );
+                                          SlidingPageTransitionRL(
+                                              page: MessagesScreen(
+                                            model: 'crm.lead',
+                                            id: widget.leadData['id'],
+                                            leadData: widget.leadData,
+                                          )));
+                                    } else {
+                                      CustomSnackbar.showWarning(context,
+                                          'Create The ${widget.type} First');
+                                    }
+                                  },
+                                  isIcon: false,
+                                  url: "assets/message.png",
+                                );
+                              }),
+                              SizedBox(
+                                width: 8,
+                              ),
+                            ],
+                            Consumer4<LeadFormProvider, OdooClientManager,
+                                    OpportunityDataProvider, LeadDataProvider>(
+                                builder: (context,
+                                    provider,
+                                    clientprovider,
+                                    opportunitydataprovider,
+                                    leaddataprovider,
+                                    child) {
+                              return FormViewCustomIcon(
+                                  icon: provider.isEdit
+                                      ? Icons.save
+                                      : FontAwesomeIcons.penToSquare.data,
+                                  buttonColor: Colors.black,
+                                  onTap: () async {
+                                    if (provider.isEdit) {
+                                      if (provider
+                                          .nameController.text.isEmpty) {
+                                        CustomSnackbar.showWarning(
+                                            context, 'Name can\'t be empty');
+                                      }
+                                      if (_formKey.currentState!.validate()) {
+                                        if (provider.data['id'] != null) {
+                                          bool success =
+                                              await provider.saveChanges(
+                                            clientprovider.client!,
+                                            context,
+                                            {'id': provider.data['id']},
+                                          );
 
-                                        if (success) {
-                                          if (context.mounted) {
-                                            if (widget.type == 'opportunity') {
-                                              await opportunitydataprovider
-                                                  .getOpportunities(
-                                                      isPop: false,
-                                                      loading: true,
-                                                      context: context,
-                                                      isOpportunity: true,
-                                                      isLead: false);
-                                            } else {
-                                              await leaddataprovider.getLeads(
-                                                  context: context);
+                                          if (success) {
+                                            if (context.mounted) {
+                                              if (widget.type ==
+                                                  'opportunity') {
+                                                await opportunitydataprovider
+                                                    .getOpportunities(
+                                                        isPop: false,
+                                                        loading: true,
+                                                        context: context,
+                                                        isOpportunity: true,
+                                                        isLead: false);
+                                              } else {
+                                                await leaddataprovider.getLeads(
+                                                    context: context);
+                                              }
                                             }
                                           }
                                         } else {
-                                          if (context.mounted) {
-                                            CustomSnackbar.showError(context,
-                                                'Error saving changes');
-                                          }
-                                        }
-                                      } else {
-                                        final success =
-                                            await provider.createOpportunity(
-                                                clientprovider.client!,
-                                                context,
-                                                widget.type);
+                                          final success =
+                                              await provider.createOpportunity(
+                                                  clientprovider.client!,
+                                                  context,
+                                                  widget.type);
 
-                                        if (success) {
-                                          if (context.mounted) {
-                                            if (widget.type == 'opportunity') {
-                                              await opportunitydataprovider
-                                                  .getOpportunities(
-                                                      isPop: false,
-                                                      loading: true,
-                                                      context: context,
-                                                      isOpportunity: true,
-                                                      isLead: false);
-                                            } else {
-                                              await leaddataprovider.getLeads(
-                                                  context: context);
+                                          if (success) {
+                                            if (context.mounted) {
+                                              if (widget.type ==
+                                                  'opportunity') {
+                                                await opportunitydataprovider
+                                                    .getOpportunities(
+                                                        isPop: false,
+                                                        loading: true,
+                                                        context: context,
+                                                        isOpportunity: true,
+                                                        isLead: false);
+                                              } else {
+                                                await leaddataprovider.getLeads(
+                                                    context: context);
+                                              }
                                             }
-                                          }
-                                        } else {
-                                          if (context.mounted) {
-                                            CustomSnackbar.showError(context,
-                                                'Error saving changes');
+                                          } else {
+                                            if (context.mounted) {
+                                              CustomSnackbar.showError(context,
+                                                  'Error saving changes');
+                                            }
                                           }
                                         }
                                       }
+                                    } else {
+                                      provider.changeToEdit();
                                     }
-                                  } else {
-                                    provider.changeToEdit();
-                                  }
-                                });
-                          }),
-                          if (widget.leadData.isNotEmpty &&
-                              widget.type == 'lead') ...[
-                            PopupMenuButton<String>(
-                              color: AppColors().fillColor,
-                              padding: EdgeInsets.all(0),
-                              onSelected: (value) async {
-                                if (widget.type == 'lead') {
-                                  if (value == "Convert To Opportunity") {
-                                    showDialog(
-                                      context: context,
-                                      barrierDismissible: false,
-                                      builder: (context) =>
-                                          const GlobalLoadingDialog(
-                                              message: "Loading..."),
-                                    );
-
-                                    bool success =
-                                        await provider.getDuplicatedLeads(
-                                      widget.leadData['id'],
-                                      context,
-                                    );
-
-                                    if (context.mounted) {
-                                      Navigator.pop(context);
-                                    }
-
-                                    if (success && context.mounted) {
-                                      provider.showConversionPopup(
-                                          context, widget.leadData);
-                                    } else if (context.mounted) {
-                                      CustomSnackbar.showError(context,
-                                          'Failed to fetch duplicated leads');
-                                    }
-                                  } else if (value == 'Lost') {
-                                    provider.showBottomSheet(
-                                        context, widget.leadData);
-                                  } else if (value == 'Restore') {
-                                    provider.restore(clientprovider.client!,
-                                        widget.leadData, context);
-                                  }
-                                }
-                              },
-                              itemBuilder: (BuildContext context) {
-                                final List<String> choices = [];
-
-                                if (provider.active == true ||
-                                    provider.initialState == 'Lost') {
-                                  choices.add('Convert To Opportunity');
-                                }
-
-                                if (provider.active == true ||
-                                    provider.probablity! > 0.0) {
-                                  choices.add('Lost');
-                                } else {
-                                  choices.add('Restore');
-                                }
-
-                                return choices.map((String choice) {
-                                  return PopupMenuItem<String>(
-                                    value: choice,
-                                    child: Text(choice),
-                                  );
-                                }).toList();
-                              },
-                            ),
-                          ],
-                          if (widget.leadData.isNotEmpty &&
-                              widget.leadData['type'] == "opportunity") ...[
-                            Builder(builder: (BuildContext ctx) {
-                              return PopupMenuButton<String>(
-                                color: AppColors().fillColor,
+                                  });
+                            }),
+                            if (widget.leadData.isNotEmpty &&
+                                widget.type == 'lead') ...[
+                              PopupMenuButton<String>(
+                                color: isDark
+                                    ? const Color(0xFF2C2C2E)
+                                    : AppColors().fillColor,
                                 padding: EdgeInsets.all(0),
                                 onSelected: (value) async {
-                                  if (widget.type == 'opportunity') {
-                                    if (value == "New Quotation") {
+                                  if (widget.type == 'lead') {
+                                    if (value == "Convert To Opportunity") {
+                                      // Refused before the duplicate lookup
+                                      // and its loading dialog.
+                                      final blockedReason =
+                                          provider.conversionBlockedReason;
+                                      if (blockedReason != null) {
+                                        CustomSnackbar.showWarning(
+                                            context, blockedReason);
+                                        return;
+                                      }
                                       showDialog(
                                         context: context,
                                         barrierDismissible: false,
                                         builder: (context) =>
                                             const GlobalLoadingDialog(
-                                                message: "Loading.."),
+                                                message: "Loading..."),
                                       );
-                                      if (ctx.mounted) {
-                                        if (widget.leadData['user_id'] ==
-                                            false) {
+
+                                      bool success =
+                                          await provider.getDuplicatedLeads(
+                                        widget.leadData['id'],
+                                        context,
+                                      );
+
+                                      if (context.mounted) {
+                                        Navigator.pop(context);
+                                      }
+
+                                      if (success && context.mounted) {
+                                        provider.showConversionPopup(
+                                            context, widget.leadData);
+                                      } else if (context.mounted) {
+                                        CustomSnackbar.showError(context,
+                                            'Failed to fetch duplicated leads');
+                                      }
+                                    } else if (value == 'Lost') {
+                                      provider.showBottomSheet(
+                                          context, widget.leadData);
+                                    } else if (value == 'Restore') {
+                                      provider.restore(clientprovider.client!,
+                                          widget.leadData, context);
+                                    }
+                                  }
+                                },
+                                itemBuilder: (BuildContext context) {
+                                  final List<String> choices = [];
+
+                                  if (provider.active == true ||
+                                      provider.initialState == 'Lost') {
+                                    choices.add('Convert To Opportunity');
+                                  }
+
+                                  if (provider.active == true ||
+                                      provider.probablity! > 0.0) {
+                                    choices.add('Lost');
+                                  } else {
+                                    choices.add('Restore');
+                                  }
+
+                                  return choices.map((String choice) {
+                                    return PopupMenuItem<String>(
+                                      value: choice,
+                                      child: Text(choice),
+                                    );
+                                  }).toList();
+                                },
+                              ),
+                            ],
+                            if (widget.leadData.isNotEmpty &&
+                                widget.leadData['type'] == "opportunity") ...[
+                              Builder(builder: (BuildContext ctx) {
+                                return PopupMenuButton<String>(
+                                  color: isDark
+                                      ? const Color(0xFF2C2C2E)
+                                      : AppColors().fillColor,
+                                  padding: EdgeInsets.all(0),
+                                  onSelected: (value) async {
+                                    if (widget.type == 'opportunity') {
+                                      if (value == "New Quotation") {
+                                        showDialog(
+                                          context: context,
+                                          barrierDismissible: false,
+                                          builder: (context) =>
+                                              const GlobalLoadingDialog(
+                                                  message: "Loading.."),
+                                        );
+                                        // Blank sheet and Odoo's defaults
+                                        // first, then the customer;
+                                        // checkPartner() closes the loading
+                                        // dialog and opens the form.
+                                        await quotation.prepareNewQuotation(
+                                            client: clientprovider.client!,
+                                            context: ctx);
+                                        if (ctx.mounted) {
                                           quotation.checkPartner(
-                                            forceNoPartner: true,
-                                            clientprovider.client!,
-                                            widget.leadData,
-                                            ctx,
-                                            clientprovider.currentsession!,
-                                          );
-                                        } else {
-                                          quotation.setDefaultData(
-                                              client: clientprovider.client!,
-                                              context: ctx);
-                                          quotation.checkPartner(
-                                            forceNoPartner: false,
+                                            forceNoPartner:
+                                                widget.leadData['user_id'] ==
+                                                    false,
                                             clientprovider.client!,
                                             widget.leadData,
                                             ctx,
                                             clientprovider.currentsession!,
                                           );
                                         }
-                                      }
-                                    } else if (value == 'Lost') {
-                                      final success =
-                                          await provider.showBottomSheet(
-                                              ctx, widget.leadData);
-                                      if (success && ctx.mounted) {
-                                        await opportunity.getOpportunities(
-                                          context: ctx,
-                                          isLead: false,
-                                          isOpportunity: true,
-                                          isPop: false,
-                                          loading: true,
-                                        );
-                                        Navigator.pop(ctx);
-                                      }
-                                    } else if (value == 'Won') {
-                                      if (ctx.mounted) {
+                                      } else if (value == 'Lost') {
                                         final success =
-                                            await provider.markLeadAsWon(
-                                          widget.leadData['id'],
-                                          ctx,
-                                          widget.leadData,
-                                        );
+                                            await provider.showBottomSheet(
+                                                ctx, widget.leadData);
                                         if (success && ctx.mounted) {
+                                          final navigator = Navigator.of(ctx);
                                           await opportunity.getOpportunities(
                                             context: ctx,
                                             isLead: false,
@@ -434,75 +407,91 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                                             isPop: false,
                                             loading: true,
                                           );
+                                          navigator.pop();
                                         }
+                                      } else if (value == 'Won') {
+                                        if (ctx.mounted) {
+                                          final success =
+                                              await provider.markLeadAsWon(
+                                            widget.leadData['id'],
+                                            ctx,
+                                            widget.leadData,
+                                          );
+                                          if (success && ctx.mounted) {
+                                            await opportunity.getOpportunities(
+                                              context: ctx,
+                                              isLead: false,
+                                              isOpportunity: true,
+                                              isPop: false,
+                                              loading: true,
+                                            );
+                                          }
+                                        }
+                                      } else if (value == 'Restore') {
+                                        provider.restore(clientprovider.client!,
+                                            widget.leadData, ctx);
                                       }
-                                    } else if (value == 'Restore') {
-                                      provider.restore(clientprovider.client!,
-                                          widget.leadData, ctx);
                                     }
-                                  }
-                                },
-                                itemBuilder: (BuildContext context) {
-                                  final allowedStages = [
-                                    'New',
-                                    'Qualified',
-                                    'Proposition'
-                                  ];
-                                  if (provider.active == false &&
-                                      provider.probablityController.text ==
-                                          '0.0') {
+                                  },
+                                  itemBuilder: (BuildContext context) {
+                                    final allowedStages = [
+                                      'New',
+                                      'Qualified',
+                                      'Proposition'
+                                    ];
+                                    if (provider.active == false &&
+                                        provider.probablityController.text ==
+                                            '0.0') {
+                                      return {
+                                        'Restore',
+                                      }.map((String choice) {
+                                        return PopupMenuItem<String>(
+                                          value: choice,
+                                          child: Text(choice),
+                                        );
+                                      }).toList();
+                                    }
+                                    if (provider.initialState == 'Won') {
+                                      return {
+                                        'New Quotation',
+                                        'Lost',
+                                      }.map((String choice) {
+                                        return PopupMenuItem<String>(
+                                          value: choice,
+                                          child: Text(choice),
+                                        );
+                                      }).toList();
+                                    }
                                     return {
-                                      'Restore',
+                                      if (allowedStages
+                                          .contains(provider.initialState))
+                                        'New Quotation',
+                                      if (allowedStages.contains(
+                                              provider.initialState) &&
+                                          provider.active == true)
+                                        'Won',
+                                      if (allowedStages.contains(
+                                              provider.initialState) &&
+                                          provider.active == true)
+                                        'Lost',
+                                      if (!allowedStages.contains(
+                                              provider.initialState) ||
+                                          provider.active == false)
+                                        'Restore',
                                     }.map((String choice) {
                                       return PopupMenuItem<String>(
                                         value: choice,
                                         child: Text(choice),
                                       );
                                     }).toList();
-                                  }
-                                  if (provider.initialState == 'Won') {
-                                    return {
-                                      'New Quotation',
-                                      'Lost',
-                                    }.map((String choice) {
-                                      return PopupMenuItem<String>(
-                                        value: choice,
-                                        child: Text(choice),
-                                      );
-                                    }).toList();
-                                  }
-                                  return {
-                                    if (allowedStages
-                                        .contains(provider.initialState))
-                                      'New Quotation',
-                                    if (allowedStages
-                                            .contains(provider.initialState) &&
-                                        provider.active == true)
-                                      'Won',
-                                    if (allowedStages
-                                            .contains(provider.initialState) &&
-                                        provider.active == true)
-                                      'Lost',
-                                    if (!allowedStages
-                                            .contains(provider.initialState) ||
-                                        provider.active == false)
-                                      'Restore',
-                                  }.map((String choice) {
-                                    return PopupMenuItem<String>(
-                                      value: choice,
-                                      child: Text(choice),
-                                    );
-                                  }).toList();
-                                },
-                              );
-                            }),
-                          ],
-                        ]
-                      ],
-                    ),
-                    SizedBox(
-                      height: 20,
-                    ),
+                                  },
+                                );
+                              }),
+                            ],
+                          ]
+                        ],
+                      ),
+                    if (!provider.isEdit) const SizedBox(height: 10),
                     CustomEditingFields(
                         isRequired: true,
                         onChanged: (p0) {
@@ -517,21 +506,30 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                         title: "Name",
                         controller: provider.nameController,
                         hintText: "Enter a Name",
+                        bottomPadding: 10,
                         isEditable: provider.isEdit),
                     Row(
+                      // Keeps the two fields level when only one of them
+                      // grows an error line.
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (provider.data['type'] == 'opportunity') ...[
                           Expanded(
                             child: CustomEditingFields(
                                 isPrefix: true,
-                                prefixicon: Icon(
-                                  HugeIcons.strokeRoundedDollar02,
-                                  size: 15,
+                                prefixicon: Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Icon(
+                                    HugeIcons.strokeRoundedDollar02,
+                                    size: 22,
+                                    color: AppTheme.fieldIconColor(isDark),
+                                  ),
                                 ),
                                 inputType: TextInputType.number,
                                 title: "Expected Revenue",
                                 controller: provider.expectedRevenueController,
                                 hintText: "Expected Revenue",
+                                bottomPadding: 10,
                                 isEditable: provider.isEdit),
                           ),
                           SizedBox(
@@ -542,49 +540,40 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                           child: CustomEditingFields(
                               isPrefix: true,
                               inputType: TextInputType.number,
-                              prefixicon: Icon(
-                                HugeIcons.strokeRoundedPercent,
-                                size: 15,
+                              prefixicon: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Icon(
+                                  HugeIcons.strokeRoundedPercent,
+                                  size: 22,
+                                  color: AppTheme.fieldIconColor(isDark),
+                                ),
                               ),
                               title: "Probability",
                               controller: provider.probablityController,
                               hintText: "Probability",
+                              bottomPadding: 10,
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              validator: (_) => provider.probabilityError,
                               isEditable: provider.isEdit),
                         ),
                       ],
                     ),
                     if (clientprovider.customerItems.isNotEmpty) ...[
-                      Row(
-                        children: [
-                          Text(
-                            "Customer",
-                            style: TextStyle(
-                              color: AppColors().subHeading,
-                              fontSize: 16,
-                            ),
-                          ),
-                          Spacer(),
-                        ],
-                      ),
-                      SizedBox(
-                        height: 10,
-                      ),
+                      const FieldLabel('Customer'),
+                      const SizedBox(height: 10),
                       SingleSelectSearchableDropdown<CustomerItem>(
                         isEditable: provider.isEdit,
                         items: clientprovider.customerItems,
                         displayText: (item) => item.name,
                         hasImage: true,
-                        initialValue: provider.selectedPartnerId != null
-                            ? clientprovider.customerItems.firstWhere(
-                                (item) => item.id == provider.selectedPartnerId,
-                                orElse: () =>
-                                    clientprovider.customerItems.first,
-                              )
-                            : null,
+                        initialValue: provider
+                            .selectedPartnerItem(clientprovider.customerItems),
                         imageUrl: (item) {
                           return "${clientprovider.url}/web/image/res.partner/${item.id}/avatar_128";
                         },
                         httpHeaders: (item) => {
+                          ...CompanySessionManager.skipSessionRotationHeader,
                           "Cookie":
                               "session_id=${clientprovider.currentsession!.sessionId}",
                         },
@@ -596,52 +585,33 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                         },
                         hintText: "Customer",
                       ),
-                      SizedBox(height: 20),
+                      const SizedBox(height: 10),
                     ],
-                    CustomEditingFields(
-                        actionType: FieldActionType.email,
-                        title: "Email",
-                        controller: provider.emailController,
-                        hintText: "Enter a Email",
-                        isEditable: provider.isEdit),
                     CustomEditingFields(
                         actionType: FieldActionType.phone,
                         inputType: TextInputType.number,
                         title: "Phone",
                         controller: provider.phoneController,
                         hintText: "Enter a Number",
+                        bottomPadding: 10,
                         isEditable: provider.isEdit),
                     if (clientprovider.salesPersonItem.isNotEmpty) ...[
-                      Row(
-                        children: [
-                          Text(
-                            "Sales person",
-                            style: TextStyle(
-                              color: AppColors().subHeading,
-                              fontSize: 16,
-                            ),
-                          ),
-                          Spacer(),
-                        ],
-                      ),
-                      SizedBox(
-                        height: 10,
-                      ),
+                      const FieldLabel('Sales person'),
+                      const SizedBox(height: 10),
                       SingleSelectSearchableDropdown<SalesPersonItem>(
                           isEditable: provider.isEdit,
                           items: clientprovider.salesPersonItem,
                           displayText: (item) => item.name,
                           hasImage: true,
-                          initialValue: provider.selectedSalespersonId != null
-                              ? clientprovider.salesPersonItem.firstWhere(
-                                  (item) =>
-                                      item.id == provider.selectedSalespersonId,
-                                )
-                              : null,
+                          initialValue: clientprovider.salesPersonItem
+                              .where((item) =>
+                                  item.id == provider.selectedSalespersonId)
+                              .firstOrNull,
                           imageUrl: (item) {
                             return "${clientprovider.url}/web/image/res.users/${item.id}/avatar_128";
                           },
                           httpHeaders: (item) => {
+                                ...CompanySessionManager.skipSessionRotationHeader,
                                 "Cookie":
                                     "session_id=${clientprovider.currentsession!.sessionId}",
                               },
@@ -658,30 +628,20 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                             provider.markFormEdited();
                           },
                           hintText: "Sales Person"),
-                      SizedBox(
-                        height: 12,
-                      ),
+                      const SizedBox(height: 10),
                     ],
                     if (provider.data['type'] == 'lead') ...[
-                      Text(
-                        "Sales Team",
-                        style: TextStyle(
-                            fontSize: 16, color: AppColors().subHeading),
-                      ),
-                      SizedBox(
-                        height: 10,
-                      ),
+                      const FieldLabel('Sales Team'),
+                      const SizedBox(height: 10),
                       if (clientprovider.salesTeams.isNotEmpty) ...[
                         SingleSelectSearchableDropdown<SalesTeam>(
                             isEditable: provider.isEdit,
                             items: clientprovider.salesTeams,
                             displayText: (item) => item.name,
-                            initialValue: provider.selectedSalesTeamId != null
-                                ? clientprovider.salesTeams.firstWhere(
-                                    (item) =>
-                                        item.id == provider.selectedSalesTeamId,
-                                  )
-                                : null,
+                            initialValue: clientprovider.salesTeams
+                                .where((item) =>
+                                    item.id == provider.selectedSalesTeamId)
+                                .firstOrNull,
                             onSelectionChanged: (selected) {
                               if (selected != null) {
                                 setState(() {
@@ -695,27 +655,12 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                               provider.markFormEdited();
                             },
                             hintText: "Sales Team"),
-                        SizedBox(
-                          height: 20,
-                        ),
+                        const SizedBox(height: 10),
                       ],
                     ],
                     if (provider.data['type'] == 'opportunity') ...[
-                      Row(
-                        children: [
-                          Text(
-                            "Expected Closing",
-                            style: TextStyle(
-                              color: AppColors().subHeading,
-                              fontSize: 16,
-                            ),
-                          ),
-                          Spacer(),
-                        ],
-                      ),
-                      SizedBox(
-                        height: 10,
-                      ),
+                      const FieldLabel('Expected Closing'),
+                      const SizedBox(height: 10),
                       CustomDatePickerField(
                         isEditable: provider.isEdit,
                         onDateChanged: (date) {
@@ -727,26 +672,11 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                         hintText: 'Select a date',
                         initialValue: provider.expectedClosing,
                       ),
-                      SizedBox(
-                        height: 12,
-                      ),
+                      const SizedBox(height: 10),
                     ],
                     if (clientprovider.crmTagDetails.isNotEmpty) ...[
-                      Row(
-                        children: [
-                          Text(
-                            "Tags",
-                            style: TextStyle(
-                              color: AppColors().subHeading,
-                              fontSize: 16,
-                            ),
-                          ),
-                          Spacer(),
-                        ],
-                      ),
-                      SizedBox(
-                        height: 10,
-                      ),
+                      const FieldLabel('Tags'),
+                      const SizedBox(height: 10),
                       MultiSelectSearchableDropdown<LeadTag>(
                           idSelector: (item) => item.id,
                           iseditable: provider.isEdit,
@@ -769,7 +699,6 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                     ],
                   ],
                 ),
-              ),
             ],
           ),
         ),
@@ -797,11 +726,17 @@ class CustomTabBarLeadForm extends StatefulWidget {
   final String type;
   final bool showTabBar;
 
+  /// Sizes the panel to the active tab instead of filling a fixed height, for
+  /// a page that scrolls as a whole (the edit form): a short tab such as
+  /// Tracking then ends where its fields do rather than over a blank area.
+  final bool fitContent;
+
   const CustomTabBarLeadForm(
       {super.key,
       required this.leadData,
       required this.type,
-      this.showTabBar = true});
+      this.showTabBar = true,
+      this.fitContent = false});
 
   @override
   CustomTabBarLeadFormState createState() => CustomTabBarLeadFormState();
@@ -819,6 +754,7 @@ class CustomTabBarLeadForm extends StatefulWidget {
 ///   - Tracking / Analysis information
 class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
     with SingleTickerProviderStateMixin {
+  /// Controller that drives the tab view and keeps the pill tab bar in sync.
   late TabController _tabController;
 
   @override
@@ -833,6 +769,43 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
     super.dispose();
   }
 
+  /// Fills the height it is given, or (with [CustomTabBarLeadForm.fitContent])
+  /// takes the active tab's own height.
+  Widget _sizedPanel({required Widget child}) =>
+      widget.fitContent ? child : Expanded(child: child);
+
+  /// The tab pages: swiped between in a fixed-height panel, or the active one
+  /// alone, sized to itself, when [CustomTabBarLeadForm.fitContent].
+  Widget _tabPages(List<Widget> pages) {
+    if (!widget.fitContent) {
+      return TabBarView(controller: _tabController, children: pages);
+    }
+    return AnimatedBuilder(
+      animation: _tabController,
+      builder: (context, _) {
+        final index = _tabController.index;
+        return GestureDetector(
+          // Swipes still change tabs, as they do in the fixed-height panel.
+          onHorizontalDragEnd: (details) {
+            final velocity = details.primaryVelocity ?? 0;
+            if (velocity < -300 && index < pages.length - 1) {
+              _tabController.animateTo(index + 1);
+            } else if (velocity > 300 && index > 0) {
+              _tabController.animateTo(index - 1);
+            }
+          },
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeInOut,
+            alignment: Alignment.topCenter,
+            child: KeyedSubtree(key: ValueKey(index), child: pages[index]),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Builds the row of pill tabs (Contact, Address, Marketing and Tracking or Analysis) for the given record [type], sized to share the available width.
   Widget buildTabBar(String type) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -898,7 +871,10 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
             OpportunityDataProvider, LeadDataProvider>(
         builder: (context, provider, clientprovider, opportunitydataprovider,
             leaddataprovider, child) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Column(
+        mainAxisSize:
+            widget.fitContent ? MainAxisSize.min : MainAxisSize.max,
         children: [
           if (widget.showTabBar)
             Padding(
@@ -907,532 +883,578 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
                   ? 'opportunity'
                   : 'lead'),
             ),
-          Expanded(
+          _sizedPanel(
               child: Container(
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+              color: AppTheme.surface(isDark),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border:
+                  Border.all(color: AppTheme.cardBorder(isDark), width: 0.5),
+              boxShadow: AppShadows.card,
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: TabBarView(
-            controller: _tabController,
-            children: [
-              SingleChildScrollView(
-                child: ContactTabWidget(
-                  isEdit: provider.isEdit,
-                  leadData: widget.leadData,
-                  type: widget.type,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(15),
-                child: SingleChildScrollView(
-                  child: AddressTabWidget(
-                    isEdit: provider.isEdit,
-                    leadData: widget.leadData,
-                    type: widget.type,
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(15),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(16),
-                            topRight: Radius.circular(16),
-                          ),
-                        ),
-                        child: Text(
-                          "Marketing Information",
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey[900],
-                            letterSpacing: -0.3,
-                          ),
-                        ),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                child: _tabPages([
+                    SingleChildScrollView(
+                      child: ContactTabWidget(
+                        isEdit: provider.isEdit,
+                        leadData: widget.leadData,
+                        type: widget.type,
                       ),
-                      Divider(
-                        height: 1,
-                        color: Colors.grey[200],
+                    ),
+                    SingleChildScrollView(
+                      child: AddressTabWidget(
+                        isEdit: provider.isEdit,
+                        leadData: widget.leadData,
+                        type: widget.type,
                       ),
-                      Padding(
-                        padding: const EdgeInsets.all(16.0),
+                    ),
+                    SingleChildScrollView(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (provider.isEdit) ...[
-                              Text(
-                                "Campaign",
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                "Marketing Information",
                                 style: TextStyle(
-                                    color: Colors.black54,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.normal),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.valueColor(isDark),
+                                ),
                               ),
-                              SizedBox(
-                                height: 10,
-                              ),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child:
-                                        SingleSelectSearchableFuture<Campaign>(
-                                      initialValue: provider.selectedCampaign,
-                                      items: [],
-                                      idSelector: (item) => item.id,
-                                      displayText: (campaign) => campaign.name,
-                                      onSelectionChanged: (campaign) {
-                                        setState(() {
-                                          if (campaign != null) {
-                                            provider.selectedCampaign =
-                                                campaign;
-                                          }
-                                        });
-                                        provider.markFormEdited();
-                                      },
-                                      hintText: 'Select a campaign',
-                                      onEmptyItemsFetch: () async {
-                                        return await provider.fetchCampaigns(
-                                            clientprovider.client!);
-                                      },
-                                      isEditable: provider.isEdit,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ] else ...[
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    "Campaign",
-                                    style: TextStyle(
-                                      color: Colors.grey[600],
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  Text(
-                                    provider.selectedCampaign?.name ?? "None",
-                                    style: TextStyle(
-                                      color: Colors.black,
-                                      fontWeight: FontWeight.normal,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.end,
-                                  )
-                                ],
-                              ),
-                            ],
-                            SizedBox(
-                              height: 20,
                             ),
-                            if (provider.isEdit) ...[
-                              Text(
-                                "Source",
-                                style: TextStyle(
-                                    color: Colors.black54,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.normal),
-                              ),
-                              SizedBox(
-                                height: 10,
-                              ),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: SingleSelectSearchableFuture<Source>(
-                                      initialValue: provider.selectedSource,
-                                      items: [],
-                                      idSelector: (item) => item.id,
-                                      displayText: (source) => source.name,
-                                      onSelectionChanged: (source) {
-                                        setState(() {
-                                          if (source != null) {
-                                            provider.selectedSource = source;
-                                          }
-                                        });
-                                        provider.markFormEdited();
-                                      },
-                                      hintText: 'Select a Source',
-                                      onEmptyItemsFetch: () async {
-                                        return await provider.fetchSources(
-                                            clientprovider.client!);
-                                      },
-                                      isEditable: provider.isEdit,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ] else ...[
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    "Source",
-                                    style: TextStyle(
-                                      color: Colors.grey[600],
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  Text(
-                                    provider.selectedSource?.name ?? "None",
-                                    style: TextStyle(
-                                      color: Colors.black,
-                                      fontWeight: FontWeight.normal,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.end,
-                                  )
-                                ],
-                              ),
-                            ],
-                            SizedBox(
-                              height: 20,
+                            Divider(
+                              height: 1,
+                              color: isDark
+                                  ? Colors.grey[700]
+                                  : Colors.grey.shade200,
                             ),
-                            if (provider.isEdit) ...[
-                              Text(
-                                "Medium",
-                                style: TextStyle(
-                                    color: Colors.black54,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.normal),
-                              ),
-                              SizedBox(
-                                height: 10,
-                              ),
-                              Row(
+                            Padding(
+                              padding: const EdgeInsets.all(16.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: SingleSelectSearchableFuture<Medium>(
-                                      initialValue: provider.selectedMedium,
-                                      items: [],
-                                      idSelector: (item) => item.id,
-                                      displayText: (medium) => medium.name,
-                                      onSelectionChanged: (medium) {
-                                        setState(() {
-                                          if (medium != null) {
-                                            provider.selectedMedium = medium;
-                                          }
-                                        });
-                                        provider.markFormEdited();
-                                      },
-                                      hintText: 'Select a Medium',
-                                      onEmptyItemsFetch: () async {
-                                        return await provider.fetchMediums(
-                                            clientprovider.client!);
-                                      },
-                                      isEditable: provider.isEdit,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ] else ...[
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    "Medium",
-                                    style: TextStyle(
-                                      color: Colors.grey[600],
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  Text(
-                                    provider.selectedMedium?.name ?? "None",
-                                    style: TextStyle(
-                                      color: Colors.black,
-                                      fontWeight: FontWeight.normal,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.end,
-                                  )
-                                ],
-                              ),
-                            ],
-                            SizedBox(
-                              height: 20,
-                            ),
-                            provider.isEdit
-                                ? CustomEditingFields(
-                                    title: "Reference",
-                                    controller: provider.referredController,
-                                    hintText: "Reference",
-                                    isEditable: provider.isEdit)
-                                : Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        "Reference",
-                                        style: TextStyle(
-                                          color: Colors.grey[600],
-                                          fontWeight: FontWeight.w500,
+                                  if (provider.isEdit) ...[
+                                    const FieldLabel('Campaign'),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: SingleSelectSearchableFuture<
+                                              Campaign>(
+                                            initialValue:
+                                                provider.selectedCampaign,
+                                            items: [],
+                                            idSelector: (item) => item.id,
+                                            displayText: (campaign) =>
+                                                campaign.name,
+                                            onSelectionChanged: (campaign) {
+                                              // null when cleared.
+                                              setState(() => provider
+                                                  .selectedCampaign = campaign);
+                                              provider.markFormEdited();
+                                            },
+                                            hintText: 'Select a campaign',
+                                            onEmptyItemsFetch: () async {
+                                              return await provider
+                                                  .fetchCampaigns(
+                                                      clientprovider.client!);
+                                            },
+                                            isEditable: provider.isEdit,
+                                          ),
                                         ),
-                                      ),
-                                      Text(
-                                        provider.referredController.text
-                                                .trim()
-                                                .isEmpty
-                                            ? "None"
-                                            : provider.referredController.text,
-                                        style: TextStyle(
-                                          color: Colors.black,
-                                          fontWeight: FontWeight.normal,
-                                          fontSize: 14,
+                                      ],
+                                    ),
+                                  ] else ...[
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          "Campaign",
+                                          style: TextStyle(
+                                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                         ),
-                                        textAlign: TextAlign.end,
-                                      )
-                                    ],
-                                  ),
+                                        Text(
+                                          provider.selectedCampaign?.name ??
+                                              "None",
+                                          style: TextStyle(
+                                            color: isDark ? Colors.white : Colors.black,
+                                            fontWeight: FontWeight.normal,
+                                            fontSize: 14,
+                                          ),
+                                          textAlign: TextAlign.end,
+                                        )
+                                      ],
+                                    ),
+                                  ],
+                                  const SizedBox(height: 10),
+                                  if (provider.isEdit) ...[
+                                    const FieldLabel('Source'),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: SingleSelectSearchableFuture<
+                                              Source>(
+                                            initialValue:
+                                                provider.selectedSource,
+                                            items: [],
+                                            idSelector: (item) => item.id,
+                                            displayText: (source) =>
+                                                source.name,
+                                            onSelectionChanged: (source) {
+                                              // null when cleared.
+                                              setState(() => provider
+                                                  .selectedSource = source);
+                                              provider.markFormEdited();
+                                            },
+                                            hintText: 'Select a Source',
+                                            onEmptyItemsFetch: () async {
+                                              return await provider
+                                                  .fetchSources(
+                                                      clientprovider.client!);
+                                            },
+                                            isEditable: provider.isEdit,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ] else ...[
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          "Source",
+                                          style: TextStyle(
+                                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        Text(
+                                          provider.selectedSource?.name ??
+                                              "None",
+                                          style: TextStyle(
+                                            color: isDark ? Colors.white : Colors.black,
+                                            fontWeight: FontWeight.normal,
+                                            fontSize: 14,
+                                          ),
+                                          textAlign: TextAlign.end,
+                                        )
+                                      ],
+                                    ),
+                                  ],
+                                  const SizedBox(height: 10),
+                                  if (provider.isEdit) ...[
+                                    const FieldLabel('Medium'),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: SingleSelectSearchableFuture<
+                                              Medium>(
+                                            initialValue:
+                                                provider.selectedMedium,
+                                            items: [],
+                                            idSelector: (item) => item.id,
+                                            displayText: (medium) =>
+                                                medium.name,
+                                            onSelectionChanged: (medium) {
+                                              // null when cleared.
+                                              setState(() => provider
+                                                  .selectedMedium = medium);
+                                              provider.markFormEdited();
+                                            },
+                                            hintText: 'Select a Medium',
+                                            onEmptyItemsFetch: () async {
+                                              return await provider
+                                                  .fetchMediums(
+                                                      clientprovider.client!);
+                                            },
+                                            isEditable: provider.isEdit,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ] else ...[
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          "Medium",
+                                          style: TextStyle(
+                                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        Text(
+                                          provider.selectedMedium?.name ??
+                                              "None",
+                                          style: TextStyle(
+                                            color: isDark ? Colors.white : Colors.black,
+                                            fontWeight: FontWeight.normal,
+                                            fontSize: 14,
+                                          ),
+                                          textAlign: TextAlign.end,
+                                        )
+                                      ],
+                                    ),
+                                  ],
+                                  const SizedBox(height: 10),
+                                  provider.isEdit
+                                      ? CustomEditingFields(
+                                          title: "Reference",
+                                          controller:
+                                              provider.referredController,
+                                          hintText: "Reference",
+                                          bottomPadding: 0,
+                                          isEditable: provider.isEdit)
+                                      : Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              "Reference",
+                                              style: TextStyle(
+                                                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                            Text(
+                                              provider.referredController.text
+                                                      .trim()
+                                                      .isEmpty
+                                                  ? "None"
+                                                  : provider
+                                                      .referredController.text,
+                                              style: TextStyle(
+                                                color: isDark ? Colors.white : Colors.black,
+                                                fontWeight: FontWeight.normal,
+                                                fontSize: 14,
+                                              ),
+                                              textAlign: TextAlign.end,
+                                            )
+                                          ],
+                                        ),
+                                  const SizedBox(height: 10),
+                                  provider.isEdit
+                                      ? CustomEditingFields(
+                                          title: "Description",
+                                          controller:
+                                              provider.descriptionController,
+                                          hintText: "Description",
+                                          isEditable: provider.isEdit,
+                                          bottomPadding: 0,
+                                          isExpanable: true)
+                                      : Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              "Description",
+                                              style: TextStyle(
+                                                color: isDark
+                                                    ? Colors.grey[400]
+                                                    : Colors.grey[600],
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              provider.descriptionController
+                                                      .text.trim().isEmpty
+                                                  ? "None"
+                                                  : provider.parseHtmlString(
+                                                      provider
+                                                          .descriptionController
+                                                          .text),
+                                              style: TextStyle(
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : Colors.black,
+                                                fontWeight: FontWeight.normal,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(15),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(16),
-                            topRight: Radius.circular(16),
-                          ),
-                        ),
-                        child: Text(
-                          provider.data['type'] == 'opportunity'
-                              ? "Tracking Information"
-                              : "Analysis Information",
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey[900],
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                      ),
-                      Divider(
-                        height: 1,
-                        color: Colors.grey[200],
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(16.0),
+                    ),
+                    SingleChildScrollView(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (provider.data['type'] == 'opportunity' &&
-                                clientprovider.salesTeams.isNotEmpty) ...[
-                              if (provider.isEdit) ...[
-                                Text(
-                                  "Sales Team",
-                                  style: TextStyle(
-                                      color: Colors.black54,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.normal),
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                provider.data['type'] == 'opportunity'
+                                    ? "Tracking Information"
+                                    : "Analysis Information",
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.valueColor(isDark),
                                 ),
-                                SizedBox(
-                                  height: 10,
-                                ),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: SingleSelectSearchableDropdown<
-                                              SalesTeam>(
-                                          isEditable: provider.isEdit,
-                                          items: clientprovider.salesTeams,
-                                          displayText: (item) => item.name,
-                                          initialValue:
-                                              provider.selectedSalesTeamId !=
-                                                      null
-                                                  ? clientprovider.salesTeams
-                                                      .firstWhere(
+                              ),
+                            ),
+                            Divider(
+                              height: 1,
+                              color: isDark
+                                  ? Colors.grey[700]
+                                  : Colors.grey.shade200,
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(16.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (provider.data['type'] == 'opportunity' &&
+                                      clientprovider.salesTeams.isNotEmpty) ...[
+                                    if (provider.isEdit) ...[
+                                      const FieldLabel('Sales Team'),
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: SingleSelectSearchableDropdown<
+                                                    SalesTeam>(
+                                                isEditable: provider.isEdit,
+                                                items:
+                                                    clientprovider.salesTeams,
+                                                displayText: (item) =>
+                                                    item.name,
+                                                initialValue: clientprovider
+                                                    .salesTeams
+                                                    .where((item) =>
+                                                        item.id ==
+                                                        provider
+                                                            .selectedSalesTeamId)
+                                                    .firstOrNull,
+                                                onSelectionChanged: (selected) {
+                                                  if (selected != null) {
+                                                    setState(() {
+                                                      provider.selectedSalesTeamId =
+                                                          selected.id;
+                                                    });
+                                                  } else {
+                                                    setState(() {
+                                                      provider.selectedSalesTeamId =
+                                                          null;
+                                                    });
+                                                  }
+                                                  provider.markFormEdited();
+                                                },
+                                                hintText: "Sales Team"),
+                                          ),
+                                        ],
+                                      ),
+                                    ] else ...[
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            "Sales Team",
+                                            style: TextStyle(
+                                              color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          Text(
+                                            provider.selectedSalesTeamId == null
+                                                ? "None"
+                                                : clientprovider.salesTeams
+                                                    .firstWhere(
                                                       (item) =>
                                                           item.id ==
                                                           provider
                                                               .selectedSalesTeamId,
+                                                      orElse: () => SalesTeam(
+                                                          id: 0, name: "None"),
                                                     )
-                                                  : null,
-                                          onSelectionChanged: (selected) {
-                                            if (selected != null) {
-                                              setState(() {
-                                                provider.selectedSalesTeamId =
-                                                    selected.id;
-                                              });
-                                            } else {
-                                              setState(() {
-                                                provider.selectedSalesTeamId =
-                                                    null;
-                                              });
-                                            }
-                                            provider.markFormEdited();
-                                          },
-                                          hintText: "Sales Team"),
+                                                    .name,
+                                            style: TextStyle(
+                                              color: isDark ? Colors.white : Colors.black,
+                                              fontWeight: FontWeight.normal,
+                                              fontSize: 14,
+                                            ),
+                                            textAlign: TextAlign.end,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                    const SizedBox(height: 10),
+                                  ],
+                                  if (provider.isEdit) ...[
+                                    if (provider.data['type'] ==
+                                        'opportunity') ...[
+                                      CustomEditingFields(
+                                        title: "Days Open",
+                                        controller: provider.dayOpenController,
+                                        hintText: "Enter value",
+                                        inputType: TextInputType.number,
+                                        isEditable: true,
+                                        bottomPadding: 0,
+                                        onTap: () {
+                                          final val =
+                                              provider.dayOpenController.text;
+                                          if (val == '0.0' || val == '0') {
+                                            provider.dayOpenController.clear();
+                                          }
+                                        },
+                                      ),
+                                      const SizedBox(height: 10),
+                                      CustomEditingFields(
+                                        title: "Days Close",
+                                        controller:
+                                            provider.dayCloseController,
+                                        hintText: "Enter value",
+                                        inputType: TextInputType.number,
+                                        isEditable: true,
+                                        bottomPadding: 0,
+                                        onTap: () {
+                                          final val =
+                                              provider.dayCloseController.text;
+                                          if (val == '0.0' || val == '0') {
+                                            provider.dayCloseController.clear();
+                                          }
+                                        },
+                                      ),
+                                    ] else ...[
+                                      const FieldLabel('Assignment Date'),
+                                      const SizedBox(height: 10),
+                                      CustomDatePickerField(
+                                        isEditable: true,
+                                        isFormattable: true,
+                                        hintText: 'Select a date',
+                                        allowClear: true,
+                                        initialValue: provider.assignmentDate,
+                                        onDateChanged: (date) {
+                                          setState(() {
+                                            provider.assignmentDate =
+                                                date == null
+                                                    ? null
+                                                    : '$date 00:00:00';
+                                          });
+                                          provider.markFormEdited();
+                                        },
+                                      ),
+                                      const SizedBox(height: 10),
+                                      const FieldLabel('Closing Date'),
+                                      const SizedBox(height: 10),
+                                      CustomDatePickerField(
+                                        isEditable: true,
+                                        isFormattable: true,
+                                        hintText: 'Select a date',
+                                        allowClear: true,
+                                        initialValue: provider.closingDate,
+                                        hasError:
+                                            provider.analysisDateError != null,
+                                        onDateChanged: (date) {
+                                          setState(() {
+                                            provider.closingDate = date == null
+                                                ? null
+                                                : '$date 00:00:00';
+                                          });
+                                          provider.markFormEdited();
+                                        },
+                                      ),
+                                      if (provider.analysisDateError != null)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                              top: 4, left: 4),
+                                          child: Text(
+                                            provider.analysisDateError!,
+                                            style: const TextStyle(
+                                                color: Colors.red,
+                                                fontSize: 12),
+                                          ),
+                                        ),
+                                    ],
+                                  ] else ...[
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          provider.data['type'] == 'opportunity'
+                                              ? "Days Open"
+                                              : "Assignment Date",
+                                          style: TextStyle(
+                                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        Text(
+                                          provider.data['type'] == 'opportunity'
+                                              ? (provider.dayOpenController.text
+                                                      .trim()
+                                                      .isEmpty
+                                                  ? "None"
+                                                  : provider
+                                                      .dayOpenController.text)
+                                              : _formatDisplayDate(
+                                                  provider.assignmentDate),
+                                          style: TextStyle(
+                                            color: isDark ? Colors.white : Colors.black,
+                                            fontWeight: FontWeight.normal,
+                                            fontSize: 14,
+                                          ),
+                                          textAlign: TextAlign.end,
+                                        )
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          provider.data['type'] == 'opportunity'
+                                              ? "Days Close"
+                                              : "Closing Date",
+                                          style: TextStyle(
+                                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        Text(
+                                          provider.data['type'] == 'opportunity'
+                                              ? (provider.dayCloseController.text
+                                                      .trim()
+                                                      .isEmpty
+                                                  ? "None"
+                                                  : provider
+                                                      .dayCloseController.text)
+                                              : _formatDisplayDate(
+                                                  provider.closingDate),
+                                          style: TextStyle(
+                                            color: isDark ? Colors.white : Colors.black,
+                                            fontWeight: FontWeight.normal,
+                                            fontSize: 14,
+                                          ),
+                                          textAlign: TextAlign.end,
+                                        )
+                                      ],
                                     ),
                                   ],
-                                ),
-                              ] else ...[
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      "Sales Team",
-                                      style: TextStyle(
-                                        color: Colors.grey[600],
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    Text(
-                                      provider.selectedSalesTeamId == null
-                                          ? "None"
-                                          : clientprovider.salesTeams
-                                              .firstWhere(
-                                                (item) =>
-                                                    item.id ==
-                                                    provider
-                                                        .selectedSalesTeamId,
-                                                orElse: () => SalesTeam(
-                                                    id: 0, name: "None"),
-                                              )
-                                              .name,
-                                      style: TextStyle(
-                                        color: Colors.black,
-                                        fontWeight: FontWeight.normal,
-                                        fontSize: 14,
-                                      ),
-                                      textAlign: TextAlign.end,
-                                    ),
-                                  ],
-                                ),
-                              ],
-                              SizedBox(
-                                height: 20,
-                              ),
-                            ],
-                            if (provider.isEdit) ...[
-                              CustomEditingFields(
-                                title: provider.data['type'] == 'opportunity'
-                                    ? "Days Open"
-                                    : "Assignment Date",
-                                controller: provider.dayOpenController,
-                                hintText: "Enter value",
-                                inputType: TextInputType.number,
-                                isEditable: true,
-                                onTap: () {
-                                  final val = provider.dayOpenController.text;
-                                  if (val == '0.0' || val == '0') {
-                                    provider.dayOpenController.clear();
-                                  }
-                                },
-                              ),
-                              const SizedBox(height: 20),
-                              CustomEditingFields(
-                                title: provider.data['type'] == 'opportunity'
-                                    ? "Days Close"
-                                    : "Closing Date",
-                                controller: provider.dayCloseController,
-                                hintText: "Enter value",
-                                inputType: TextInputType.number,
-                                isEditable: true,
-                                onTap: () {
-                                  final val = provider.dayCloseController.text;
-                                  if (val == '0.0' || val == '0') {
-                                    provider.dayCloseController.clear();
-                                  }
-                                },
-                              ),
-                            ] else ...[
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    provider.data['type'] == 'opportunity'
-                                        ? "Days Open"
-                                        : "Assignment Date",
-                                    style: TextStyle(
-                                      color: Colors.grey[600],
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  Text(
-                                    provider.dayOpenController.text
-                                            .trim()
-                                            .isEmpty
-                                        ? "None"
-                                        : provider.dayOpenController.text,
-                                    style: TextStyle(
-                                      color: Colors.black,
-                                      fontWeight: FontWeight.normal,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.end,
-                                  )
                                 ],
                               ),
-                              const SizedBox(height: 10),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    provider.data['type'] == 'opportunity'
-                                        ? "Days Close"
-                                        : "Closing Date",
-                                    style: TextStyle(
-                                      color: Colors.grey[600],
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  Text(
-                                    provider.dayCloseController.text
-                                            .trim()
-                                            .isEmpty
-                                        ? "None"
-                                        : provider.dayCloseController.text,
-                                    style: TextStyle(
-                                      color: Colors.black,
-                                      fontWeight: FontWeight.normal,
-                                      fontSize: 14,
-                                    ),
-                                    textAlign: TextAlign.end,
-                                  )
-                                ],
-                              ),
-                            ],
+                            ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+                    ),
+                  ])),
           )),
-        )),
         ],
       );
     });
@@ -1462,17 +1484,19 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
       child: Container(
         width: width,
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        // The selected pill inverts to white in dark mode so it still stands
+        // out.
         decoration: BoxDecoration(
           color: isSelected
-              ? Colors.black
+              ? (isDark ? Colors.white : Colors.black)
               : (isDark ? Colors.grey[800] : Colors.white),
           border: Border.all(
             color: isSelected
-                ? Colors.black
+                ? (isDark ? Colors.white : Colors.black)
                 : (isDark ? Colors.grey[600]! : Colors.grey[300]!),
             width: 1,
           ),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Center(
           child: FittedBox(
@@ -1483,7 +1507,7 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: isSelected
-                    ? Colors.white
+                    ? (isDark ? Colors.black : Colors.white)
                     : (isDark ? Colors.grey[400] : Colors.grey[700]),
                 fontSize: 14,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,

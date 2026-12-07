@@ -3,21 +3,55 @@ import 'package:dropdown_search/dropdown_search.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
-/// Single Select Searchable Dropdown using dropdown_search package
-/// Supports: real-time search, images (with custom headers), editable mode, initial value
+import '../forms/mobo_dropdown_option_tile.dart';
+import '../forms/mobo_dropdown_styles.dart';
+
+/// Single-select searchable dropdown built on `dropdown_search`, over a fixed
+/// list of items, with optional avatar images and a clear button.
+///
+/// Used for many2one-style fields in forms when all options are already loaded.
 class SingleSelectSearchableDropdown<T> extends StatelessWidget {
+  /// Selectable items, filtered by the popup's search box.
   final List<T> items;
+
+  /// Returns the text shown for an item.
   final String Function(T) displayText;
+
+  /// Called with the chosen item, or null when the clear button is pressed.
   final void Function(T?) onSelectionChanged;
+
+  /// Field name shown as `Select <hintText>` placeholder.
   final String hintText;
+
+  /// Accepted for API compatibility; the field always fills the available width.
   final double width;
+
+  /// Whether the user may change the selection.
   final bool isEditable;
+
+  /// Whether the selected item shows its image next to the name.
   final bool hasImage;
+
+  /// Item that is selected; changes by the parent replace the selection.
   final T? initialValue;
+
+  /// Accepted for API compatibility; not read by the current implementation.
   final bool showMessage;
+
+  /// Accepted for API compatibility; not read by the current implementation.
   final String message;
+
+  /// Returns the image URL of an item when [hasImage] is true; an empty string shows no image.
   final String Function(T)? imageUrl;
+
+  /// Returns HTTP headers (e.g. the session cookie) for loading an item's image.
   final Map<String, String>? Function(T)? httpHeaders;
+
+  /// Shows a clear (x) button once a value is picked and the field is
+  /// editable; pressing it reports `null` through [onSelectionChanged], so
+  /// the caller must empty its value there. On by default — turn it off only
+  /// for a selection that has no empty state.
+  final bool allowClear;
 
   const SingleSelectSearchableDropdown({
     super.key,
@@ -33,116 +67,48 @@ class SingleSelectSearchableDropdown<T> extends StatelessWidget {
     this.message = 'Please enable edit mode',
     this.imageUrl,
     this.httpHeaders,
+    this.allowClear = true,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(
       width: double.infinity,
       child: DropdownSearch<T>(
         items: items,
         selectedItem: initialValue,
         enabled: isEditable,
+        dropdownButtonProps:
+            MoboDropdownStyles.button(isDark, enabled: isEditable),
+        clearButtonProps: MoboDropdownStyles.clearButton(isDark,
+            visible: allowClear && isEditable),
         popupProps: PopupProps.menu(
+          containerBuilder: MoboDropdownStyles.popupContainer,
           showSearchBox: true,
-          menuProps: MenuProps(
-            backgroundColor: Colors.white,
-            elevation: 4,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-          searchFieldProps: TextFieldProps(
-            decoration: InputDecoration(
-              hintText: "Search...",
-              filled: true,
-              fillColor: const Color(0xFFF3F4F6),
-              prefixIcon: const Icon(Icons.search),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide.none,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(
-                  color: Colors.grey[400]!,
-                  width: 1,
-                ),
-              ),
-            ),
-          ),
-          constraints: BoxConstraints(maxHeight: 320),
-          itemBuilder: (context, item, isSelected) {
-            return ListTile(
-              title: Text(
-                displayText(item),
-                style: TextStyle(
-                  color: Colors.black87,
-                  fontWeight:
-                      isSelected ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
-            );
-          },
-        ),
-        dropdownDecoratorProps: DropDownDecoratorProps(
-          dropdownSearchDecoration: InputDecoration(
-            hintText: "Select $hintText",
-            hintStyle: TextStyle(
-              fontWeight: FontWeight.w400,
-              color: Colors.grey[600],
-              fontStyle: FontStyle.italic,
-            ),
-            filled: true,
-            fillColor: const Color(0xFFF2F4F6),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: const OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(12)),
-              borderSide: BorderSide(
-                color: Color(0xFFC03355),
-                width: 1.5,
-              ),
-            ),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          menuProps: MoboDropdownStyles.menu(isDark),
+          searchFieldProps: MoboDropdownStyles.searchField(isDark),
+          emptyBuilder: (context, searchEntry) =>
+              MoboDropdownStyles.empty(isDark),
+          constraints: MoboDropdownStyles.popupConstraints,
+          itemBuilder: (context, item, isSelected) => MoboDropdownOptionTile(
+            title: displayText(item),
+            isSelected: isSelected,
           ),
         ),
+        dropdownDecoratorProps:
+            MoboDropdownStyles.decorator(isDark, hintText: "Select $hintText"),
         onChanged: (value) {
           onSelectionChanged(value);
         },
         dropdownBuilder: (context, selectedItem) {
           if (selectedItem == null) {
-            return Text(
-              "Select $hintText",
-              style: TextStyle(
-                fontWeight: FontWeight.w400,
-                fontSize: 15,
-                color: Colors.grey[600],
-                fontStyle: FontStyle.italic,
-              ),
-            );
+            return MoboDropdownStyles.hint("Select $hintText", isDark);
           }
 
           if (!hasImage || imageUrl == null) {
-            return Text(
-              displayText(selectedItem),
-              style: TextStyle(
-                color: Colors.black87,
-                fontWeight: FontWeight.w600,
-                fontSize: 16,
-              ),
-            );
+            return MoboDropdownStyles.value(displayText(selectedItem), isDark,
+                enabled: isEditable);
           }
 
           final imgUrl = imageUrl!(selectedItem);
@@ -181,14 +147,9 @@ class SingleSelectSearchableDropdown<T> extends StatelessWidget {
                 ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  displayText(selectedItem),
-                  style: TextStyle(
-                    color: Colors.black87,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 16,
-                  ),
-                ),
+                child: MoboDropdownStyles.value(
+                    displayText(selectedItem), isDark,
+                    enabled: isEditable),
               ),
             ],
           );

@@ -30,12 +30,10 @@ class DashboardInializer extends StatefulWidget {
 ///
 /// Ensures all services are ready before user interaction.
 class _DashboardInializerState extends State<DashboardInializer> {
-  late Future<bool> _initFuture;
-
   @override
   void initState() {
     super.initState();
-    _initFuture = _initializeDashboard();
+    _initializeDashboard();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<OdooClientManager>().initializeOdooClient(context);
     });

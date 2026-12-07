@@ -18,7 +18,7 @@ class CustomFilters {
   ///   - `leadfilter`: Main switch — if false, returns empty list
   ///   - `myactivities`: Filter leads where current user is activity assignee
   ///   - `unAssigned`: Include unassigned leads (`user_id = false`)
-  ///   - `partnerassigned`: Include leads where partner is assigned to current user
+  ///   - `partnerassigned`: Include leads assigned to a partner (`partner_assigned_id` set)
   ///   - `userId`: Current user's ID (required for ownership filters)
   ///
   /// Returns: Domain list or `[]` if no filters applied
@@ -43,7 +43,7 @@ class CustomFilters {
     }
     if (partnerassigned) {
       leadfilters.add('|');
-      leadfilters.add(["partner_assigned_id.user_id", "=", userId]);
+      leadfilters.add(["partner_assigned_id", "!=", false]);
     }
 
     if (leadfilters.length > 2) {
@@ -127,7 +127,7 @@ class CustomFilters {
   ///   - `pipelinefilters`: Main switch
   ///   - `isPipeline`: Filter by current user's assigned opportunities
   ///   - `unAssigned`: Include unassigned opportunities
-  ///   - `partnerassigned`: Include opportunities where partner is assigned to user
+  ///   - `partnerassigned`: Include opportunities assigned to a partner (`partner_assigned_id` set)
   ///   - `opeopportunity`: Include only open/active opportunities (`probability < 100`)
   ///   - `userId`: Current user's ID
   ///
@@ -157,7 +157,10 @@ class CustomFilters {
       if (partnerassigned) {
         filterspipeline.add('|');
 
-        filterspipeline.add(["partner_assigned_id.user_id", "=", userId]);
+        // Records handed to a partner (reseller), as the label says. This
+        // used Odoo's "My Assigned Partners" domain instead, which only
+        // matches partners whose own salesperson is the current user.
+        filterspipeline.add(["partner_assigned_id", "!=", false]);
       }
 
       final List<dynamic> open = [];

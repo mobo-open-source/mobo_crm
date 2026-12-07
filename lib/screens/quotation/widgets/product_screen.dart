@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/mobo_inline_search_dropdown.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotebuilder_provider.dart';
@@ -31,16 +33,18 @@ import 'package:provider/provider.dart';
 /// MainScreen();
 /// ```
 class MainScreen extends StatefulWidget {
-  /// Creates a MainScreen widget.
   const MainScreen({super.key});
 
   @override
   State<MainScreen> createState() => _MainScreenState();
 }
 
+/// State for [MainScreen]; builds the "Products" card with the product picker
+/// and the order lines.
 class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Consumer4<OdooClientManager, QuotationFormProvider,
         QuoteBuilderProvider, QuotationViewProvider>(
       builder: (context, clientprovider, provider, quotebuilderprovider,
@@ -60,7 +64,7 @@ class _MainScreenState extends State<MainScreen> {
                 children: [
                   HugeIcon(
                     icon: HugeIcons.strokeRoundedShoppingBasket01,
-                    color: Colors.grey[700]!,
+                    color: isDark ? Colors.grey[400]! : Colors.grey[700]!,
                     size: 22,
                   ),
                   const SizedBox(width: 10),
@@ -69,31 +73,33 @@ class _MainScreenState extends State<MainScreen> {
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
-                      color: Colors.grey[900],
+                      color: isDark ? Colors.grey[300] : Colors.grey[900],
                       letterSpacing: -0.3,
                     ),
                   ),
                 ],
               ),
             ),
-            Divider(height: 1, color: Colors.grey[200], indent: 16, endIndent: 16),
+            Divider(
+                height: 1,
+                color: isDark ? Colors.grey[700] : Colors.grey[200],
+                indent: 16,
+                endIndent: 16),
             if (provider.isEdit && provider.isAbsorbed == false) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      "Search Product to Add",
-                      style: TextStyle(
-                        fontWeight: FontWeight.w500,
-                        fontSize: 14,
-                        color: Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    GestureDetector(
-                      onTap: () {
+                    const FieldLabel("Add Product"),
+                    const SizedBox(height: 10),
+                    MoboInlineSearchDropdown<dynamic>(
+                      hintText: 'Search products...',
+                      leadingIcon: HugeIcons.strokeRoundedPackage,
+                      clearOnSelect: true,
+                      emptyText: 'No products found',
+                      items: clientprovider.allproducts,
+                      onOpen: () {
                         if (clientprovider.allproducts.isEmpty) {
                           clientprovider.getFullProductData(
                             clientprovider.client!,
@@ -101,49 +107,21 @@ class _MainScreenState extends State<MainScreen> {
                             context,
                           );
                         }
-                        provider.showAddProductBottomSheet(
-                          null,
-                          false,
-                          context,
-                          clientprovider.client!,
-                          clientprovider.currentsession!,
-                        );
                       },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 16,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xffF8FAFB),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey[200]!),
-                        ),
-                        child: Row(
-                          children: [
-                            HugeIcon(
-                              icon: HugeIcons.strokeRoundedPackage,
-                              color: Colors.grey[500]!,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                "Search products...",
-                                style: TextStyle(
-                                  color: Colors.grey[500],
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ),
-                            HugeIcon(
-                              icon: HugeIcons.strokeRoundedArrowDown01,
-                              color: Colors.grey[500]!,
-                              size: 16,
-                            ),
-                          ],
-                        ),
+                      titleBuilder: (p) => p['name'] ?? 'No Name',
+                      subtitleBuilder: (p) =>
+                          p['default_code'] is String &&
+                                  (p['default_code'] as String).isNotEmpty
+                              ? 'SKU: ${p['default_code']}'
+                              : null,
+                      searchTextBuilder: (p) =>
+                          p['default_code'] is String ? p['default_code'] : null,
+                      isItemSelected: (p) => provider.productlinedata
+                          .any((line) => line.id == p['id']),
+                      onChanged: (product) => provider.addProductLineFromProduct(
+                        product,
+                        clientprovider.client!,
+                        clientprovider.currentsession!,
                       ),
                     ),
                   ],
@@ -169,7 +147,8 @@ class _MainScreenState extends State<MainScreen> {
 
 /// OptionalProductScreen widget displays and manages optional products for a quotation.
 ///
-/// This screen is only visible if the "Sales" module is installed (`isSaleInstalled == true`).
+/// This screen is only visible if the "Sales" module is installed
+/// (`isSaleInstalled == true`).
 /// It provides UI to add optional products, view existing optional products, and handle
 /// the case when no optional products exist.
 ///
@@ -187,19 +166,17 @@ class _MainScreenState extends State<MainScreen> {
 /// OptionalProductScreen();
 /// ```
 class OPtionalProductScreen extends StatelessWidget {
-  /// Creates an OptionalProductScreen widget.
   const OPtionalProductScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenHeight = MediaQuery.of(context).size.height;
     final isSmall = screenHeight < 700;
     final headerPad = isSmall ? 12.0 : 18.0;
     final headerFontSize = isSmall ? 16.0 : 18.0;
     final sectionPadV = isSmall ? 10.0 : 16.0;
     final sectionPadH = isSmall ? 12.0 : 16.0;
-    final labelFontSize = isSmall ? 13.0 : 14.0;
-    final searchFieldPadV = isSmall ? 12.0 : 16.0;
 
     return Consumer4<OdooClientManager, QuotationFormProvider,
         QuoteBuilderProvider, QuotationViewProvider>(
@@ -220,7 +197,7 @@ class OPtionalProductScreen extends StatelessWidget {
                     children: [
                       HugeIcon(
                         icon: HugeIcons.strokeRoundedPackage,
-                        color: Colors.grey[700]!,
+                        color: isDark ? Colors.grey[400]! : Colors.grey[700]!,
                         size: isSmall ? 18.0 : 22.0,
                       ),
                       SizedBox(width: isSmall ? 8.0 : 10.0),
@@ -229,14 +206,18 @@ class OPtionalProductScreen extends StatelessWidget {
                         style: TextStyle(
                           fontSize: headerFontSize,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey[900],
+                          color: isDark ? Colors.grey[300] : Colors.grey[900],
                           letterSpacing: -0.3,
                         ),
                       ),
                     ],
                   ),
                 ),
-                Divider(height: 1, color: Colors.grey[200], indent: 16, endIndent: 16),
+                Divider(
+                    height: 1,
+                    color: isDark ? Colors.grey[700] : Colors.grey[200],
+                    indent: 16,
+                    endIndent: 16),
                 if (provider.isEdit) ...[
                   Padding(
                     padding: EdgeInsets.fromLTRB(
@@ -244,69 +225,38 @@ class OPtionalProductScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          "Search Product to Add",
-                          style: TextStyle(
-                            fontWeight: FontWeight.w500,
-                            fontSize: labelFontSize,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                        SizedBox(height: isSmall ? 6.0 : 8.0),
-                        GestureDetector(
-                          onTap: () async {
+                        const FieldLabel("Add Optional Product"),
+                        const SizedBox(height: 10),
+                        MoboInlineSearchDropdown<dynamic>(
+                          hintText: 'Search products...',
+                          leadingIcon: HugeIcons.strokeRoundedPackage,
+                          clearOnSelect: true,
+                          emptyText: 'No products found',
+                          items: clientprovider.allproducts,
+                          onOpen: () {
                             if (clientprovider.allproducts.isEmpty) {
-                              await clientprovider.getFullProductData(
+                              clientprovider.getFullProductData(
                                 clientprovider.client!,
                                 clientprovider.currentsession!,
                                 context,
-                              );
-                            }
-                            if (context.mounted) {
-                              provider.showAddOptionalProductBottomSheet(
-                                null,
-                                false,
-                                context,
-                                clientprovider.client!,
-                                clientprovider.currentsession!,
                               );
                             }
                           },
-                          child: Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: sectionPadH,
-                              vertical: searchFieldPadV,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xffF8FAFB),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey[200]!),
-                            ),
-                            child: Row(
-                              children: [
-                                HugeIcon(
-                                  icon: HugeIcons.strokeRoundedPackage,
-                                  color: Colors.grey[500]!,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    "Search products...",
-                                    style: TextStyle(
-                                      color: Colors.grey[500],
-                                      fontSize: isSmall ? 13.0 : 15.0,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ),
-                                HugeIcon(
-                                  icon: HugeIcons.strokeRoundedArrowDown01,
-                                  color: Colors.grey[500]!,
-                                  size: 16,
-                                ),
-                              ],
-                            ),
+                          titleBuilder: (p) => p['name'] ?? 'No Name',
+                          subtitleBuilder: (p) =>
+                              p['default_code'] is String &&
+                                      (p['default_code'] as String).isNotEmpty
+                                  ? 'SKU: ${p['default_code']}'
+                                  : null,
+                          searchTextBuilder: (p) => p['default_code'] is String
+                              ? p['default_code']
+                              : null,
+                          isItemSelected: (p) => provider.optionalProductData
+                              .any((item) => item['product_id'] == p['id']),
+                          onChanged: (product) =>
+                              provider.addOptionalProductFromProduct(
+                            product,
+                            clientprovider.client!,
                           ),
                         ),
                       ],
@@ -333,7 +283,7 @@ class OPtionalProductScreen extends StatelessWidget {
                       style: TextStyle(
                           fontSize: isSmall ? 13.0 : 14.0,
                           fontWeight: FontWeight.w500,
-                          color: Colors.grey[600]),
+                          color: isDark ? Colors.grey[400] : Colors.grey[600]),
                       textAlign: TextAlign.center,
                     ),
                   ),

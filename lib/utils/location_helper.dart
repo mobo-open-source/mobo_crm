@@ -15,11 +15,11 @@ import 'package:permission_handler/permission_handler.dart';
 /// - Launching Google Maps
 /// - User dialogs for permission/service handling
 class LocationHelper {
-  /// Checks whether location services are enabled
-  /// and the required permissions are granted.
+  /// Checks whether location services are enabled and the app may use them.
   ///
-  /// Returns `true` if location access is available,
-  /// otherwise returns `false`.
+  /// Asks the OS for permission when it has not been decided yet. Returns
+  /// `false` when services are off, permission is denied, or it is denied
+  /// permanently (the user must then change it in the app settings).
   static Future<bool> checkLocationPermissions() async {
     bool serviceEnabled;
     LocationPermission permission;
@@ -43,11 +43,10 @@ class LocationHelper {
     return true;
   }
 
-  /// Retrieves the user's current GPS position.
+  /// Retrieves the user's current GPS position with high accuracy.
   ///
-  /// Returns a [Position] if successful,
-  /// otherwise returns `null` if permission is denied
-  /// or an error occurs.
+  /// Returns `null` if permission is denied, no fix arrives within 30
+  /// seconds, or any other error occurs.
   static Future<Position?> getCurrentLocation() async {
     try {
       bool hasPermission = await checkLocationPermissions();
@@ -68,8 +67,9 @@ class LocationHelper {
 
   /// Converts latitude and longitude into a human-readable address.
   ///
-  /// Returns a formatted address string if found,
-  /// otherwise returns `null`.
+  /// Joins street, locality, administrative area and country with commas,
+  /// skipping empty parts. Returns `null` when nothing is found or geocoding
+  /// fails.
   static Future<String?> getAddressFromCoordinates(
       double latitude, double longitude) async {
     try {
@@ -105,8 +105,9 @@ class LocationHelper {
 
   /// Converts a human-readable address into GPS coordinates.
   ///
-  /// Returns a [Position] object if successful,
-  /// otherwise returns `null`.
+  /// Returns a [Position] holding only latitude and longitude (the other
+  /// fields are zero and the timestamp is now), or `null` if the address
+  /// cannot be resolved.
   static Future<Position?> getCoordinatesFromAddress(String address) async {
     try {
       List<Location> locations = await locationFromAddress(address);
@@ -132,7 +133,8 @@ class LocationHelper {
 
   /// Opens Google Maps externally at the specified coordinates.
   ///
-  /// Shows an error snackbar if the map cannot be launched.
+  /// Shows an error snackbar if the map cannot be launched. The optional
+  /// [label] is accepted but not used.
   static Future<void> launchGoogleMaps(
       BuildContext context, double latitude, double longitude,
       {String? label}) async {
@@ -159,8 +161,8 @@ class LocationHelper {
   /// Displays a dialog informing the user that
   /// location permission is required.
   ///
-  /// Returns `true` if the user chooses to open settings,
-  /// otherwise `false`.
+  /// Returns `true` if the user chooses to open settings (the app settings
+  /// page is then opened), otherwise `false`.
   static Future<bool> showLocationPermissionDialog(BuildContext context) async {
     return await showDialog<bool>(
           context: context,
@@ -234,8 +236,8 @@ class LocationHelper {
   /// Displays a dialog informing the user that
   /// location services are disabled.
   ///
-  /// Returns `true` if the user chooses to open
-  /// device location settings.
+  /// Returns `true` if the user chooses to open the device location settings
+  /// (which are then opened), otherwise `false`.
   static Future<bool> showLocationServiceDialog(BuildContext context) async {
     return await showDialog<bool>(
           context: context,

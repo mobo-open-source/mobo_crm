@@ -9,9 +9,12 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import '../../core/company/session/company_session_manager.dart';
+import '../../utils/app_theme.dart';
 
-/// A full-screen page that reflects the exact structural layout of the
-/// Sales OS Sales Order form view for displaying activity details.
+/// Full-screen detail page for one `mail.activity`.
+///
+/// Shows a summary card with the state badge and three tabs (details, notes,
+/// contact). The app bar offers editing, marking done and cancelling.
 class ActivityDetailsScreen extends StatefulWidget {
   final Map<String, dynamic> activity;
   final String activityType;
@@ -23,10 +26,14 @@ class ActivityDetailsScreen extends StatefulWidget {
   State<ActivityDetailsScreen> createState() => _ActivityDetailsScreenState();
 }
 
+/// State for [ActivityDetailsScreen]; keeps a mutable copy of the activity so edits show immediately.
 class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     with SingleTickerProviderStateMixin {
+  /// Controls the details / notes / contact tab view.
   late TabController _tabController;
+  /// Index of the tab currently shown, kept in sync with the swipe animation.
   int _selectedTabIndex = 0;
+  /// Local copy of the activity map, updated after a successful edit.
   late Map<String, dynamic> _activity;
 
   @override
@@ -37,6 +44,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     _tabController.animation!.addListener(_onTabAnimation);
   }
 
+  /// Updates [_selectedTabIndex] while the tab view animates between tabs.
   void _onTabAnimation() {
     if (!mounted) return;
     final newIndex = _tabController.animation!.value.round();
@@ -52,6 +60,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     super.dispose();
   }
 
+  /// Returns the title for the summary card: the activity `summary`, else the activity type name, else `Activity`.
   String _getDisplaySummary() {
     final summary = _activity['summary'];
     if (summary == null ||
@@ -69,19 +78,21 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     return summary.toString();
   }
 
+  /// Returns the badge colour for an activity state (`overdue`, `today`, `planned`); grey for anything else.
   Color getActivityStateColor(String activityState) {
     switch (activityState) {
       case 'overdue':
-        return Colors.red;
+        return StatusColors.statusRed;
       case 'today':
-        return Colors.orange;
+        return StatusColors.statusOrange;
       case 'planned':
-        return const Color(0xFF43B75D);
+        return StatusColors.statusGreen;
       default:
-        return Colors.grey;
+        return StatusColors.statusGrey;
     }
   }
 
+  /// Returns the badge label for an activity state; unknown states are shown as `Planned`.
   String getActivityStateValue(String activityState) {
     switch (activityState) {
       case 'overdue':
@@ -152,7 +163,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
               final provider =
                   Provider.of<ActivitiesMainProvider>(context, listen: false);
               final client = await CompanySessionManager.getClientEnsured();
-              if (mounted) {
+              if (context.mounted) {
                 provider.showEditActivityDialog(
                   context, _activity, client,
                   onSaved: (data) {
@@ -188,13 +199,9 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
             },
           ),
           PopupMenuButton<String>(
+            position: PopupMenuPosition.under,
             padding: EdgeInsets.zero,
             splashRadius: 14,
-            color: isDark ? Colors.grey[900] : Colors.white,
-            elevation: 8,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
             child: SizedBox(
               width: 24,
               height: 24,
@@ -206,50 +213,25 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
                 ),
               ),
             ),
-            itemBuilder: (context) => [
-              PopupMenuItem<String>(
-                value: 'mark_done',
-                child: Row(
-                  children: [
-                    const Icon(
-                      HugeIcons.strokeRoundedCheckmarkCircle01,
-                      color: Colors.green,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Mark as Done',
-                      style: TextStyle(
-                        color: isDark ? Colors.white : Colors.black87,
-                        fontWeight: FontWeight.w500,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
+            itemBuilder: (context) {
+              final itemTextColor = isDark ? Colors.white : Colors.black87;
+              return [
+                PopupMenuItem<String>(
+                  value: 'mark_done',
+                  child: Text(
+                    'Mark as Done',
+                    style: TextStyle(color: itemTextColor),
+                  ),
                 ),
-              ),
-              PopupMenuItem<String>(
-                value: 'cancel',
-                child: Row(
-                  children: [
-                    const Icon(
-                      HugeIcons.strokeRoundedCancelCircle,
-                      color: Colors.red,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Cancel',
-                      style: TextStyle(
-                        color: isDark ? Colors.white : Colors.black87,
-                        fontWeight: FontWeight.w500,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
+                const PopupMenuItem<String>(
+                  value: 'cancel',
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(color: StatusColors.statusRed),
+                  ),
                 ),
-              ),
-            ],
+              ];
+            },
             onSelected: (value) async {
               final provider =
                   Provider.of<ActivitiesMainProvider>(context, listen: false);
@@ -258,18 +240,18 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
               if (value == 'mark_done') {
                 try {
                   await provider.markActivityDone(client, _activity);
-                  if (mounted) {
+                  if (context.mounted) {
                     CustomSnackbar.showSuccess(
                         context, 'Activity marked as done');
                     Navigator.pop(context);
                   }
                 } catch (e) {
-                  if (mounted) {
+                  if (context.mounted) {
                     CustomSnackbar.showError(context, 'Failed to mark done');
                   }
                 }
               } else if (value == 'cancel') {
-                if (mounted) {
+                if (context.mounted) {
                   provider.showDeleteConfirmation(
                       _activity, client, context);
                 }
@@ -291,11 +273,11 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
                       padding: EdgeInsets.all(16),
                       margin: const EdgeInsets.only(bottom: 24),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: isDark ? Colors.grey[900] : Colors.white,
                         borderRadius: BorderRadius.circular(16),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.06),
+                            color: Colors.black.withValues(alpha: 0.06),
                             blurRadius: 12,
                             offset: const Offset(0, 4),
                           ),
@@ -318,22 +300,10 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: getActivityStateColor(activityState)
-                                      .withValues(alpha: 0.05),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  getActivityStateValue(activityState),
-                                  style: TextStyle(
-                                    color: getActivityStateColor(activityState),
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                              StatusColors.buildStatusBadge(
+                                getActivityStateValue(activityState),
+                                getActivityStateColor(activityState),
+                                isDark: isDark,
                               ),
                             ],
                           ),
@@ -379,23 +349,23 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
                             children: [
                               _buildCommunicationButton(
                                 icon: HugeIcons.strokeRoundedCall,
-                                color: Colors.blue,
+                                color: StatusColors.statusBlue,
                                 onTap: () => _makePhoneCall(contactPhone),
                               ),
                               _buildCommunicationButton(
                                 icon: HugeIcons.strokeRoundedMessage01,
-                                color: Colors.orange,
+                                color: StatusColors.statusOrange,
                                 onTap: () => _sendSMS(contactPhone, "Hello"),
                               ),
                               _buildCommunicationButton(
                                 icon: HugeIcons.strokeRoundedWhatsapp,
-                                color: Colors.green,
+                                color: StatusColors.statusGreen,
                                 onTap: () =>
                                     _openWhatsAppChat(contactPhone, "Hello"),
                               ),
                               _buildCommunicationButton(
                                 icon: HugeIcons.strokeRoundedMail02,
-                                color: Colors.red,
+                                color: StatusColors.statusRed,
                                 onTap: () => _sendEmail(contactEmail),
                               ),
                             ],
@@ -426,7 +396,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
                           BoxShadow(
                             color: isDark
                                 ? Colors.black26
-                                : Colors.black.withOpacity(0.05),
+                                : Colors.black.withValues(alpha: 0.05),
                             blurRadius: 16,
                             spreadRadius: 2,
                             offset: const Offset(0, 6),
@@ -457,6 +427,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
+  /// Builds one pill-style tab selector that switches [_tabController] to [index].
   Widget _buildTabItem(String text, int index, bool isDark) {
     final isSelected = _selectedTabIndex == index;
     return GestureDetector(
@@ -495,6 +466,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
+  /// Builds a centred Lottie animation [lottie] with a [title] and optional [subtitle], scrollable so pull-to-refresh still works.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -541,6 +513,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
+  /// Builds the "No notes available" empty state for the notes tab.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return _buildCenteredLottie(
@@ -550,6 +523,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
+  /// Builds the details tab: a bordered field / value table with the reference id, related model, creation date and activity type.
   Widget _buildDetailsTab(bool isDark) {
     final borderColor = isDark ? Colors.grey[700]! : Colors.grey[300]!;
     final headerBg =
@@ -648,6 +622,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
+  /// Builds the notes tab, showing the activity `note` as plain text or an empty state when it has none.
   Widget _buildNotesTab(bool isDark) {
     final note = _activity['note'];
 
@@ -668,6 +643,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
+  /// Builds the contact tab: a bordered field / value table with the contact's name, phone and email, skipping missing values.
   Widget _buildContactTab(bool isDark) {
     final activity = _activity;
     final contactName = activity['contact_name']?.toString();
@@ -767,6 +743,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
+  /// Builds a round tinted icon button that runs [onTap].
   Widget _buildCommunicationButton({
     required IconData icon,
     required Color color,
@@ -778,7 +755,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
+          color: color.withValues(alpha: 0.1),
           shape: BoxShape.circle,
         ),
         child: Icon(icon, color: color, size: 24),
@@ -786,6 +763,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
+  /// Builds the rounded white card that holds a tab's [children].
   Widget _buildProfessionalCard({
     required bool isDark,
     required List<Widget> children,
@@ -797,7 +775,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -810,38 +788,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     );
   }
 
-  Widget _buildDetailRow(String label, String value, bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120,
-            child: Text(
-              label,
-              style: TextStyle(
-                color: isDark ? Colors.grey[400] : Colors.grey[600],
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: TextStyle(
-                color: isDark ? Colors.white : Colors.black87,
-                fontSize: 14,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
+  /// Returns the plain text of the HTML [htmlString]; falls back to the input if it cannot be parsed.
   String parseHtmlString(String htmlString) {
     try {
       final document = parse(htmlString);
@@ -851,21 +798,29 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
     }
   }
 
+  /// Opens the phone dialer for [phoneNumber]; does nothing when it is null or empty.
   Future<void> _makePhoneCall(String? phoneNumber) async {
     if (phoneNumber == null || phoneNumber.isEmpty) return;
     await launchUrlString('tel:$phoneNumber');
   }
 
+  /// Opens the SMS app for [phoneNumber] with [message] prefilled; does nothing when the number is null or empty.
   Future<void> _sendSMS(String? phoneNumber, String message) async {
     if (phoneNumber == null || phoneNumber.isEmpty) return;
     await launchUrlString('sms:$phoneNumber?body=$message');
   }
 
+  /// Opens a WhatsApp chat with [phoneNumber] and [message] prefilled in the external app; does nothing when the number is null or empty.
   Future<void> _openWhatsAppChat(String? phoneNumber, String message) async {
     if (phoneNumber == null || phoneNumber.isEmpty) return;
-    await launchUrlString('https://wa.me/$phoneNumber?text=$message');
+    final uri = Uri.parse(
+        'https://wa.me/$phoneNumber?text=${Uri.encodeComponent(message)}');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
   }
 
+  /// Opens the mail app addressed to [email]; does nothing when it is null or empty.
   Future<void> _sendEmail(String? email) async {
     if (email == null || email.isEmpty) return;
     await launchUrl(Uri.parse("mailto:$email"));
@@ -874,6 +829,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
 
 /// Convenience helper for building an [ElevatedButton] from a [ButtonStyle].
 extension ElevatedButtonExtension on ButtonStyle {
+  /// Builds an [ElevatedButton] styled with this [ButtonStyle].
   Widget contentBuilder(
       {required Widget child, required VoidCallback? onPressed}) {
     return ElevatedButton(

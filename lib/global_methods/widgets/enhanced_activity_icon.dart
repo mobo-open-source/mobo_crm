@@ -5,6 +5,7 @@ import 'package:mobo_crm/global_methods/utils/activity_utils.dart';
 import 'package:mobo_crm/global_methods/widgets/activity_icon.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/providers/activity_provider.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
 import 'package:provider/provider.dart';
 
 /// Enhanced, interactive activity indicator with badge count, color-coded state,
@@ -20,14 +21,31 @@ import 'package:provider/provider.dart';
 ///
 /// Used in Kanban tiles, list views, detail screens, etc. to show activity status.
 class EnhancedActivityIcon extends StatefulWidget {
+  /// Id of the record (`res_id`) whose activities are shown and scheduled.
   final int resId;
+
+  /// Odoo model name (`res_model`) of the record, e.g. `crm.lead`.
   final String resModel;
+
+  /// Display name of the record, passed to the activity overlay as its title.
   final String recordName;
+
+  /// Type of the record's next activity; with [activityState] it selects the icon, otherwise a calendar icon is shown.
   final String? activityType;
+
+  /// State of the next activity (`planned`, `today`, `overdue`); both this and [activityType] must be set to show the typed icon.
   final String? activityState;
+
+  /// Whether to fetch the activity counts and overlay the total/overdue badges.
   final bool showBadge;
+
+  /// Glyph size in logical pixels.
   final double size;
+
+  /// Radius of the circular box around the glyph; also sizes the loading spinner.
   final double radius;
+
+  /// Called after the activity overlay changes an activity, so the host can refresh its data.
   final VoidCallback? onActivityChanged;
 
   const EnhancedActivityIcon({
@@ -47,10 +65,12 @@ class EnhancedActivityIcon extends StatefulWidget {
   State<EnhancedActivityIcon> createState() => _EnhancedActivityIconState();
 }
 
+/// State for [EnhancedActivityIcon]: loads the activity counts and opens the overlay on tap.
 class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
-  /// Map of activity counts: {'total': int, 'overdue': int, 'today': int, ...}
+  /// Activity counts keyed by `total`, `overdue` and `today`; null until loaded or if the request failed.
   Map<String, int>? _activityCount;
 
+  /// Whether the activity count request is in flight (shows a spinner in place of the icon).
   bool _isLoading = false;
 
   @override
@@ -61,7 +81,7 @@ class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
     }
   }
 
-  /// Fetches activity counts from Odoo via ActivityProvider
+  /// Fetches the activity counts for the record from Odoo via `ActivityProvider`.
   Future<void> _loadActivityCount() async {
     if (!mounted) return;
 
@@ -95,7 +115,7 @@ class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
     }
   }
 
-  /// Opens the compact activity overlay and refreshes count on close
+  /// Opens the compact activity overlay and refreshes the count when it reports a change.
   void _showActivityOverlay() {
     CompactActivityOverlayHelper.showActivityOverlay(
       context: context,
@@ -114,7 +134,7 @@ class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
     );
   }
 
-  /// Determines badge background color based on urgency
+  /// Returns the badge colour by urgency: red when anything is overdue, orange when due today, otherwise green.
   Color _getBadgeColor() {
     if (_activityCount == null) return Colors.grey;
 
@@ -126,7 +146,7 @@ class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
     return Colors.green;
   }
 
-  /// Formats badge text (capped at '99+')
+  /// Returns the badge text: the total count, capped at `99+`.
   String _getBadgeText() {
     if (_activityCount == null) return '';
 
@@ -135,7 +155,7 @@ class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
     return total.toString();
   }
 
-  /// Builds the main activity icon (with fallback logic)
+  /// Builds the main icon: the typed [ActivityIcon] when a type and state are known, otherwise a calendar icon coloured by urgency.
   Widget _buildActivityIcon() {
     if (widget.activityType != null && widget.activityState != null) {
       return ActivityIcon(
@@ -146,7 +166,9 @@ class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
       );
     }
 
-    Color iconColor = Colors.grey;
+    // With no activity to show, the calendar is the way to add one, so it is
+    // Mobo like the app's other add actions.
+    Color iconColor = AppTheme.primaryColor;
     IconData iconData = HugeIcons.strokeRoundedCalendar03;
 
     if (_activityCount != null) {
@@ -155,7 +177,7 @@ class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
       final total = _activityCount!['total'] ?? 0;
 
       if (total == 0) {
-        iconColor = Colors.grey[400]!;
+        iconColor = AppTheme.primaryColor;
         iconData = HugeIcons.strokeRoundedCalendar03;
       } else if (overdue > 0) {
         iconColor = Colors.red;
@@ -264,13 +286,25 @@ class _EnhancedActivityIconState extends State<EnhancedActivityIcon> {
 ///
 /// Used in Kanban tiles, list views, or any place where you have a raw record map.
 class KanbanActivityIcon extends StatelessWidget {
+  /// Odoo record map the activity id, model, name, type and state are read from.
   final Map<dynamic, dynamic> record;
+
+  /// Called after the activity overlay changes an activity.
   final VoidCallback? onActivityChanged;
+
+  /// Glyph size, as [EnhancedActivityIcon.size].
+  final double size;
+
+  /// Half the icon's box, as [EnhancedActivityIcon.radius]; `size / 2` lets
+  /// the glyph fill the box so it lines up with text beside or above it.
+  final double radius;
 
   const KanbanActivityIcon({
     super.key,
     required this.record,
     this.onActivityChanged,
+    this.size = 17,
+    this.radius = 14,
   });
 
   @override
@@ -292,6 +326,8 @@ class KanbanActivityIcon extends StatelessWidget {
       activityType: activityInfo['type'],
       activityState: activityState,
       showBadge: false,
+      size: size,
+      radius: radius,
       onActivityChanged: onActivityChanged,
     );
   }
@@ -307,9 +343,16 @@ class KanbanActivityIcon extends StatelessWidget {
 ///
 /// Used in list tiles, detail views, or next to record names.
 class ActivityCounter extends StatefulWidget {
+  /// Id of the record (`res_id`) whose activities are counted.
   final int resId;
+
+  /// Odoo model name (`res_model`) of the record.
   final String resModel;
+
+  /// Style for the count; its colour is overridden by the urgency colour.
   final TextStyle? textStyle;
+
+  /// Whether to show the calendar icon before the count.
   final bool showIcon;
 
   const ActivityCounter({
@@ -324,8 +367,12 @@ class ActivityCounter extends StatefulWidget {
   State<ActivityCounter> createState() => _ActivityCounterState();
 }
 
+/// State for [ActivityCounter]: fetches the counts once on init.
 class _ActivityCounterState extends State<ActivityCounter> {
+  /// Counts keyed by `total`, `overdue` and `today`; null until loaded or if the request failed.
   Map<String, int>? _activityCount;
+
+  /// Whether the first fetch is still running (shows a spinner).
   bool _isLoading = true;
 
   @override
@@ -334,7 +381,7 @@ class _ActivityCounterState extends State<ActivityCounter> {
     _loadActivityCount();
   }
 
-  /// Fetches activity counts from Odoo
+  /// Fetches the activity counts for the record from Odoo.
   Future<void> _loadActivityCount() async {
     if (!mounted) return;
 

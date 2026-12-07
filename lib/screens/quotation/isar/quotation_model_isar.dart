@@ -9,36 +9,61 @@ part 'quotation_model_isar.g.dart';
 /// activity info, and currency.
 @collection
 class QuotationModelIsar {
+  /// Local Isar auto-increment primary key.
   Id id = Isar.autoIncrement;
+  /// Odoo `sale.order` record id.
   int? serverId;
+  /// Order reference (`name`), for example `S00012`.
   String? name;
+  /// Order state (`draft`, `sent`, `sale`, `done`, `cancel`).
   String? state;
 
+  /// Customer id taken from `partner_id`.
   int? partnerId;
+  /// Customer display name taken from `partner_id`.
   String? partnerName;
 
+  /// Order total including tax (`amount_total`).
   double? amountTotal;
+  /// Tax amount (`amount_tax`).
   double? amountTax;
+  /// Untaxed amount (`amount_untaxed`).
   double? amountUntaxed;
+  /// Currency rate applied to the order (`currency_rate`).
   double? currencyRate;
+  /// Prepayment percentage (`prepayment_percent`).
   double? prepaymentPercent;
 
+  /// Order date (`date_order`) normalised to `yyyy-MM-dd`.
   String? dateOrder;
+  /// Invoicing status (`invoice_status`), such as `to invoice` or `invoiced`.
   String? invoiceStatus;
 
+  /// Salesperson id taken from `user_id`.
   int? userId;
+  /// Salesperson display name taken from `user_id`.
   String? userName;
 
+  /// Id of the next activity's type (`activity_type_id`).
   int? activityTypeId;
+  /// Display name of the next activity's type.
   String? activityTypeName;
 
+  /// Deadline state of the next activity (`activity_state`), for example
+  /// `overdue` or `today`.
   String? activityState;
+  /// Id of the user assigned to the next activity (`activity_user_id`).
   int? activityUserId;
+  /// Display name of the user assigned to the next activity.
   String? activityUserName;
+  /// Summary text of the next activity (`activity_summary`).
   String? activitySummary;
+  /// Deadline of the next activity (`activity_date_deadline`) as `yyyy-MM-dd`.
   String? activityDateDeadline;
 
+  /// Currency id taken from `currency_id`.
   int? currencyId;
+  /// Currency display name taken from `currency_id`.
   String? currencyname;
 
   QuotationModelIsar();
@@ -104,10 +129,14 @@ class QuotationModelIsar {
 /// Represents a currency symbol stored in Isar.
 @collection
 class CurrencySymbolIsar {
+  /// Local Isar auto-increment primary key.
   Id id = Isar.autoIncrement;
 
+  /// Odoo `res.currency` record id.
   int? currencyId;
+  /// Currency symbol, for example `$`.
   String? symbol;
+  /// Currency name, for example `USD`.
   String? name;
 
   CurrencySymbolIsar();

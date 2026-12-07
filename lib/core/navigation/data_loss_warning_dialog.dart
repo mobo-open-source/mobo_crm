@@ -36,8 +36,7 @@ class DataLossWarningDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    /// Primary color adapts for dark mode contrast
-    final primaryColor = isDark ? Colors.white : AppStyle.primaryColor;
+    final primaryColor = AppStyle.primaryColor;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -47,21 +46,21 @@ class DataLossWarningDialog extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            /// Warning Icon Container
             Container(
               decoration: BoxDecoration(
                 color: isDark ? primaryColor : primaryColor.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               padding: const EdgeInsets.all(16),
+              // White on the solid Mobo disc of dark mode, as anything on a
+              // Mobo fill.
               child: Icon(
                 HugeIcons.strokeRoundedAlert02,
-                color: isDark ? Colors.black : primaryColor,
+                color: isDark ? Colors.white : primaryColor,
                 size: 32,
               ),
             ),
             const SizedBox(height: 20),
-            /// Title Text
             Text(
               title,
               style: TextStyle(
@@ -71,7 +70,6 @@ class DataLossWarningDialog extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            /// Message Text
             Text(
               message,
               textAlign: TextAlign.center,
@@ -81,10 +79,8 @@ class DataLossWarningDialog extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 24),
-            /// Action Buttons Row
             Row(
               children: [
-                /// Cancel Button (Stay / Keep Editing)
                 Expanded(
                   child: TextButton(
                     style: TextButton.styleFrom(
@@ -106,7 +102,6 @@ class DataLossWarningDialog extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                /// Confirm Button (Leave / Discard)
                 Expanded(
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
@@ -121,9 +116,9 @@ class DataLossWarningDialog extends StatelessWidget {
                     onPressed: () => Navigator.pop(context, true),
                     child: Text(
                       confirmText,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 14,
-                        color: isDark ? Colors.black : Colors.white,
+                        color: Colors.white,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -156,7 +151,7 @@ class DataLossWarningDialog extends StatelessWidget {
   }) {
     return showDialog<bool>(
       context: context,
-      /// Prevents closing dialog by tapping outside
+      // Prevents closing the dialog by tapping outside it.
       barrierDismissible: false,
       builder: (_) => DataLossWarningDialog(
         title: title,

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/invoice/services/invoice_service.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
@@ -33,21 +32,30 @@ import '../../utils/snackbar.dart';
 /// - [invoiceId] to identify the invoice
 /// - [client] active Odoo RPC client instance
 class InvoiceDetailScreen extends StatefulWidget {
+  /// Id of the `account.move` record to display.
   final int invoiceId;
+  /// Active Odoo RPC client; network calls in this screen go through [CompanySessionManager] instead.
   final OdooClient client;
 
-  const InvoiceDetailScreen({required this.invoiceId, required this.client});
+  const InvoiceDetailScreen({super.key, required this.invoiceId, required this.client});
 
   @override
-  _InvoiceDetailScreenState createState() => _InvoiceDetailScreenState();
+  State<InvoiceDetailScreen> createState() => _InvoiceDetailScreenState();
 }
 
+/// State for [InvoiceDetailScreen]: loads the invoice, runs state transitions and builds the PDF.
 class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
+  /// `account.move` record being displayed; null until the first load completes.
   Map<String, dynamic>? invoiceData;
+  /// `account.move.line` records of the invoice (at most 100).
   List<Map<String, dynamic>> invoiceLines = [];
+  /// Whether the invoice is being loaded; shows the skeleton instead of content.
   bool isLoading = true;
+  /// Whether a state transition (post, cancel, reset) is running; shows a blocking overlay.
   bool isProcessing = false;
+  /// `res.partner` record of the invoice customer, used for the address block; null when unavailable.
   Map<String, dynamic>? invoicePartnerData;
+  /// Currency symbol of the invoice (`res.currency`), prefixed to every amount; defaults to a placeholder until loaded.
   String currencySymbol = ' 24';
 
   @override
@@ -160,9 +168,9 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
             invoiceLines = List<Map<String, dynamic>>.from(lineResponse);
           });
         }
-      } else {}
+      }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ErrorHandlerCustom.handleError(context, e);
       }
     } finally {
@@ -225,13 +233,13 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
       setState(() => isProcessing = true);
 
       await InvoiceService().postInvoice(widget.invoiceId);
-      if (context.mounted) {
+      if (mounted) {
         CustomSnackbar.showSuccess(context, 'Invoice posted successfully');
       }
 
       await fetchInvoiceDetails();
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ErrorHandlerCustom.handleError(context, e);
       }
     } finally {
@@ -253,13 +261,13 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
       String currentState = _formatOdooValue(invoiceData!['state']);
 
       await InvoiceService().actionCancel(widget.invoiceId, currentState);
-      if (context.mounted) {
+      if (mounted) {
         CustomSnackbar.showSuccess(context, 'Invoice cancelled successfully');
       }
 
       await fetchInvoiceDetails();
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ErrorHandlerCustom.handleError(context, e);
       }
     } finally {
@@ -292,14 +300,14 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
         },
       );
 
-      if (context.mounted) {
+      if (mounted) {
         CustomSnackbar.showSuccess(
             context, 'Invoice reset to draft successfully');
       }
 
       await fetchInvoiceDetails();
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ErrorHandlerCustom.handleError(context, e);
       }
     } finally {
@@ -307,6 +315,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     }
   }
 
+  /// Formats an Odoo value for display, returning `-` for null or `false`.
   String _formatOdooValue(dynamic value) {
     return (value == false || value == null) ? "-" : value.toString();
   }
@@ -333,7 +342,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
   /// - null / false → "-"
   /// - String
   /// - num
-  /// - Many2one list format [id, name]
+  /// - Many2one list format `[id, name]`
   String _odooToString(dynamic value) {
     if (value == null || value == false) return "-";
     if (value is String) return value;
@@ -395,6 +404,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     } catch (_) {}
   }
 
+  /// Builds the PDF page header with the optional company logo from [logoBytes] and the invoice number.
   pw.Widget _buildHeader(Uint8List? logoBytes) {
     return pw.Container(
       padding: const pw.EdgeInsets.only(bottom: 20),
@@ -482,6 +492,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds the PDF page footer showing "Page x of y" from [context].
   pw.Widget _buildFooter(pw.Context context) {
     return pw.Container(
       alignment: pw.Alignment.center,
@@ -500,6 +511,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds the PDF title banner with a status pill coloured by the invoice state.
   pw.Widget _buildInvoiceTitle() {
     return pw.Container(
       padding: const pw.EdgeInsets.symmetric(vertical: 15, horizontal: 20),
@@ -539,6 +551,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds the PDF billing block with the customer details and the invoice dates.
   pw.Widget _buildBillingSection() {
     return pw.Row(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -614,6 +627,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds the PDF table of invoice lines with description, quantity, unit price and subtotal.
   pw.Widget _buildItemsSection() {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -653,20 +667,21 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                   _buildTableCell(line['quantity']?.toString() ?? "0",
                       isCenter: true),
                   _buildTableCell(
-                      "${currencySymbol}${_odooToDouble(line['price_unit']).toStringAsFixed(2)}",
+                      "$currencySymbol${_odooToDouble(line['price_unit']).toStringAsFixed(2)}",
                       isRight: true),
                   _buildTableCell(
-                      "${currencySymbol}${_odooToDouble(line['price_subtotal']).toStringAsFixed(2)}",
+                      "$currencySymbol${_odooToDouble(line['price_subtotal']).toStringAsFixed(2)}",
                       isRight: true),
                 ],
               );
-            }).toList(),
+            }),
           ],
         ),
       ],
     );
   }
 
+  /// Builds the PDF totals box: subtotal, tax, outstanding amount and total.
   pw.Widget _buildTotalSection() {
     return pw.Row(
       mainAxisAlignment: pw.MainAxisAlignment.end,
@@ -701,6 +716,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds a `label: value` row for the PDF billing block.
   pw.Widget _buildDetailRow(String label, String value) {
     return pw.Padding(
       padding: const pw.EdgeInsets.only(bottom: 6),
@@ -732,6 +748,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds a header cell of the PDF items table.
   pw.Widget _buildTableHeader(String text) {
     return pw.Container(
       padding: const pw.EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -746,6 +763,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds a body cell of the PDF items table, aligned according to [isCenter] and [isRight].
   pw.Widget _buildTableCell(String text,
       {bool isFirst = false, bool isCenter = false, bool isRight = false}) {
     return pw.Container(
@@ -764,6 +782,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds a label and currency-formatted amount row for the PDF totals box; [isBold] and [isLarge] emphasise the grand total.
   pw.Widget _buildTotalRow(String label, dynamic value,
       {bool isBold = false, bool isLarge = false}) {
     return pw.Row(
@@ -778,7 +797,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
           ),
         ),
         pw.Text(
-          "${currencySymbol}${_odooToDouble(value).toStringAsFixed(2)}",
+          "$currencySymbol${_odooToDouble(value).toStringAsFixed(2)}",
           style: pw.TextStyle(
             fontSize: isLarge ? 14 : 12,
             fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
@@ -789,6 +808,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Maps an `account.move` state to the PDF status pill colour; unknown states get orange.
   PdfColor _getStatusColor(dynamic status) {
     switch (status?.toString().toLowerCase()) {
       case 'paid':
@@ -804,6 +824,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     }
   }
 
+  /// Builds a `label: value` row for PDF content; not used by the current layout.
   pw.Widget detailRow(String label, String value) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 2),
@@ -818,6 +839,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds a label and currency-formatted amount row for PDF content; not used by the current layout.
   pw.Widget totalRow(String label, dynamic value, {bool isBold = false}) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 4),
@@ -828,7 +850,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
               style:
                   const pw.TextStyle(fontSize: 14, color: PdfColors.grey600)),
           pw.Text(
-            "${currencySymbol}${_odooToDouble(value).toStringAsFixed(2)}",
+            "$currencySymbol${_odooToDouble(value).toStringAsFixed(2)}",
             style: pw.TextStyle(
               fontSize: 16,
               fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
@@ -839,21 +861,24 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
-  static const white = Colors.white;
+  /// Grey used for secondary text on the screen.
   static const greyText = Color(0xFF616161);
+  /// Light grey used for divider lines on the screen.
   static const dividerColor = Color(0xFFE0E0E0);
 
   @override
   Widget build(BuildContext context) {
     return Consumer<OdooClientManager>(builder: (context, provider, child) {
       final state = invoiceData?['state'];
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Stack(
         children: [
           Scaffold(
-            backgroundColor: Colors.grey[50],
+            backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
             floatingActionButton: invoiceData != null && state == 'posted'
                 ? FloatingActionButton(
-                    backgroundColor: Theme.of(context).primaryColor,
+                    backgroundColor: AppTheme.primaryColor,
+                    elevation: 0,
                     onPressed: () async {
                       try {
                         await generateAndShareInvoicePdf(provider.logo);
@@ -864,25 +889,25 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                         }
                       }
                     },
-                    child: Icon(Icons.download, color: AppColors().fillColor),
+                    child: const Icon(Icons.download, color: Colors.white),
                   )
                 : null,
             appBar: AppBar(
               automaticallyImplyLeading: false,
-              title: const Text(
+              title: Text(
                 "Invoice Details",
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: 22,
-                  color: Colors.black,
+                  color: isDark ? Colors.white : Colors.black,
                 ),
               ),
-              backgroundColor: Colors.grey[50],
+              backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
               elevation: 0,
               leading: IconButton(
                 onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.arrow_back_ios_new,
-                    color: Colors.black, size: 20),
+                icon: Icon(Icons.arrow_back_ios_new,
+                    color: isDark ? Colors.white : Colors.black, size: 20),
               ),
               actions: [
                 if (state == 'draft') ...[
@@ -891,14 +916,14 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                     child: PopupMenuButton<String>(
                       padding: EdgeInsets.zero,
                       splashRadius: 14,
-                      color: Colors.white,
+                      color: isDark ? Colors.grey[850] : Colors.white,
                       elevation: 8,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                       icon: Icon(
                         Icons.more_vert,
-                        color: Colors.grey[600],
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
                         size: 22,
                       ),
                       onSelected: (value) {
@@ -915,14 +940,14 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                             children: [
                               const Icon(
                                 HugeIcons.strokeRoundedCheckmarkCircle01,
-                                color: Colors.green,
+                                color: StatusColors.statusGreen,
                                 size: 20,
                               ),
                               const SizedBox(width: 12),
                               Text(
                                 'Confirm',
                                 style: TextStyle(
-                                  color: Colors.black87,
+                                  color: isDark ? Colors.white : Colors.black87,
                                   fontWeight: FontWeight.w500,
                                   fontSize: 15,
                                 ),
@@ -936,14 +961,14 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                             children: [
                               const Icon(
                                 HugeIcons.strokeRoundedCancelCircle,
-                                color: Colors.red,
+                                color: StatusColors.statusRed,
                                 size: 20,
                               ),
                               const SizedBox(width: 12),
                               const Text(
                                 'Cancel',
                                 style: TextStyle(
-                                  color: Colors.red,
+                                  color: StatusColors.statusRed,
                                   fontWeight: FontWeight.w500,
                                   fontSize: 15,
                                 ),
@@ -962,14 +987,14 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                     child: PopupMenuButton<String>(
                       padding: EdgeInsets.zero,
                       splashRadius: 14,
-                      color: Colors.white,
+                      color: isDark ? Colors.grey[850] : Colors.white,
                       elevation: 8,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                       icon: Icon(
                         Icons.more_vert,
-                        color: Colors.grey[600],
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
                         size: 22,
                       ),
                       onSelected: (value) {
@@ -984,14 +1009,14 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                             children: [
                               Icon(
                                 Icons.refresh,
-                                color: Colors.grey[800],
+                                color: isDark ? Colors.grey[300] : Colors.grey[800],
                                 size: 20,
                               ),
                               const SizedBox(width: 12),
-                              const Text(
+                              Text(
                                 "Reset to Draft",
                                 style: TextStyle(
-                                  color: Colors.black87,
+                                  color: isDark ? Colors.white : Colors.black87,
                                   fontWeight: FontWeight.w500,
                                   fontSize: 15,
                                 ),
@@ -1027,7 +1052,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                                 padding: const EdgeInsets.all(16),
                                 margin: const EdgeInsets.only(bottom: 24),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
+                                  color: isDark ? Colors.grey[850] : Colors.white,
                                   borderRadius: BorderRadius.circular(16),
                                   boxShadow: [
                                     BoxShadow(
@@ -1069,6 +1094,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                                           }(),
                                           StatusColors.getStatusColor(
                                               _formatOdooValue(invoiceData!["state"])),
+                                          isDark: isDark,
                                         ),
                                       ],
                                     ),
@@ -1106,14 +1132,16 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     });
   }
 
+  /// Builds the "Invoice Lines" card: the horizontally scrollable lines table, or a placeholder when there are none.
   Widget _buildInvoiceDetailsCard() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(
       width: double.infinity,
       child: Container(
         padding: const EdgeInsets.all(16),
         margin: const EdgeInsets.only(bottom: 24),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: isDark ? Colors.grey[850] : Colors.white,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
@@ -1131,7 +1159,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: const Color(0xFF1A1A1A),
+                color: isDark ? Colors.white : const Color(0xFF1A1A1A),
               ),
             ),
             const SizedBox(height: 20),
@@ -1145,7 +1173,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                   BoxShadow(
                     color: Theme.of(context).brightness == Brightness.dark
                         ? Colors.black26
-                        : Colors.grey.withOpacity(0.1),
+                        : Colors.grey.withValues(alpha: 0.1),
                     blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
@@ -1175,7 +1203,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                             Divider(
                               height: 1,
                               thickness: 0.8,
-                              color: Colors.grey[300],
+                              color: isDark ? Colors.grey[700] : Colors.grey[300],
                             ),
                           ]).toList()
                             ..removeLast()
@@ -1188,7 +1216,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                                 'No invoice lines',
                                 style: TextStyle(
                                   fontSize: 14,
-                                  color: Colors.grey[500],
+                                  color: isDark ? Colors.grey[400] : Colors.grey[500],
                                   fontWeight: FontWeight.w400,
                                 ),
                               ),
@@ -1206,14 +1234,16 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds the card summarising untaxed amount, taxes, amount due and total.
   Widget _buildInvoiceSummary() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(
       width: double.infinity,
       child: Container(
         padding: const EdgeInsets.all(16),
         margin: const EdgeInsets.only(bottom: 24),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: isDark ? Colors.grey[850] : Colors.white,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
@@ -1231,19 +1261,20 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: const Color(0xFF1A1A1A),
+                color: isDark ? Colors.white : const Color(0xFF1A1A1A),
               ),
             ),
             const SizedBox(height: 15),
             _buildSummaryRow("Untaxed Amount", invoiceData!["amount_untaxed"],
-                Colors.black87),
+                isDark ? Colors.white : Colors.black87),
             _buildSummaryRow(
-                "Taxes", invoiceData!["amount_tax"], Colors.black87),
+                "Taxes", invoiceData!["amount_tax"], isDark ? Colors.white : Colors.black87),
+            _buildSummaryRow("Amount Due", invoiceData!["amount_residual"],
+                isDark ? Colors.white : Colors.black87),
+            Divider(color: isDark ? Colors.grey[700] : dividerColor),
             _buildSummaryRow(
-                "Amount Due", invoiceData!["amount_residual"], Colors.black87),
-            const Divider(color: dividerColor),
-            _buildSummaryRow(
-                "Total", invoiceData!["amount_total"], Colors.black87,
+                "Total", invoiceData!["amount_total"],
+                isDark ? Colors.white : Colors.black87,
                 isBold: true),
           ],
         ),
@@ -1251,8 +1282,10 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds a label and currency-formatted amount row of the summary card using [textColor]; [isBold] emphasises it.
   Widget _buildSummaryRow(String label, dynamic value, Color textColor,
       {bool isBold = false}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -1262,11 +1295,11 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
             label,
             style: label == "Total"
                 ? TextStyle(
-                    color: Colors.black87,
+                    color: textColor,
                     fontWeight: FontWeight.w600,
                   )
                 : TextStyle(
-                    color: Colors.grey[600],
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
                     fontWeight: FontWeight.w500,
                   ),
           ),
@@ -1274,12 +1307,12 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
             "$currencySymbol${_odooToDouble(value).toStringAsFixed(2)}",
             style: label == "Total"
                 ? TextStyle(
-                    color: Colors.black,
+                    color: textColor,
                     fontWeight: FontWeight.w600,
                     fontSize: 14,
                   )
                 : TextStyle(
-                    color: Colors.black,
+                    color: textColor,
                     fontWeight: FontWeight.normal,
                     fontSize: 14,
                   ),
@@ -1290,25 +1323,27 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds the customer address block, or a "No Address Available" message when the partner is not loaded.
   Widget _buildPartnerAddress() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (invoicePartnerData == null) {
       return Text("No Address Available",
           style: TextStyle(color: greyText, fontSize: 14));
     }
 
-    String? _val(dynamic v) =>
+    String? val(dynamic v) =>
         (v == false || v == null || v.toString().trim().isEmpty) ? null : v.toString().trim();
 
-    final street = _val(invoicePartnerData!['street']);
-    final city = _val(invoicePartnerData!['city']);
+    final street = val(invoicePartnerData!['street']);
+    final city = val(invoicePartnerData!['city']);
     final state = (invoicePartnerData!['state_id'] is List &&
             invoicePartnerData!['state_id'].length > 1)
-        ? _val(invoicePartnerData!['state_id'][1])
+        ? val(invoicePartnerData!['state_id'][1])
         : null;
-    final zip = _val(invoicePartnerData!['zip']);
+    final zip = val(invoicePartnerData!['zip']);
     final country = (invoicePartnerData!['country_id'] is List &&
             invoicePartnerData!['country_id'].length > 1)
-        ? _val(invoicePartnerData!['country_id'][1])
+        ? val(invoicePartnerData!['country_id'][1])
         : null;
 
     final stateZip = [state, zip].where((e) => e != null).join(' ');
@@ -1327,8 +1362,10 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
         if (addressLine.isNotEmpty)
           Text(
             addressLine,
-            style: const TextStyle(
-                fontSize: 14, fontWeight: FontWeight.w500, color: Colors.black54),
+            style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: isDark ? Colors.grey[300] : Colors.black54),
           ),
         if (country != null && country.isNotEmpty)
           Text(country, style: TextStyle(fontSize: 14, color: greyText)),
@@ -1336,6 +1373,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds the header row of the invoice lines table.
   Widget _buildOrderLineHeader() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
@@ -1363,6 +1401,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds one header cell [width] pixels wide, right-aligned when [alignEnd] is true.
   Widget _headerCell(String label, double width, bool isDark,
       {bool alignEnd = false}) {
     return SizedBox(
@@ -1382,6 +1421,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
+  /// Builds the table row for [line], numbered by its position in [invoiceLines].
   Widget _buildInvoiceLineItem(Map<String, dynamic> line) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final index = invoiceLines.indexOf(line) + 1;

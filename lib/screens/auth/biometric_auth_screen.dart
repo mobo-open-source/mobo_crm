@@ -15,8 +15,11 @@ import 'package:mobo_crm/global_methods/services/biometric_service.dart';
 /// Typically used as an app lock or secure access gate
 /// before entering the main CRM dashboard.
 class BiometricAuthScreen extends StatefulWidget {
+  /// Called once the device authentication succeeds.
   final VoidCallback onSuccess;
+  /// Called when the user taps "Skip for now"; only reachable when [allowSkip] is `true`.
   final VoidCallback? onSkip;
+  /// Whether the "Skip for now" button is shown on the retry screen.
   final bool allowSkip;
 
   /// Creates a biometric authentication screen.
@@ -47,10 +50,15 @@ class BiometricAuthScreen extends StatefulWidget {
 /// Uses [BiometricService] to perform device authentication.
 class _BiometricAuthScreenState extends State<BiometricAuthScreen>
     with TickerProviderStateMixin {
+  /// Whether a device authentication prompt is in progress; shows the progress display.
   bool _isAuthenticating = false;
+  /// Message shown with the retry button after a failed attempt; empty when there is no error.
   String _errorMessage = '';
+  /// Names of the biometric types the device offers (for example `Face ID`, `Fingerprint`); empty until loaded.
   List<String> _availableBiometrics = [];
+  /// Drives the repeating pulse of the biometric icon.
   late AnimationController _pulseController;
+  /// Scale factor (1.0 to 1.2) derived from [_pulseController].
   late Animation<double> _pulseAnimation;
 
   /// Initializes animations and loads available biometric methods.

@@ -11,8 +11,11 @@ enum AuthenticationResult {
 /// Used to manage login status, local authentication preference,
 /// and the result of the most recent authentication attempt.
 class AuthModel {
+  /// Whether the user currently holds a valid logged-in session.
   final bool isLoggedIn;
+  /// Whether the user opted in to device biometric/PIN unlock on app start.
   final bool useLocalAuth;
+  /// Outcome of the most recent local authentication attempt, or `null` if none ran yet.
   final AuthenticationResult? authResult;
 
   /// Creates an [AuthModel] instance.

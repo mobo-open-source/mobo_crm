@@ -2,52 +2,52 @@ import 'package:flutter/material.dart';
 
 /// A sized placeholder shown while an image loads or when none is available.
 class ImagePlaceholder extends StatelessWidget {
-  /// The size of the placeholder container (width and height will be equal)
+  /// Width and height of the placeholder; when set, [width] and [height] are ignored.
   final double? size;
 
-  /// Custom width - use this if you want different width than height
+  /// Width of the placeholder when [size] is not given.
   final double? width;
 
-  /// Custom height - use this if you want different height than width
+  /// Height of the placeholder when [size] is not given.
   final double? height;
 
-  /// Icon to display in the center of the placeholder
+  /// Icon drawn in the centre; null shows only [text].
   final IconData? icon;
 
-  /// Size of the icon
+  /// Size of the icon in logical pixels.
   final double iconSize;
 
-  /// Color of the icon
+  /// Colour of the icon; defaults to the theme's primary colour at 60%.
   final Color? iconColor;
 
-  /// Background color of the placeholder
+  /// Fill colour of the placeholder.
   final Color backgroundColor;
 
-  /// Text to display instead of or along with the icon
+  /// Text shown instead of, or under, the icon.
   final String? text;
 
-  /// Text style for the placeholder text
+  /// Style of [text]; defaults to the theme's body text.
   final TextStyle? textStyle;
 
-  /// Border radius of the placeholder
+  /// Corner radius for the rectangle shape; defaults to 8 (100 for a circle).
   final BorderRadius? borderRadius;
 
-  /// Shape of the placeholder (circle or rectangle)
+  /// Whether the placeholder is a rectangle or a circle.
   final BoxShape shape;
 
-  /// Border of the placeholder
+  /// Optional border around the placeholder.
   final BoxBorder? border;
 
-  /// Spacing between icon and text if both are provided
+  /// Gap between the icon and the text when both are shown.
   final double spacing;
 
-  /// Widget to display instead of the default icon
+  /// Widget shown in place of the icon and text.
   final Widget? customWidget;
 
-  /// Shadow elevation
+  /// Shadow strength; zero draws no shadow.
   final double elevation;
 
-  /// Shadow color
+  /// Colour of the shadow.
   final Color shadowColor;
 
   const ImagePlaceholder({
@@ -77,7 +77,7 @@ class ImagePlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final Color defaultIconColor =
-        theme.colorScheme.primary.withOpacity( 0.6);
+        theme.colorScheme.primary.withValues( alpha: 0.6);
     final TextStyle defaultTextStyle =
         theme.textTheme.bodyMedium ?? const TextStyle();
 
@@ -101,7 +101,7 @@ class ImagePlaceholder extends StatelessWidget {
         boxShadow: elevation > 0
             ? [
                 BoxShadow(
-                  color: shadowColor.withOpacity(   0.3),
+                  color: shadowColor.withValues(   alpha: 0.3),
                   blurRadius: elevation * 2,
                   spreadRadius: elevation / 2,
                   offset: Offset(0, elevation / 2),

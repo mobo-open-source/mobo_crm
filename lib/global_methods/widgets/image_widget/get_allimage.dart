@@ -10,7 +10,7 @@ import 'package:shimmer/shimmer.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
 
-/// Shape variants for the image container
+/// Outline variants for [OdooByteImage]: a circle, a rounded square or a square with a configurable radius.
 enum ImageShape { circle, rounded, square }
 
 /// A versatile widget that displays images from Odoo records (via RPC fetch or direct base64).
@@ -32,19 +32,46 @@ enum ImageShape { circle, rounded, square }
 ///
 /// Typical use: user avatars, partner logos, product images, lead/opportunity thumbnails.
 class OdooByteImage extends StatefulWidget {
+  /// Odoo model the image belongs to, e.g. `res.partner`.
   final String model;
+
+  /// Id of the record; a value of zero or less shows the placeholder in network mode.
   final int recordId;
+
+  /// Width and height of the image in logical pixels.
   final double size;
+
+  /// Name of the binary field to load, e.g. `image_128` or `image_1920`.
   final String imageQuality;
+
+  /// Outline of the image: circle, rounded square (radius 12) or square.
   final ImageShape shape;
+
+  /// Optional border drawn around the image.
   final BoxBorder? border;
+
+  /// Called when the image is tapped.
   final VoidCallback? onTap;
+
+  /// Base colour of the loading shimmer; defaults to light grey.
   final Color? shimmerBaseColor;
+
+  /// Highlight colour of the loading shimmer; defaults to a lighter grey.
   final Color? shimmerHighlightColor;
+
+  /// Corner radius used for [ImageShape.square]; defaults to 5.
   final double? squareBorderRadius;
+
+  /// Activity type name for the stacked [ActivityIcon] when [isStacked] is true.
   final String type;
+
+  /// Activity state for the stacked [ActivityIcon] when [isStacked] is true.
   final String state;
+
+  /// Whether to load the image over HTTP with the session cookie (true) or read the field via `search_read` into memory (false).
   final bool useNetworkImage;
+
+  /// Whether to overlay an [ActivityIcon] at the bottom-right corner of the image.
   final bool isStacked;
 
   const OdooByteImage(
@@ -69,9 +96,15 @@ class OdooByteImage extends StatefulWidget {
   State<OdooByteImage> createState() => _OdooByteImageState();
 }
 
+/// State for [OdooByteImage]: holds the in-memory image and loading flag for byte mode.
 class _OdooByteImageState extends State<OdooByteImage> {
+  /// The decoded image once loaded in byte mode; null until then or on failure.
   MemoryImage? memoryImage;
+
+  /// Whether the byte-mode fetch is running (shows the shimmer).
   bool loading = false;
+
+  /// Unused; never assigned.
   int? userId;
 
   @override
@@ -79,14 +112,13 @@ class _OdooByteImageState extends State<OdooByteImage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async{
       await context.read<OdooClientManager>().ensureSession();
-      if (widget.useNetworkImage) {
-      } else {
+      if (!widget.useNetworkImage) {
         _loadImage();
       }
     });
   }
 
-  /// Fetches image base64 from Odoo via `search_read` and decodes it
+  /// Reads [OdooByteImage.imageQuality] of the record with `search_read` and decodes it; failures are ignored and leave the placeholder.
   Future<void> _loadImage() async {
     if (mounted) {
       setState(() => loading = true);
@@ -157,6 +189,7 @@ class _OdooByteImageState extends State<OdooByteImage> {
         imageWidget = CachedNetworkImage(
           imageUrl: imageUrl,
           httpHeaders: {
+            ...CompanySessionManager.skipSessionRotationHeader,
             "Cookie": "session_id=$sessionId",
           },
           width: widget.size,
@@ -212,7 +245,7 @@ class _OdooByteImageState extends State<OdooByteImage> {
     );
   }
 
-  /// Applies shape (circle, rounded, square) and border to the child image
+  /// Clips [child] to the configured [OdooByteImage.shape] and draws the border.
   Widget _buildShape({required Widget child}) {
     switch (widget.shape) {
       case ImageShape.rounded:
@@ -249,7 +282,7 @@ class _OdooByteImageState extends State<OdooByteImage> {
     }
   }
 
-  /// Shimmer placeholder during loading
+  /// Builds the shimmer placeholder shown while the image loads.
   Widget _buildShimmer() {
     return Shimmer.fromColors(
       baseColor: widget.shimmerBaseColor ?? Colors.grey[300]!,
@@ -272,7 +305,7 @@ class _OdooByteImageState extends State<OdooByteImage> {
     );
   }
 
-  /// Fallback widget when image fails to load or is unavailable
+  /// Builds the grey person-icon fallback for a failed or missing image.
   Widget _buildError() {
     return Container(
       width: widget.size,
@@ -306,8 +339,13 @@ class _OdooByteImageState extends State<OdooByteImage> {
 ///
 /// Useful for static images stored in Odoo fields or local cache.
 class Base64ImageView extends StatelessWidget {
+  /// Base64-encoded image; null, empty or the string `false` (Odoo's empty value) shows a grey image icon.
   final String? base64String;
+
+  /// Width and height of the image in logical pixels.
   final double size;
+
+  /// Corner radius of the clipped image and the placeholders.
   final double borderRadius;
 
   const Base64ImageView({

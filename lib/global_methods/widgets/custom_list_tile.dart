@@ -4,6 +4,7 @@ import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 import 'package:provider/provider.dart';
 
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 
 /// A compact, tappable card displaying essential opportunity information.
@@ -18,13 +19,25 @@ import '../../utils/globals.dart';
 ///
 /// Designed for use in opportunity lists, Kanban cards, or selection dialogs.
 class CustomOpportunityTile extends StatelessWidget {
+  /// Opportunity name shown as the bold title.
   final String opportunity;
+
+  /// Contact person's name, shown under the title.
   final String contactName;
+
+  /// Contact email, shown under the contact name.
   final String email;
+
+  /// Expected revenue as preformatted text; the currency symbol is added from `OdooClientManager`.
   final String expectedRevenue;
+
+  /// Stage name shown in the coloured badge and used to pick its colour.
   final String stage;
 
+  /// Whether the tile is highlighted (blue border and tint) as the chosen entry in a selection list.
   final bool isSelected;
+
+  /// Called when the tile is tapped.
   final void Function()? onTap;
 
   const CustomOpportunityTile({
@@ -122,7 +135,7 @@ class CustomOpportunityTile extends StatelessWidget {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: _getStageColor(stage).withOpacity(0.1),
+                        color: _getStageColor(stage).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: _getStageColor(stage),
@@ -148,7 +161,7 @@ class CustomOpportunityTile extends StatelessWidget {
     );
   }
 
-  /// Returns color based on stage name (won → green, proposition → blue, lost → red, etc.)
+  /// Returns the badge colour for [stage]: green for won/qualified, blue for proposition, red for lost and grey otherwise.
   Color _getStageColor(String stage) {
     switch (stage.toLowerCase()) {
       case 'proposition':
@@ -166,7 +179,10 @@ class CustomOpportunityTile extends StatelessWidget {
 
 /// A simple key-value row used in detail views/forms to display label + value.
 class CustomRow extends StatelessWidget {
+  /// Left-aligned caption; the value for `Address:` is also shown in an editable text box.
   final String label;
+
+  /// Right-aligned value; the string `false` (Odoo's empty value) is shown as `None`.
   final String value;
 
   const CustomRow({super.key, required this.label, required this.value});
@@ -226,11 +242,14 @@ class CustomRow extends StatelessWidget {
   }
 }
 
-/// A row widget for displaying tag-related labels (currently placeholder).
+/// A placeholder row for tag fields in detail views.
 ///
-/// Currently only shows the label; can be extended to display actual tags.
+/// Renders only the [label]; [value] is accepted but not displayed.
 class CustomTagRow extends StatelessWidget {
+  /// Caption shown on the row.
   final String label;
+
+  /// Tag value; currently not displayed.
   final String value;
 
   const CustomTagRow({super.key, required this.label, required this.value});
@@ -271,9 +290,16 @@ class CustomTagRow extends StatelessWidget {
 ///
 /// Designed for lead list views, search results, or filtered lists.
 class LeadListTile extends StatelessWidget {
+  /// Raw `crm.lead` record map (name, contact_name, email_from, create_date, stage_id).
   final Map lead;
+
+  /// Whether to show the three-dot menu with the Delete action.
   final bool isAdmin;
+
+  /// Called when the tile is tapped.
   final VoidCallback onTap;
+
+  /// Called when Delete is chosen from the menu; admins only.
   final void Function()? onDelete;
 
   const LeadListTile({
@@ -284,7 +310,7 @@ class LeadListTile extends StatelessWidget {
     this.onDelete,
   });
 
-  /// Returns color based on stage name (won → green, new → orange, etc.)
+  /// Returns the stage badge colour for this lead's `stage_id`: fixed colours for won, new, proposition and qualified, otherwise a hue derived from the stage id, or grey with no stage.
   Color getStateColor() {
     final stageIdField = lead['stage_id'];
     final stageName = (stageIdField is List && stageIdField.length > 1)
@@ -313,7 +339,7 @@ class LeadListTile extends StatelessWidget {
     }
   }
 
-  /// Returns human-readable stage name with fallback
+  /// Returns the lead's stage name from `stage_id`, with known stages capitalised and `No Stage` when unset.
   String getStateValue() {
     final stageName = lead['stage_id']?[1];
     switch (stageName?.toLowerCase()) {
@@ -330,6 +356,7 @@ class LeadListTile extends StatelessWidget {
     }
   }
 
+  /// Returns a flat two-stop gradient (both stops the stage colour) for [getStateColor].
   LinearGradient getStateGradient() {
     final baseColor = getStateColor();
     return LinearGradient(
@@ -357,7 +384,7 @@ class LeadListTile extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF000000).withOpacity(0.05),
+              color: const Color(0xFF000000).withValues(alpha: 0.05),
               offset: const Offset(0, 6),
               blurRadius: 16,
               spreadRadius: 2,
@@ -379,7 +406,7 @@ class LeadListTile extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white : AppStyle.primaryColor,
+                        color: AppStyle.primaryColor,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -397,7 +424,7 @@ class LeadListTile extends StatelessWidget {
                             height: 32,
                             child: PopupMenuButton<String>(
                               offset: const Offset(0, 36),
-                              color: Colors.white,
+                              color: isDark ? const Color(0xFF2C2C2E) : Colors.white,
                               padding: EdgeInsets.zero,
                               icon: const Icon(Icons.more_vert, size: 20),
                               onSelected: (value) {
@@ -497,28 +524,12 @@ class LeadListTile extends StatelessWidget {
     );
   }
 
-  /// Builds colored badge showing current stage name
+  /// Builds the coloured status badge showing the stage name.
   Widget _buildStatusBadge(bool isDark) {
-    final statusColor = getStateColor();
-    final textColor = isDark ? Colors.white : statusColor;
-    final backgroundColor =
-        isDark ? Colors.white.withOpacity(0.15) : statusColor.withOpacity(0.10);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        getStateValue(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: isDark ? FontWeight.bold : FontWeight.w600,
-          color: textColor,
-          letterSpacing: 0.1,
-        ),
-      ),
+    return StatusColors.buildStatusBadge(
+      getStateValue(),
+      getStateColor(),
+      isDark: isDark,
     );
   }
 }

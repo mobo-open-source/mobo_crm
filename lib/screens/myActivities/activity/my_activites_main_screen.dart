@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mobo_crm/global_methods/dialog%20boxes/lead_creation_dialog.dart';
-import 'package:mobo_crm/global_methods/const.dart';
+import 'package:mobo_crm/global_methods/widgets/active_filters_badge.dart';
+import 'package:mobo_crm/global_methods/widgets/pagination_controls.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/searchfield_widget.dart';
 
 import 'package:mobo_crm/initilisation.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/screens/myActivities/activity/my_activity_view.dart';
 import 'package:mobo_crm/screens/myActivities/activity/provider/activity_data_provider.dart';
+import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
+import 'package:mobo_crm/utils/snackbar.dart';
 import 'package:provider/provider.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
 
@@ -25,24 +28,29 @@ class MyActivitesMainScreen extends StatefulWidget {
   State<MyActivitesMainScreen> createState() => _MyActivitesMainScreenState();
 }
 
+/// State for [MyActivitesMainScreen]; holds the filter-sheet selections and the list, kanban, graph, calendar and schedule views.
 class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
   @override
   void initState() {
     final activtyProvider =
         Provider.of<ActivityDataProvider>(context, listen: false);
     activtyProvider.canManageSkills();
+    Provider.of<OpportunityDataProvider>(context, listen: false)
+        .checkPartnerAssignment();
     if (activtyProvider.activityData.isEmpty) {
       activtyProvider.getActivityData(context: context);
     }
     super.initState();
   }
 
+  /// Reloads the activity data from the server with the provider's current settings (pull-to-refresh).
   Future<void> _handleRefresh() async {
     final activityProvider =
         Provider.of<ActivityDataProvider>(context, listen: false);
     await activityProvider.getActivityData(context: context);
   }
 
+  /// The view widgets, indexed like `ActivityDataProvider.viewItems`: list, kanban, graph, calendar, schedule.
   List<Widget> get _viewWidgets => [
         MyActivityListView(onRefresh: _handleRefresh),
         ActivityKanbanView(onRefresh: _handleRefresh),
@@ -51,28 +59,46 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
         MyActivityScheduleView(),
       ];
 
+  /// Whether a closing-date (`date_closed`) month filter is applied.
   bool hasClosingDateFilters = false;
+  /// Whether an assignment filter (my, unassigned or partner-assigned) is applied.
   bool hasLeadFilters = false;
+  /// Whether a creation-date month filter is applied.
   bool hasCreationDateFilters = false;
+  /// Whether the lost-stage filter is applied.
   bool hasStageFilters = false;
+  /// Whether an activity-category filter (late, today or future) is applied.
   bool hasActivityCategoryFilters = false;
 
+  /// Filter option: only records without a salesperson.
   bool filterUnassigned = false;
+  /// Filter option: only records with an assigned partner (needs the Partner Assignment module).
   bool filterPartnerAssigned = false;
+  /// Filter option: only the current user's activities; on by default.
   bool filterMyActivities = true;
 
+  /// Filter option: only lost records.
   bool filterLost = false;
 
+  /// Filter option: created in the current month.
   bool filterCurrentMonth = false;
+  /// Filter option: created in the previous month.
   bool filterPreviousMonth = false;
+  /// Filter option: created two months ago.
   bool filterTwoMonthsAgo = false;
 
+  /// Filter option: closed in the previous month.
   bool filterPreviousMonthClose = false;
+  /// Filter option: closed two months ago.
   bool filterTwoMonthsAgoClose = false;
+  /// Filter option: closed in the current month.
   bool filterCurrentMonthClose = false;
 
+  /// Filter option: activities whose deadline has passed.
   bool filterLateActivities = false;
+  /// Filter option: activities due today.
   bool filterTodayActivities = false;
+  /// Filter option: activities due in the future.
   bool filterFutureActivities = false;
 
   /// Displays the bottom sheet modal for filtering activities
@@ -83,6 +109,7 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
   /// - Activity status (late, today, future)
   /// - Creation date and closing date filters
   void showFilterBottomSheet(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     bool tempFilterUnassigned = filterUnassigned;
     bool tempFilterPartnerAssigned = filterPartnerAssigned;
     bool tempFilterMyActivities = filterMyActivities;
@@ -111,21 +138,36 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
     showModalBottomSheet(
       isScrollControlled: true,
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: Colors.transparent,
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setModalState) {
             return Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                color: isDark ? AppTheme.darkSurface : Colors.grey[50],
+                borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(AppRadius.lg)),
               ),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 12, bottom: 8),
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color:
+                                isDark ? Colors.grey[700] : Colors.grey[300],
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
                     Text(
                       'Filter Opportunities',
                       style: TextStyle(
@@ -141,8 +183,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
                       value: tempFilterMyActivities,
-                      activeColor: Theme.of(context).primaryColor,
-                      checkColor: Colors.white,
                       onChanged: (bool? value) {
                         setModalState(() {
                           tempFilterMyActivities = value ?? false;
@@ -155,8 +195,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
                       value: tempFilterUnassigned,
-                      activeColor: Theme.of(context).primaryColor,
-                      checkColor: Colors.white,
                       onChanged: (bool? value) {
                         setModalState(() {
                           tempFilterUnassigned = value ?? false;
@@ -164,13 +202,17 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                       },
                     ),
 
+                    // Needs the Partner Assignment module, as in Opportunities.
+                    if (Provider.of<OpportunityDataProvider>(context,
+                                    listen: false)
+                                .hasPartnerAssignment ==
+                            true ||
+                        tempFilterPartnerAssigned)
                     CheckboxListTile(
                       title: Text('Partner Assigned',
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
                       value: tempFilterPartnerAssigned,
-                      activeColor: Theme.of(context).primaryColor,
-                      checkColor: Colors.white,
                       onChanged: (bool? value) {
                         setModalState(() {
                           tempFilterPartnerAssigned = value ?? false;
@@ -183,8 +225,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
                       value: tempFilterLost,
-                      activeColor: Theme.of(context).primaryColor,
-                      checkColor: Colors.white,
                       onChanged: (bool? value) {
                         setModalState(() {
                           tempFilterLost = value ?? false;
@@ -197,8 +237,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
                       value: tempFilterLateActivities,
-                      activeColor: Theme.of(context).primaryColor,
-                      checkColor: Colors.white,
                       onChanged: (bool? value) {
                         setModalState(() {
                           tempFilterLateActivities = value ?? false;
@@ -210,8 +248,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
                       value: tempFilterTodayActivities,
-                      activeColor: Theme.of(context).primaryColor,
-                      checkColor: Colors.white,
                       onChanged: (bool? value) {
                         setModalState(() {
                           tempFilterTodayActivities = value ?? false;
@@ -223,8 +259,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
                       value: tempFilterFutureActivities,
-                      activeColor: Theme.of(context).primaryColor,
-                      checkColor: Colors.white,
                       onChanged: (bool? value) {
                         setModalState(() {
                           tempFilterFutureActivities = value ?? false;
@@ -238,8 +272,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                       title: Text("Creation Date",
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
-                      collapsedBackgroundColor: Theme.of(context).primaryColor,
-                      backgroundColor: Theme.of(context).primaryColor,
                       iconColor: Theme.of(context).primaryColor,
                       children: [
                         CheckboxListTile(
@@ -247,8 +279,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                               style: TextStyle(
                                   color: Theme.of(context).primaryColor)),
                           value: tempFilterCurrentMonth,
-                          activeColor: Theme.of(context).primaryColor,
-                          checkColor: Colors.white,
                           onChanged: (bool? value) {
                             setModalState(() {
                               tempFilterCurrentMonth = value ?? false;
@@ -260,8 +290,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                               style: TextStyle(
                                   color: Theme.of(context).primaryColor)),
                           value: tempFilterPreviousMonth,
-                          activeColor: Theme.of(context).primaryColor,
-                          checkColor: Colors.white,
                           onChanged: (bool? value) {
                             setModalState(() {
                               tempFilterPreviousMonth = value ?? false;
@@ -273,8 +301,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                               style: TextStyle(
                                   color: Theme.of(context).primaryColor)),
                           value: tempFilterTwoMonthsAgo,
-                          activeColor: Theme.of(context).primaryColor,
-                          checkColor: Colors.white,
                           onChanged: (bool? value) {
                             setModalState(() {
                               tempFilterTwoMonthsAgo = value ?? false;
@@ -289,8 +315,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                       title: Text("Closing Date",
                           style:
                               TextStyle(color: Theme.of(context).primaryColor)),
-                      collapsedBackgroundColor: Theme.of(context).primaryColor,
-                      backgroundColor: Theme.of(context).primaryColor,
                       iconColor: Theme.of(context).primaryColor,
                       children: [
                         CheckboxListTile(
@@ -298,8 +322,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                               style: TextStyle(
                                   color: Theme.of(context).primaryColor)),
                           value: tempFilterCurrentMonthClose,
-                          activeColor: Theme.of(context).primaryColor,
-                          checkColor: Colors.white,
                           onChanged: (bool? value) {
                             setModalState(() {
                               tempFilterCurrentMonthClose = value ?? false;
@@ -311,8 +333,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                               style: TextStyle(
                                   color: Theme.of(context).primaryColor)),
                           value: tempFilterPreviousMonthClose,
-                          activeColor: Theme.of(context).primaryColor,
-                          checkColor: Colors.white,
                           onChanged: (bool? value) {
                             setModalState(() {
                               tempFilterPreviousMonthClose = value ?? false;
@@ -324,8 +344,6 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                               style: TextStyle(
                                   color: Theme.of(context).primaryColor)),
                           value: tempFilterTwoMonthsAgoClose,
-                          activeColor: Theme.of(context).primaryColor,
-                          checkColor: Colors.white,
                           onChanged: (bool? value) {
                             setModalState(() {
                               tempFilterTwoMonthsAgoClose = value ?? false;
@@ -464,9 +482,11 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
   Widget build(BuildContext context) {
     return Consumer2<ActivityDataProvider, OdooClientManager>(
         builder: (context, provider, clientprovider, child) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Scaffold(
         floatingActionButton: FloatingActionButton(
-          backgroundColor: Theme.of(context).primaryColor,
+          backgroundColor: AppTheme.primaryColor,
+          foregroundColor: Colors.white,
           elevation: 0,
           highlightElevation: 0,
           focusElevation: 0,
@@ -476,13 +496,28 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
             borderRadius: BorderRadius.circular(16),
           ),
           onPressed: () async {
-            showDialog(
-              context: context,
-              builder: (context) => OpportunityLeadDialog(
-                label: "activity",
-                stageId: 1,
-              ),
-            );
+            final opportunityProvider =
+                Provider.of<OpportunityDataProvider>(context, listen: false);
+            final stages = opportunityProvider.crmStages.isNotEmpty
+                ? opportunityProvider.crmStages
+                : await opportunityProvider.getCrmStages(context);
+
+            if (stages.isEmpty) {
+              if (context.mounted) {
+                CustomSnackbar.showError(context, 'No pipeline stages found');
+              }
+              return;
+            }
+
+            if (context.mounted) {
+              showDialog(
+                context: context,
+                builder: (context) => OpportunityLeadDialog(
+                  label: "activity",
+                  stageId: stages.first['id'] as int,
+                ),
+              );
+            }
           },
           child: const Icon(
             Icons.add,
@@ -490,21 +525,23 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
             size: 28,
           ),
         ),
-        backgroundColor: const Color(0xFFF3F4F6),
+        backgroundColor:
+            isDark ? const Color(0xFF181A20) : const Color(0xFFF3F4F6),
         appBar: AppBar(
           automaticallyImplyLeading: false,
           centerTitle: false,
           titleSpacing: 16,
           elevation: 0,
-          title: const Text(
+          title: Text(
             'My Activities',
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 22,
-              color: Colors.black,
+              color: isDark ? Colors.white : Colors.black,
             ),
           ),
-          backgroundColor: const Color(0xFFF3F4F6),
+          backgroundColor:
+              isDark ? const Color(0xFF181A20) : const Color(0xFFF3F4F6),
         ),
         body: Column(
           children: [
@@ -560,6 +597,7 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
     });
   }
 
+  /// Builds the dropdown that switches between the list, kanban, graph, calendar and schedule views.
   Widget _buildMyActivityViewSelector(
       BuildContext context, ActivityDataProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -577,7 +615,7 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF000000).withOpacity(0.05),
+            color: const Color(0xFF000000).withValues(alpha: 0.05),
             offset: const Offset(0, 2),
             blurRadius: 4,
           ),
@@ -611,14 +649,14 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
                       size: 20,
                       color: provider.selectedViewIndex == entry.key
                           ? Theme.of(context).primaryColor
-                          : Colors.grey[600]),
+                          : (isDark ? Colors.grey[400] : Colors.grey[600])),
                   const SizedBox(width: 12),
                   Text(
                     entry.value['label'],
                     style: TextStyle(
                       color: provider.selectedViewIndex == entry.key
                           ? Theme.of(context).primaryColor
-                          : Colors.black87,
+                          : (isDark ? Colors.white : Colors.black87),
                       fontSize: 13,
                       fontWeight: provider.selectedViewIndex == entry.key
                           ? FontWeight.bold
@@ -647,7 +685,9 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
     );
   }
 
-  /// Builds top pagination bar for activity list
+  /// Builds the filter status pills and the pagination controls shown above the views.
+  ///
+  /// Returns an empty widget when nothing is loading and there are no records.
   Widget _buildTopPaginationBar(ActivityDataProvider provider) {
     if (!provider.isLoading &&
         provider.activityData.isEmpty &&
@@ -655,84 +695,45 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
       return const SizedBox.shrink();
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Padding(
       padding: const EdgeInsets.only(bottom: 4, left: 16, right: 16),
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              "No filters applied",
-              style: TextStyle(
-                fontSize: 12.5,
-                color: isDark ? Colors.grey[400] : Colors.grey[700],
-                fontWeight: FontWeight.w500,
-              ),
-            ),
+            child: FilterStatusPills(filterCount: _activeFilterCount),
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.grey[800] : Colors.grey[100],
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
-                      width: 1),
-                ),
-                child: Text(
-                  "${provider.startRecord}-${provider.endRecord} / ${provider.totalCount}",
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? Colors.white70 : Colors.black87),
-                ),
-              ),
-              if (provider.totalPages > 1) ...[
-                InkWell(
-                  onTap: provider.hasPreviousPage
-                      ? () => _goToPreviousPage(provider)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8.0, horizontal: 4.0),
-                    child: Icon(
-                      HugeIcons.strokeRoundedArrowLeft01,
-                      size: 20,
-                      color: provider.hasPreviousPage
-                          ? (isDark ? Colors.white70 : Colors.grey[700])
-                          : (isDark ? Colors.grey[800] : Colors.grey[400]),
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: provider.hasNextPage
-                      ? () => _goToNextPage(provider)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8.0, horizontal: 4.0),
-                    child: Icon(
-                      HugeIcons.strokeRoundedArrowRight01,
-                      size: 20,
-                      color: provider.hasNextPage
-                          ? (isDark ? Colors.white70 : Colors.grey[700])
-                          : (isDark ? Colors.grey[800] : Colors.grey[400]),
-                    ),
-                  ),
-                ),
-              ],
-            ],
+          PaginationControls(
+            rangeText:
+                "${provider.startRecord}-${provider.endRecord} / ${provider.totalCount}",
+            totalCount: provider.totalCount,
+            hasPrevious: provider.hasPreviousPage,
+            hasNext: provider.hasNextPage,
+            onPrevious: () => _goToPreviousPage(provider),
+            onNext: () => _goToNextPage(provider),
           ),
         ],
       ),
     );
   }
 
-  /// Go to next pagination page
+  /// Number of filter-sheet options that are currently switched on.
+  int get _activeFilterCount => [
+        filterMyActivities,
+        filterUnassigned,
+        filterPartnerAssigned,
+        filterLost,
+        filterLateActivities,
+        filterTodayActivities,
+        filterFutureActivities,
+        filterCurrentMonth,
+        filterPreviousMonth,
+        filterTwoMonthsAgo,
+        filterCurrentMonthClose,
+        filterPreviousMonthClose,
+        filterTwoMonthsAgoClose,
+      ].where((isOn) => isOn).length;
+
+  /// Loads the next page of activities with the current filters applied.
   Future<void> _goToNextPage(ActivityDataProvider provider) async {
     await provider.goToNextPage(
       context: context,
@@ -756,7 +757,7 @@ class _MyActivitesMainScreenState extends State<MyActivitesMainScreen> {
     );
   }
 
-  /// Go to previous pagination page
+  /// Loads the previous page of activities with the current filters applied.
   Future<void> _goToPreviousPage(ActivityDataProvider provider) async {
     await provider.goToPreviousPage(
       context: context,

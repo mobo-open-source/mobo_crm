@@ -17,18 +17,19 @@ import 'package:loading_animation_widget/loading_animation_widget.dart';
 
 import '../../core/company/session/company_session_manager.dart';
 import '../../core/navigation/data_loss_warning_dialog.dart';
+import '../settings/screens/profile/provider/provider_profile.dart';
 import '../../utils/globals.dart';
 
 /// A screen that displays and allows editing of the user's profile information.
 ///
 /// This screen fetches the user data from Odoo, caches it locally using
-/// SharedPreferences, and provides editable fields for admins. Users can
+/// SharedPreferences, and lets users edit their own profile. Users can
 /// update their profile image, personal information, and view related
 /// company information.
 ///
 /// Features:
 /// - Displays user's profile photo, name, email, phone, mobile, website, and job title.
-/// - Editable fields for admins with validation (email and website).
+/// - Editable fields with validation (email and website).
 /// - Shows related company and main company (non-editable).
 /// - Supports image picking from camera or gallery.
 /// - Offline caching using SharedPreferences.
@@ -42,32 +43,52 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
+/// State for [ProfileScreen]: loads and caches the user's profile, handles editing and avatar changes, and reacts to connectivity changes.
 class _ProfileScreenState extends State<ProfileScreen> {
+  /// Whether the profile is still being loaded; shows the shimmer skeleton.
   bool _isLoading = true;
+  /// `res.users` record of the signed-in user, from the cache or the server.
   Map<String, dynamic>? _userData;
+  /// Decoded avatar image (`image_1920`) of the user; null when there is none.
   Uint8List? _userAvatar;
-  bool isAdmin = false;
+  /// Image file the user just picked, shown as a preview before it is uploaded.
   File? _pickedImageFile;
+  /// Base64 content of [_pickedImageFile], sent as `image_1920` when uploading the new avatar.
   String? _pickedImageBase64;
+  /// Image picker used to choose a new avatar.
   final ImagePicker _picker = ImagePicker();
+  /// Preference key under which the profile JSON is cached for offline display.
   static const String _cacheKeyUser = 'user_profile';
+  /// Preference key holding the `write_date` of the cached profile, used to detect server changes.
   static const String _cacheKeyUserWriteDate = 'user_profile_write_date';
+  /// Subscription to connectivity changes; cancelled on dispose.
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  /// Whether the form is in edit mode with its fields enabled.
   bool _isEditMode = false;
+  /// Whether a save is in progress.
   bool _isSaving = false;
+  /// Whether the blocking loading dialog is currently open, so it is never opened or dismissed twice.
   bool _isShowingLoadingDialog = false;
 
+  /// Key of the profile form, used to validate it before saving.
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
-  /// Controllers for text fields.
+  /// Controller for the name field.
   final TextEditingController _nameController = TextEditingController();
+  /// Controller for the email field.
   final TextEditingController _emailController = TextEditingController();
+  /// Controller for the phone field.
   final TextEditingController _phoneController = TextEditingController();
+  /// Controller for the mobile field.
   final TextEditingController _mobileController = TextEditingController();
+  /// Controller for the website field.
   final TextEditingController _websiteController = TextEditingController();
+  /// Controller for the job title field (`function`).
   final TextEditingController _functionController = TextEditingController();
 
+  /// Id of the `res.partner` linked to the user; profile fields are written through it.
   int? _partnerId;
+  /// Name of the partner's parent company, or null when none.
   String? _relatedCompanyName;
 
   /// Loads cached user profile from SharedPreferences if available.
@@ -82,6 +103,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final img = data['image_1920'];
           _userAvatar =
               (img is String && img.isNotEmpty) ? base64Decode(img) : null;
+          _partnerId = data['partner_id'] is List &&
+                  (data['partner_id'] as List).isNotEmpty
+              ? data['partner_id'][0] as int?
+              : null;
           _isLoading = false;
         });
         _updateControllers();
@@ -89,6 +114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (_) {}
   }
 
+  /// Starts listening for connectivity changes and re-checks internet access on each one.
   void _startConnectivityListener() {
     _connectivitySub =
         Connectivity().onConnectivityChanged.listen((results) async {
@@ -155,6 +181,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _normalizeForEdit(_userData!['function']);
   }
 
+  /// Resolves the `res.partner` record behind the logged-in user.
+  ///
+  /// Every editable field on this screen is stored on that partner, so its id
+  /// is needed before saving. [_fetchUserProfile] normally fills it, but a
+  /// screen restored from cache has to look it up.
+  Future<int?> _resolvePartnerId(int uid) async {
+    if (_partnerId != null) return _partnerId;
+    final result = await MobileFieldCompatibilityService.safeRead(
+      'res.users',
+      uid,
+      ['partner_id'],
+    );
+    if (result is List && result.isNotEmpty) {
+      final partner = (result.first as Map)['partner_id'];
+      if (partner is List && partner.isNotEmpty) {
+        _partnerId = partner.first as int?;
+      } else if (partner is int) {
+        _partnerId = partner;
+      }
+    }
+    return _partnerId;
+  }
+
+  /// Closes the "Saving Changes" dialog if it is still on screen.
+  void _dismissLoadingDialog() {
+    if (!_isShowingLoadingDialog) return;
+    _isShowingLoadingDialog = false;
+    if (!mounted) return;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (navigator.canPop()) navigator.pop();
+  }
+
   /// Saves all changes to the server and updates local cache.
   Future<void> _saveAllChanges() async {
     final prefs = await SharedPreferences.getInstance();
@@ -169,6 +227,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _isSaving = true);
     _showLoadingDialog(context, 'Saving Changes');
 
+    String? errorMessage;
+
     try {
       final uid = userId;
 
@@ -176,93 +236,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
         throw Exception('user ID not found');
       }
 
+      // Name, email, phone, mobile, website and job title are all delegated
+      // from res.partner. res.users lets a user write its own record only for
+      // a short self-service whitelist (name, email, image, language, …), so
+      // sending the other fields to res.users raises an access error for
+      // everyone who is not an administrator — which is why saving silently
+      // failed for regular users. Writing the partner carries the same values
+      // and is permitted for every internal user.
       final updates = <String, dynamic>{};
-
-      if (_nameController.text.trim() !=
-          _normalizeForEdit(_userData!['name'])) {
-        updates['name'] = _nameController.text.trim();
-      }
-      if (_emailController.text.trim() !=
-          _normalizeForEdit(_userData!['email'])) {
-        updates['email'] = _emailController.text.trim();
-      }
-      if (_phoneController.text.trim() !=
-          _normalizeForEdit(_userData!['phone'])) {
-        updates['phone'] = _phoneController.text.trim();
-      }
-      if (_websiteController.text.trim() !=
-          _normalizeForEdit(_userData!['website'])) {
-        updates['website'] = _websiteController.text.trim();
-      }
-      if (_functionController.text.trim() !=
-          _normalizeForEdit(_userData!['function'])) {
-        updates['function'] = _functionController.text.trim();
-      }
-
-      if (_mobileController.text.trim() !=
-          _normalizeForEdit(_userData!['mobile'])) {
-        try {
-          await MobileFieldCompatibilityService.safeWrite(
-            'res.users',
-            [uid],
-            {'mobile': _mobileController.text.trim()},
-          );
-        } catch (e) {
-          if (mounted) {
-            _showErrorSnackBar('Failed to update mobile: $e');
-          }
+      void addIfChanged(String field, TextEditingController controller) {
+        final value = controller.text.trim();
+        if (value != _normalizeForEdit(_userData![field])) {
+          updates[field] = value;
         }
       }
+
+      addIfChanged('name', _nameController);
+      addIfChanged('email', _emailController);
+      addIfChanged('phone', _phoneController);
+      addIfChanged('mobile', _mobileController);
+      addIfChanged('website', _websiteController);
+      addIfChanged('function', _functionController);
 
       if (updates.isNotEmpty) {
-        await CompanySessionManager.callKwWithCompany({
-          'model': 'res.users',
-          'method': 'write',
-          'args': [
-            [uid],
-            updates,
-          ],
-          'kwargs': {},
-        });
+        final partnerId = await _resolvePartnerId(uid);
+        if (partnerId == null) {
+          throw Exception('no contact record is linked to this user');
+        }
+
+        // safeWrite folds `mobile` into `phone` on databases without the field.
+        await MobileFieldCompatibilityService.safeWrite(
+          'res.partner',
+          [partnerId],
+          updates,
+        );
       }
 
-      if (_partnerId != null) {
-        final partnerUpdates = <String, dynamic>{};
-
-        if (_websiteController.text.trim() !=
-            _normalizeForEdit(_userData!['website'])) {
-          partnerUpdates['website'] = _websiteController.text.trim();
-        }
-        if (_functionController.text.trim() !=
-            _normalizeForEdit(_userData!['function'])) {
-          partnerUpdates['function'] = _functionController.text.trim();
-        }
-
-        if (partnerUpdates.isNotEmpty) {
-          try {
-            await CompanySessionManager.callKwWithCompany({
-              'model': 'res.partner',
-              'method': 'write',
-              'args': [
-                [_partnerId],
-                partnerUpdates,
-              ],
-              'kwargs': {},
-            });
-          } catch (_) {}
-        }
-      }
-
-      await _fetchUserProfile();
+      await _fetchUserProfile(forceRefresh: true);
+      if (!mounted) return;
       setState(() => _isEditMode = false);
-      _showSuccessSnackBar('Profile updated successfully');
+
+      // The settings card and its avatar read from the shared profile
+      // provider, so refresh it too or the old name/email stays on screen.
+      await context
+          .read<ProfileConfigurationProvider>()
+          .fetchUserProfileConfiguration();
     } catch (e) {
-      _showErrorSnackBar('Failed to save changes: $e');
+      errorMessage = 'Failed to save changes: $e';
     } finally {
+      _dismissLoadingDialog();
       if (mounted) {
         setState(() => _isSaving = false);
-        _isShowingLoadingDialog = false;
-        Navigator.of(context).pop();
+        if (errorMessage != null) {
+          _showErrorSnackBar(errorMessage);
+        } else {
+          _showSuccessSnackBar('Profile updated successfully');
+        }
       }
     }
   }
@@ -270,53 +299,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    canManageSkills();
     _loadCachedUser();
     _fetchUserProfile();
     _startConnectivityListener();
-  }
-
-  /// Parses the major version number from a server version string.
-  int parseMajorVersion(String serverVersion) {
-    final match = RegExp(r'\d+').firstMatch(serverVersion);
-    if (match != null) {
-      return int.tryParse(match.group(0)!) ?? 0;
-    }
-    return 0;
-  }
-
-  /// Checks whether the current user has admin permissions.
-  Future<void> canManageSkills() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String version = prefs.getString('serverVersion') ?? '0';
-    final int userId = prefs.getInt('userId') ?? 0;
-    final int majorVersion = parseMajorVersion(version);
-
-    Future<bool> hasGroup(String groupExtId) async {
-      if (majorVersion >= 18) {
-        return await CompanySessionManager.callKwWithCompany({
-              'model': 'res.users',
-              'method': 'has_group',
-              'args': [userId, groupExtId],
-              'kwargs': {},
-            }) ==
-            true;
-      } else {
-        return await CompanySessionManager.callKwWithCompany({
-              'model': 'res.users',
-              'method': 'has_group',
-              'args': [groupExtId],
-              'kwargs': {},
-            }) ==
-            true;
-      }
-    }
-
-    final admin = await hasGroup('base.group_system');
-
-    setState(() {
-      isAdmin = admin;
-    });
   }
 
   @override
@@ -359,7 +344,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   shape: BoxShape.circle,
                 ),
                 child: LoadingAnimationWidget.fourRotatingDots(
-                  color: isDark ? Colors.white : AppStyle.primaryColor,
+                  color: AppStyle.primaryColor,
                   size: 32,
                 ),
               ),
@@ -423,6 +408,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       setState(() => _pickedImageBase64 = base64Encode(bytes));
 
       await _saveImage();
+      if (!mounted) return;
+      // Keeps the settings card's avatar in step with this screen.
+      await context
+          .read<ProfileConfigurationProvider>()
+          .fetchUserProfileConfiguration();
       if (mounted) {
         _showSuccessSnackBar('Image updated successfully');
       }
@@ -799,47 +789,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           actions: [
-            if (isAdmin) ...[
-              if (_isEditMode)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8.0),
-                  child: TextButton(
-                    onPressed: _isSaving ? null : _cancelEdit,
-                    child: Text(
-                      'Cancel',
-                      style: TextStyle(
-                        color: Colors.grey[600],
-                        fontWeight: FontWeight.w500,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
-                ),
+            if (_isEditMode)
               Padding(
                 padding: const EdgeInsets.only(right: 8.0),
                 child: TextButton(
-                  onPressed: _isSaving
-                      ? null
-                      : () {
-                          if (_isEditMode) {
-                            _saveAllChanges();
-                          } else {
-                            setState(() => _isEditMode = true);
-                          }
-                        },
+                    onPressed: _isSaving ? null : _cancelEdit,
                   child: Text(
-                    _isEditMode ? 'Save' : 'Edit',
+                    'Cancel',
                     style: TextStyle(
-                      color: _isEditMode
-                          ? (isDark ? Colors.white : Colors.black)
-                          : (isDark ? Colors.white : AppStyle.primaryColor),
-                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      fontWeight: FontWeight.w500,
                       fontSize: 16,
                     ),
                   ),
                 ),
-              )
-            ],
+              ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: TextButton(
+                onPressed: _isSaving
+                    ? null
+                    : () {
+                        if (_isEditMode) {
+                          _saveAllChanges();
+                        } else {
+                          setState(() => _isEditMode = true);
+                        }
+                      },
+                child: Text(
+                  _isEditMode ? 'Save' : 'Edit',
+                  style: TextStyle(
+                    color: _isEditMode
+                        ? (isDark ? Colors.white : Colors.black)
+                        : (AppStyle.primaryColor),
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+            )
           ],
           backgroundColor: isDark ? Colors.grey[900]! : Colors.white,
           systemOverlayStyle:
@@ -856,7 +844,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(20),
+                             padding: const EdgeInsets.all(20),
                             child: Form(
                               key: _formKey,
                               child: Column(
@@ -878,6 +866,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     _userData!['name']?.toString(),
                                     HugeIcons.strokeRoundedUserAccount,
                                     controller: _nameController,
+                                    isRequired: true,
                                   ),
                                   const SizedBox(height: 16),
                                   _buildCustomTextField(
@@ -887,6 +876,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     HugeIcons.strokeRoundedMail01,
                                     controller: _emailController,
                                     keyboardType: TextInputType.emailAddress,
+                                    isRequired: true,
                                   ),
                                   const SizedBox(height: 16),
                                   _buildCustomTextField(
@@ -1111,6 +1101,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     TextEditingController? controller,
     TextInputType? keyboardType,
     bool showNonEditableMessage = false,
+    bool isRequired = false,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final displayValue = (value == null ||
@@ -1122,10 +1113,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          labelText,
-          style: TextStyle(
-            color: isDark ? Colors.white70 : const Color(0xff7F7F7F),
+        Text.rich(
+          TextSpan(
+            text: labelText,
+            style: TextStyle(
+              color: isDark ? Colors.white70 : const Color(0xff7F7F7F),
+            ),
+            children: [
+              if (isRequired && _isEditMode)
+                const TextSpan(
+                  text: ' *',
+                  style: TextStyle(
+                      color: Colors.red, fontWeight: FontWeight.bold),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 8),
@@ -1304,9 +1305,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// Returns a validator function for a given field label, if applicable.
   String? Function(String?)? _getValidatorForField(String labelText) {
     switch (labelText.toLowerCase()) {
+      case 'full name':
+        return (value) {
+          if (value == null || value.trim().isEmpty) {
+            return 'Full name is required';
+          }
+          return null;
+        };
       case 'email':
         return (value) {
-          if (value == null || value.trim().isEmpty) return null;
+          if (value == null || value.trim().isEmpty) {
+            return 'Email is required';
+          }
           final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
           if (!emailRegex.hasMatch(value.trim())) {
             return 'Please enter a valid email address';

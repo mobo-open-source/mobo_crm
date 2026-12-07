@@ -23,7 +23,10 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 /// - Handles HTTP errors and load failures gracefully.
 /// - Allows manual refresh and retry on connection errors.
 class OdooLoginPage extends StatefulWidget {
+  /// Full URL to open, such as the server's `/web/login` or account page.
   final String url;
+
+  /// Text shown in the app bar.
   final String title;
   const OdooLoginPage({super.key, required this.url, required this.title});
 
@@ -31,33 +34,50 @@ class OdooLoginPage extends StatefulWidget {
   State<OdooLoginPage> createState() => _OdooLoginPageState();
 }
 
+/// State for [OdooLoginPage]: owns the web view controller and the loading and error flags.
+///
+/// Accepts any server TLS certificate in the web view so servers with
+/// self-signed certificates can be reached.
 class _OdooLoginPageState extends State<OdooLoginPage> {
+  /// Whether the page is still loading; shows the full-screen loader at the start of a load.
   bool isLoading = true;
+
+  /// Whether the main page failed to load, which swaps the web view for the error screen.
   bool hasError = false;
+
+  /// Description of the last main-page failure, or null when there is none.
   String? errorMessage;
+
+  /// Controller of the embedded web view, available once `onWebViewCreated` has fired.
   late InAppWebViewController webViewController;
+
+  /// Page load progress from 0.0 to 1.0, driving the thin progress bar at the top.
   double loadingProgress = 0.0;
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SafeArea(
       child: Scaffold(
-        backgroundColor: Colors.grey[50],
+        backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
         appBar: AppBar(
-          backgroundColor: Colors.grey[50],
+          backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
           elevation: 0,
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new, color: Colors.black),
+            icon: Icon(Icons.arrow_back_ios_new,
+                color: isDark ? Colors.white : Colors.black),
             onPressed: () => Navigator.of(context).pop(),
           ),
           title: Text(
             widget.title,
-            style: const TextStyle(color: Colors.black, fontSize: 18),
+            style: TextStyle(
+                color: isDark ? Colors.white : Colors.black, fontSize: 18),
           ),
           actions: [
             if (!isLoading && !hasError)
               IconButton(
-                icon: const Icon(Icons.refresh, color: Colors.black),
+                icon: Icon(Icons.refresh,
+                    color: isDark ? Colors.white : Colors.black),
                 onPressed: _refreshWebView,
               ),
           ],
@@ -68,7 +88,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
               _buildErrorWidget()
             else
               Container(
-                color: Colors.white,
+                color: isDark ? const Color(0xFF181A20) : Colors.white,
                 child: InAppWebView(
                   initialUrlRequest: URLRequest(url: WebUri(widget.url)),
                   initialSettings: InAppWebViewSettings(
@@ -112,15 +132,21 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
                       }
                     });
                   },
-                  onLoadError: (controller, url, code, message) {
+                  onReceivedError: (controller, request, error) {
+                    // Failures of sub-resources are ignored; only the main page counts.
+                    if (!(request.isForMainFrame ?? false)) return;
                     setState(() {
                       isLoading = false;
                       hasError = true;
-                      errorMessage = message;
+                      errorMessage = error.description;
                       loadingProgress = 0.0;
                     });
                   },
-                  onLoadHttpError: (controller, url, statusCode, description) {
+                  onReceivedHttpError: (controller, request, errorResponse) {
+                    // HTTP errors of sub-resources are ignored; only the main page counts.
+                    if (!(request.isForMainFrame ?? false)) return;
+                    final statusCode = errorResponse.statusCode ?? -1;
+                    final description = errorResponse.reasonPhrase ?? '';
                     setState(() {
                       isLoading = false;
                       hasError = true;
@@ -146,7 +172,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
                 right: 0,
                 child: LinearProgressIndicator(
                   value: loadingProgress,
-                  backgroundColor: Colors.grey[200],
+                  backgroundColor: isDark ? Colors.grey[700] : Colors.grey[200],
                   color: Theme.of(context).primaryColor,
                   minHeight: 3,
                 ),
@@ -154,7 +180,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
 
             if (isLoading && loadingProgress < 0.3)
               Container(
-                color: Colors.white,
+                color: isDark ? const Color(0xFF181A20) : Colors.white,
                 child: Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -167,7 +193,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
                       Text(
                         'Loading Odoo...',
                         style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontSize: 16,
                         ),
                       ),
@@ -175,7 +201,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
                       Text(
                         'Please wait while we connect to your server',
                         style: TextStyle(
-                          color: Colors.grey[500],
+                          color: isDark ? Colors.grey[600] : Colors.grey[500],
                           fontSize: 12,
                         ),
                       ),
@@ -189,9 +215,11 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
     );
   }
 
+  /// Builds the "Connection Failed" screen with a Retry button, shown when the main page fails to load.
   Widget _buildErrorWidget() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      color: Colors.white,
+      color: isDark ? const Color(0xFF181A20) : Colors.white,
       child: Center(
         child: Padding(
           padding: const EdgeInsets.all(32.0),
@@ -201,15 +229,15 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
               Icon(
                 Icons.wifi_off,
                 size: 48,
-                color: Colors.grey[400],
+                color: isDark ? Colors.grey[600] : Colors.grey[400],
               ),
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 'Connection Failed',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w500,
-                  color: Colors.black87,
+                  color: isDark ? Colors.white : Colors.black87,
                 ),
               ),
               const SizedBox(height: 8),
@@ -217,7 +245,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
                 'Unable to connect to server',
                 style: TextStyle(
                   fontSize: 14,
-                  color: Colors.grey[600],
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
                 ),
               ),
               const SizedBox(height: 24),
@@ -242,6 +270,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
       ),
     );
   }
+  /// Clears the error state and reloads the page.
   void _retryConnection() {
     setState(() {
       hasError = false;
@@ -249,15 +278,12 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
       isLoading = true;
     });
 
-    if (webViewController != null) {
-      webViewController.reload();
-    }
+    webViewController.reload();
   }
 
+  /// Reloads the current page, used by the app bar refresh button.
   void _refreshWebView() {
-    if (webViewController != null) {
-      webViewController.reload();
-    }
+    webViewController.reload();
   }
 
   @override

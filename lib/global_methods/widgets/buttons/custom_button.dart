@@ -4,10 +4,9 @@ import 'package:mobo_crm/utils/globals.dart';
 /// A customizable, elevated button with optional loading state.
 ///
 /// Features:
-///   - Solid background (default) or outlined style (when `isBorder: true`)
+///   - Filled with the app's primary colour; `isBorder: true` only changes the label colour
 ///   - Built-in loading indicator (circular spinner) when `isLoading: true`
-///   - Fixed accent color (#C03355) for consistency across the app
-///   - Shadow and elevation for modern card-like appearance
+///   - Flat (no elevation) with a 12px corner radius
 ///   - Disabled state when loading
 ///
 /// Usage:
@@ -21,14 +20,31 @@ import 'package:mobo_crm/utils/globals.dart';
 /// )
 /// ```
 class CustomButton extends StatelessWidget {
+  /// Label shown on the button.
   final String text;
+
+  /// Called on tap; the button is disabled while [isLoading] is true.
   final VoidCallback onPressed;
+
+  /// Accepted for API compatibility; the button always uses the app's primary colour.
   final Color backgroundColor;
+
+  /// Label font size.
   final double fontSize;
+
+  /// Accepted for API compatibility; the corner radius is fixed at 12.
   final double borderRadius;
+
+  /// Accepted for API compatibility; the button height comes from its parent.
   final double height;
+
+  /// Accepted for API compatibility; the fill is always drawn.
   final bool isBackground;
+
+  /// Switches the label colour to the theme's primary colour (outlined style).
   final bool isBorder;
+
+  /// Replaces the label with a spinner and disables the button.
   final bool isLoading;
 
   const CustomButton({
@@ -97,11 +113,22 @@ class CustomButton extends StatelessWidget {
 /// )
 /// ```
 class ActionChipButton extends StatelessWidget {
+  /// Text shown inside the chip.
   final String label;
+
+  /// Icon drawn after the label.
   final IconData icon;
+
+  /// Called when the chip is tapped.
   final VoidCallback onTap;
+
+  /// Chip fill; defaults to light grey.
   final Color? backgroundColor;
+
+  /// Icon colour; defaults to `black54`.
   final Color? iconColor;
+
+  /// Label colour; defaults to `black87`.
   final Color? textColor;
 
   const ActionChipButton({

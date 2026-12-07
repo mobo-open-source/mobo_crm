@@ -15,12 +15,18 @@ import '../../Rating/review_service.dart';
 import '../../core/company/session/company_session_manager.dart';
 import '../../core/navigation/data_loss_warning_dialog.dart';
 import '../../global_methods/services/global_error_handler.dart';
+import '../../global_methods/widgets/forms/field_label.dart';
+import '../../global_methods/widgets/forms/mobo_dropdown_option_tile.dart';
+import '../../global_methods/widgets/forms/mobo_dropdown_styles.dart';
+import '../../global_methods/widgets/forms/mobo_form_card.dart';
+import '../../global_methods/widgets/forms/mobo_submit_button.dart';
 import '../../global_methods/widgets/image_widget/full_screen_image.dart';
 import '../../global_methods/widgets/image_widget/get_allimage.dart';
+import '../../global_methods/widgets/pinned_action_bar.dart';
 import '../../global_methods/widgets/shimmer/custom_shimmer.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import '../../utils/snackbar.dart';
-import 'select_location_screen.dart';
 
 import '../../global_methods/widgets/textfields/future_single_selection_textfield.dart';
 import '../../global_methods/widgets/textfields/multi_select_textfield.dart';
@@ -62,6 +68,7 @@ import '../lead/widgets/messge_screen.dart';
 ///     ),
 ///   );
 class NewCustomerFormScreen extends StatefulWidget {
+  /// Customer record map from the list; its `id` key is used to load the `res.partner` when editing, and it is ignored for a new customer.
   final dynamic customerData;
   final bool isNewCustomer;
 
@@ -74,7 +81,9 @@ class NewCustomerFormScreen extends StatefulWidget {
 
 /// State class managing the customer creation / edit form UI and logic.
 class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
+  /// Odoo major version read from preferences (0 until loaded); gates fields that differ between versions.
   int? odooVersion;
+  /// Whether a dropdown load failed with a network error; shows the retry screen instead of the form.
   bool _hasDropdownNetworkError = false;
 
   @override
@@ -86,7 +95,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         .fetchAllCategoryList(client!);
     if (widget.isNewCustomer == false) {
       Provider.of<CustomerFormProvider>(context, listen: false)
-          .fetchCustomerData(client!, widget.customerData['id']);
+          .fetchCustomerData(client, widget.customerData['id']);
     } else {
       Provider.of<CustomerFormProvider>(context, listen: false)
           .clearAll(isNotify: false);
@@ -94,6 +103,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     super.initState();
   }
 
+  /// Reads the Odoo major version from preferences into [odooVersion].
   Future<void> initialize() async {
     final prefs = await SharedPreferences.getInstance();
     int version = prefs.getInt('version') ?? 0;
@@ -102,6 +112,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     });
   }
 
+  /// Opens the image picker through the provider so the chosen photo becomes the partner avatar.
   Future<void> _pickImage(BuildContext context) async {
     final provider = Provider.of<CustomerFormProvider>(context, listen: false);
 
@@ -119,170 +130,96 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     String? hint,
     bool isDark = false,
     bool isRequired = false,
+    bool allowClear = true,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text.rich(
-          TextSpan(
-            text: label,
-            style: TextStyle(
-              fontWeight: FontWeight.w400,
-              color: isDark ? Colors.white70 : const Color(0xff7F7F7F),
-            ),
-            children: isRequired
-                ? [
-                    const TextSpan(
-                      text: ' *',
-                      style: TextStyle(
-                          color: Colors.red, fontWeight: FontWeight.bold),
-                    )
-                  ]
-                : null,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF181A20) : const Color(0xFFF8F9FA),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.transparent, width: 1),
-          ),
-          child: FutureBuilder<List<T>>(
-            future: itemsFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Padding(
-                  padding: EdgeInsets.all(12.0),
-                  child:
-                      Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                );
+    return LabeledField(
+      label: label,
+      isRequired: isRequired,
+      child: FutureBuilder<List<T>>(
+        future: itemsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return _buildFieldLoading(isDark);
+          }
+          if (snapshot.hasError) {
+            final err = snapshot.error;
+            final isNetworkErr = err is SocketException ||
+                err.toString().toLowerCase().contains('socket') ||
+                err.toString().toLowerCase().contains('network') ||
+                err.toString().toLowerCase().contains('connection') ||
+                err.toString().toLowerCase().contains('timeout');
+            if (isNetworkErr && !_hasDropdownNetworkError) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) setState(() => _hasDropdownNetworkError = true);
+              });
+            }
+            return const SizedBox.shrink();
+          }
+
+          final items = snapshot.data ?? [];
+
+          return DropdownSearch<T>(
+            dropdownBuilder: (context, selectedItem) {
+              if (selectedItem == null) {
+                return MoboDropdownStyles.hint(hint ?? "Select", isDark);
               }
-              if (snapshot.hasError) {
-                final err = snapshot.error;
-                final isNetworkErr = err is SocketException ||
-                    err.toString().toLowerCase().contains('socket') ||
-                    err.toString().toLowerCase().contains('network') ||
-                    err.toString().toLowerCase().contains('connection') ||
-                    err.toString().toLowerCase().contains('timeout');
-                if (isNetworkErr && !_hasDropdownNetworkError) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) setState(() => _hasDropdownNetworkError = true);
-                  });
-                }
-                return const SizedBox.shrink();
-              }
-
-              final items = snapshot.data ?? [];
-
-              return DropdownSearch<T>(
-                dropdownBuilder: (context, selectedItem) {
-                  if (selectedItem == null) {
-                    return Text(
-                      hint ?? "Select",
-                      style: TextStyle(
-                          fontWeight: FontWeight.w400,
-                          color: isDark ? Colors.white54 : Colors.grey[600],
-                          fontStyle: FontStyle.italic,
-                          fontSize: 16),
-                    );
-                  }
-
-                  return Text(
-                    itemAsString(selectedItem),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
-                      color: isDark ? Colors.white70 : const Color(0xff000000),
-                    ),
-                  );
-                },
-                items: items,
-                selectedItem: selectedItem,
-                itemAsString: itemAsString,
-                onChanged: onChanged,
-                popupProps: PopupProps.menu(
-                  fit: FlexFit.loose,
-                  constraints: BoxConstraints(
-                    maxHeight: items.length <= 3 ? items.length * 90.0 : 250,
-                  ),
-                  menuProps: MenuProps(
-                    backgroundColor: isDark
-                        ? const Color(0xFF23272E)
-                        : Colors.white,
-                    elevation: 12,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  showSearchBox: true,
-                  searchFieldProps: TextFieldProps(
-                    decoration: InputDecoration(
-                      hintText: "Search...",
-                      filled: true,
-                      fillColor: isDark
-                          ? const Color(0xFF181A20)
-                          : const Color(0xFFF3F4F6),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: const OutlineInputBorder(
-                        borderRadius: BorderRadius.all(Radius.circular(8)),
-                        borderSide: BorderSide(
-                          color: Color(0xFFC03355),
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                dropdownDecoratorProps: DropDownDecoratorProps(
-                  dropdownSearchDecoration: InputDecoration(
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    hintText: hint ?? "Select",
-                    hintStyle: TextStyle(
-                      fontWeight: FontWeight.w400,
-                      color: isDark ? Colors.white54 : Colors.grey[600],
-                      fontStyle: FontStyle.italic,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(
-                        color: Colors.transparent,
-                        width: 1.5,
-                      ),
-                    ),
-                    focusedBorder: const OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                      borderSide: BorderSide(
-                        color: Color(0xFFC03355),
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
-                ),
-              );
+              return MoboDropdownStyles.value(
+                  itemAsString(selectedItem), isDark);
             },
-          ),
-        ),
-        const SizedBox(height: 16),
-      ],
+            items: items,
+            selectedItem: selectedItem,
+            itemAsString: itemAsString,
+            onChanged: onChanged,
+            dropdownButtonProps: MoboDropdownStyles.button(isDark),
+            // Shown once a value is picked; reports null to [onChanged].
+            clearButtonProps:
+                MoboDropdownStyles.clearButton(isDark, visible: allowClear),
+            popupProps: PopupProps.menu(
+              fit: FlexFit.loose,
+              constraints: BoxConstraints(
+                maxHeight: items.length <= 3 ? items.length * 90.0 : 250,
+              ),
+              menuProps: MoboDropdownStyles.menu(isDark),
+              showSearchBox: true,
+              searchFieldProps: MoboDropdownStyles.searchField(isDark),
+              emptyBuilder: (context, searchEntry) =>
+                  MoboDropdownStyles.empty(isDark),
+              itemBuilder: (context, item, isSelected) =>
+                  MoboDropdownOptionTile(
+                title: itemAsString(item),
+                isSelected: selectedItem != null &&
+                    itemAsString(item) == itemAsString(selectedItem),
+              ),
+            ),
+            dropdownDecoratorProps:
+                MoboDropdownStyles.decorator(isDark, hintText: hint ?? "Select"),
+          );
+        },
+      ),
     );
   }
 
+  /// Field-shaped placeholder shown while a dropdown's options load.
+  Widget _buildFieldLoading(bool isDark) {
+    return Container(
+      height: 48,
+      width: double.infinity,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppTheme.inputFill(isDark),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppTheme.restingBorderColor(isDark)),
+      ),
+      child: const SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(
+            strokeWidth: 2, color: AppTheme.primaryColor),
+      ),
+    );
+  }
+
+  /// Whether the create form holds any user input, so leaving it should ask for confirmation.
   bool _hasCreateChanges(CustomerFormProvider provider) {
     return provider.nameController.text.trim().isNotEmpty ||
         provider.phoneController.text.trim().isNotEmpty ||
@@ -292,27 +229,35 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         provider.selectedCompanyID != null;
   }
 
+  /// True only until the customer is saved. [NewCustomerFormScreen.isNewCustomer]
+  /// stays true for the lifetime of the screen, but once the create call
+  /// succeeds the provider holds the new record's id and the screen is showing
+  /// an existing customer, so back must not treat it as an unsaved draft.
+  bool _isCreating(CustomerFormProvider provider) =>
+      widget.isNewCustomer && provider.customerIdRaw == null;
+
   /// Handles back navigation with unsaved changes warning when in edit mode.
   Future<void> _handleBack() async {
     final provider = context.read<CustomerFormProvider>();
+    final isCreating = _isCreating(provider);
 
-    if (!widget.isNewCustomer && provider.isEdit) {
+    if (!isCreating && provider.isEdit) {
       if (provider.hasFormChanged()) {
         final shouldDiscard = await _showUnsavedChangesDialog(context);
 
         if (shouldDiscard && mounted) {
           provider.isEdit = false;
-          provider.notifyListeners();
+          provider.refresh();
         }
         return;
       } else {
         provider.isEdit = false;
-        provider.notifyListeners();
+        provider.refresh();
         return;
       }
     }
 
-    if (widget.isNewCustomer && _hasCreateChanges(provider)) {
+    if (isCreating && _hasCreateChanges(provider)) {
       final shouldDiscard = await _showUnsavedChangesDialog(context);
       if (!shouldDiscard) return;
     }
@@ -322,6 +267,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     }
   }
 
+  /// Asks the user to confirm discarding unsaved changes; resolves to false if the dialog is dismissed.
   Future<bool> _showUnsavedChangesDialog(BuildContext context) async {
     final result = await DataLossWarningDialog.show(
       context: context,
@@ -342,7 +288,8 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       if (_hasDropdownNetworkError) {
         return Scaffold(
           appBar: AppBar(
-            title: Text(widget.isNewCustomer ? 'Create Customer' : 'Customer Details'),
+            title: Text(
+                widget.isNewCustomer ? 'Create Customer' : 'Customer Details'),
             leading: IconButton(
               icon: const Icon(Icons.arrow_back_ios_new),
               onPressed: () => Navigator.pop(context),
@@ -351,7 +298,8 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
           body: ErrorScreen(
             error: AppError(
               type: ErrorType.network,
-              message: 'No internet connection. Please check your network and try again.',
+              message:
+                  'No internet connection. Please check your network and try again.',
             ),
             onRetry: () => setState(() => _hasDropdownNetworkError = false),
           ),
@@ -386,15 +334,16 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         );
       } else {
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        return WillPopScope(
-          onWillPop: () async {
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) async {
+            if (didPop) return;
             await _handleBack();
-            return false;
           },
           child: Scaffold(
-            backgroundColor: Colors.white,
+            backgroundColor: isDark ? const Color(0xFF181A20) : Colors.white,
             appBar: AppBar(
-              backgroundColor: Colors.white,
+              backgroundColor: isDark ? const Color(0xFF181A20) : Colors.white,
               elevation: 0,
               automaticallyImplyLeading: false,
               leading: IconButton(
@@ -416,7 +365,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   fontSize: 22,
-                  color: Colors.black,
+                  color: isDark ? Colors.white : Colors.black,
                 ),
               ),
               actions: [
@@ -424,7 +373,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                   IconButton(
                     icon: Icon(
                       HugeIcons.strokeRoundedPencilEdit02,
-                      color: Colors.black,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                       size: 22,
                     ),
                     onPressed: () async {
@@ -435,7 +384,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                   IconButton(
                     icon: Icon(
                       HugeIcons.strokeRoundedMessageMultiple01,
-                      color: Colors.black87,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                       size: 22,
                     ),
                     onPressed: () {
@@ -465,22 +414,17 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
               child: Column(
                 children: [
                   Container(
-                    margin: const EdgeInsets.only(bottom: 24),
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
                     decoration: BoxDecoration(
-                      color: isDark ? Colors.grey[850] : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: isDark
-                              ? Colors.black.withValues(alpha: 0.18)
-                              : Colors.black.withValues(alpha: 0.06),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+                      color: AppTheme.surface(isDark),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(
+                          color: AppTheme.cardBorder(isDark), width: 0.5),
+                      boxShadow: AppShadows.card,
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.all(20.0),
+                      padding: const EdgeInsets.all(16.0),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -506,6 +450,21 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                       height: 100,
                                                       fit: BoxFit.cover,
                                                     )
+                                                  // No new photo picked yet: show
+                                                  // the stored one (the provider
+                                                  // doesn't load image_1920).
+                                                  : (!widget.isNewCustomer &&
+                                                          widget.customerData?[
+                                                                  'id'] !=
+                                                              null)
+                                                      ? OdooByteImage(
+                                                          shape:
+                                                              ImageShape.circle,
+                                                          size: 100,
+                                                          model: 'res.partner',
+                                                          recordId: widget
+                                                              .customerData['id'],
+                                                        )
                                                   : Container(
                                                       width: 100,
                                                       height: 100,
@@ -515,13 +474,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                             : Colors.grey[100],
                                                         shape: BoxShape.circle,
                                                       ),
-                                                      child: Icon(
+                                                      child: const Icon(
                                                         Icons.person,
                                                         size: 60,
-                                                        color: isDark
-                                                            ? Colors.white
-                                                            : AppStyle
-                                                                .primaryColor,
+                                                        color: AppStyle
+                                                            .primaryColor,
                                                       ),
                                                     ),
                                             ),
@@ -531,10 +488,8 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.all(6),
-                                                decoration: BoxDecoration(
-                                                  color: isDark
-                                                      ? Colors.white
-                                                      : AppStyle.primaryColor,
+                                                decoration: const BoxDecoration(
+                                                  color: AppStyle.primaryColor,
                                                   shape: BoxShape.circle,
                                                 ),
                                                 child: const Icon(
@@ -557,7 +512,16 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       isEditable: provider.isEdit,
                                       isDark: isDark,
                                       isRequired: true,
+                                      errorText: provider.nameError,
+                                      onChanged: (value) {
+                                        if (provider.nameError != null &&
+                                            value.trim().isNotEmpty) {
+                                          provider.nameError = null;
+                                          provider.refresh();
+                                        }
+                                      },
                                     ),
+                                    const SizedBox(height: 10),
                                     _buildModernDropdown(
                                       label: 'Customer Type',
                                       value: provider.customerType,
@@ -569,30 +533,13 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       isDark: isDark,
                                       isRequired: true,
                                     ),
-                                    const SizedBox(height: 10),
                                     if ((provider.customerType ==
                                         'individual')) ...[
-                                      Text(
-                                        "Company",
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w400,
-                                          color: isDark
-                                              ? Colors.white70
-                                              : const Color(0xff7F7F7F),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Container(
-                                        decoration: BoxDecoration(
-                                          color: isDark
-                                              ? const Color(0xFF181A20)
-                                              : const Color(0xFFF8F9FA),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          border: Border.all(
-                                              color: Colors.transparent,
-                                              width: 1),
-                                        ),
+                                      const SizedBox(height: 10),
+                                      const FieldLabel("Company"),
+                                      const SizedBox(height: 10),
+                                      SizedBox(
+                                        width: double.infinity,
                                         child: Consumer<OdooClientManager>(
                                           builder:
                                               (context, clientProvider, _) {
@@ -603,14 +550,8 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                               builder: (context, snapshot) {
                                                 if (snapshot.connectionState ==
                                                     ConnectionState.waiting) {
-                                                  return Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(
-                                                            16.0),
-                                                    child: Center(
-                                                        child:
-                                                            CircularProgressIndicator()),
-                                                  );
+                                                  return _buildFieldLoading(
+                                                      isDark);
                                                 }
 
                                                 final companies =
@@ -658,37 +599,35 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                             text.contains(
                                                                 "Independent");
 
-                                                    return Text(
-                                                      text,
-                                                      style: isHint
-                                                          ? TextStyle(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w400,
-                                                              color: isDark
-                                                                  ? Colors
-                                                                      .white54
-                                                                  : Colors.grey[
-                                                                      600],
-                                                              fontStyle:
-                                                                  FontStyle
-                                                                      .italic,
-                                                            )
-                                                          : TextStyle(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                              color: isDark
-                                                                  ? Colors
-                                                                      .white70
-                                                                  : Color(
-                                                                      0xff000000),
-                                                            ),
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    );
+                                                    return isHint
+                                                        ? Text(
+                                                            text,
+                                                            style: AppTheme
+                                                                .fieldHintStyle(
+                                                                    isDark),
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                          )
+                                                        : MoboDropdownStyles
+                                                            .value(
+                                                                text, isDark);
                                                   },
+                                                  dropdownButtonProps:
+                                                      MoboDropdownStyles.button(
+                                                          isDark,
+                                                          enabled:
+                                                              provider.isEdit),
+                                                  // "No Company" is the empty
+                                                  // state, so no (x) on it.
+                                                  clearButtonProps:
+                                                      MoboDropdownStyles
+                                                          .clearButton(isDark,
+                                                              visible: provider
+                                                                      .isEdit &&
+                                                                  provider.selectedCompanyID !=
+                                                                      null),
                                                   popupProps: PopupProps.menu(
                                                     fit: FlexFit.loose,
                                                     constraints: BoxConstraints(
@@ -700,85 +639,50 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                               48.0
                                                           : 250,
                                                     ),
-                                                    menuProps: MenuProps(
-                                                      backgroundColor: isDark
-                                                          ? Colors.grey[900]
-                                                          : Colors.grey[50],
-                                                      elevation: 12,
-                                                      shape:
-                                                          RoundedRectangleBorder(
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(14),
-                                                      ),
-                                                    ),
+                                                    menuProps:
+                                                        MoboDropdownStyles.menu(
+                                                            isDark),
                                                     showSearchBox: true,
                                                     searchFieldProps:
                                                         TextFieldProps(
-                                                      decoration:
-                                                          InputDecoration(
-                                                        errorBorder:
-                                                            InputBorder.none,
-                                                        focusedErrorBorder:
-                                                            InputBorder.none,
-                                                        contentPadding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                          horizontal: 12,
-                                                          vertical: 8,
-                                                        ),
+                                                      cursorColor:
+                                                          AppTheme.primaryColor,
+                                                      style: TextStyle(
+                                                          fontSize: 14,
+                                                          color: AppTheme
+                                                              .valueColor(
+                                                                  isDark)),
+                                                      padding: const EdgeInsets
+                                                          .fromLTRB(
+                                                          12, 12, 12, 8),
+                                                      decoration: MoboDropdownStyles
+                                                              .searchDecoration(
+                                                                  isDark)
+                                                          .copyWith(
                                                         hintText:
                                                             "Search company name or VAT...",
-                                                        hintStyle: TextStyle(
-                                                          fontWeight:
-                                                              FontWeight.w400,
-                                                          color: isDark
-                                                              ? Colors.white54
-                                                              : Colors
-                                                                  .grey[600],
-                                                          fontStyle:
-                                                              FontStyle.italic,
-                                                        ),
-                                                        prefixIcon:
-                                                            Icon(Icons.search),
-                                                        border:
-                                                            OutlineInputBorder(
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(8),
-                                                        ),
-                                                        enabledBorder:
-                                                            OutlineInputBorder(
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(8),
-                                                          borderSide:
-                                                              const BorderSide(
-                                                            color: Colors
-                                                                .transparent,
-                                                            width: 1.5,
-                                                          ),
-                                                        ),
-                                                        focusedBorder:
-                                                            OutlineInputBorder(
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(8),
-                                                          borderSide:
-                                                              BorderSide(
-                                                            color: isDark
-                                                                ? Colors.white
-                                                                : AppStyle
-                                                                    .primaryColor,
-                                                            width: 2,
-                                                          ),
-                                                        ),
                                                       ),
                                                     ),
+                                                    emptyBuilder: (context,
+                                                            searchEntry) =>
+                                                        MoboDropdownStyles
+                                                            .empty(isDark),
+                                                    itemBuilder: (context, item,
+                                                        isSelected) {
+                                                      final currentId = provider
+                                                          .selectedCompanyID
+                                                          ?.serverId;
+                                                      return MoboDropdownOptionTile(
+                                                        title:
+                                                            item['name'] ?? '',
+                                                        isSelected: item['id'] ==
+                                                            currentId,
+                                                      );
+                                                    },
                                                   ),
                                                   items: dropdownItems,
                                                   itemAsString: (item) =>
-                                                      item?['name'] ?? '',
+                                                      item['name'] ?? '',
                                                   selectedItem:
                                                       dropdownItems.firstWhere(
                                                     (element) =>
@@ -820,7 +724,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                             provider.selectedCompanyID =
                                                                 selectedCompany;
                                                             provider
-                                                                .notifyListeners();
+                                                                .refresh();
 
                                                             provider
                                                                 .fetchAddressData(
@@ -836,7 +740,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                             provider.selectedCompanyID =
                                                                 null;
                                                             provider
-                                                                .notifyListeners();
+                                                                .refresh();
 
                                                             provider
                                                                 .streetController
@@ -861,39 +765,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                         }
                                                       : null,
                                                   dropdownDecoratorProps:
-                                                      DropDownDecoratorProps(
-                                                    dropdownSearchDecoration:
-                                                        InputDecoration(
-                                                      border: InputBorder.none,
-                                                      focusedBorder:
-                                                          const OutlineInputBorder(
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .all(Radius.circular(12)),
-                                                        borderSide: BorderSide(
-                                                          color:
-                                                              Color(0xFFC03355),
-                                                          width: 1.5,
-                                                        ),
-                                                      ),
-                                                      contentPadding:
-                                                          const EdgeInsets
-                                                              .symmetric(
-                                                              horizontal: 16,
-                                                              vertical: 12),
-                                                      hintText:
-                                                          "Select company (optional)",
-                                                      hintStyle: TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w400,
-                                                        color: isDark
-                                                            ? Colors.white54
-                                                            : Colors.grey[600],
-                                                        fontStyle:
-                                                            FontStyle.italic,
-                                                      ),
-                                                    ),
-                                                  ),
+                                                      MoboDropdownStyles.decorator(
+                                                          isDark,
+                                                          hintText:
+                                                              "Select company (optional)"),
                                                   validator: (value) => null,
                                                 );
                                               },
@@ -902,9 +777,9 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                         ),
                                       ),
                                     ],
-                                    const SizedBox(height: 15),
                                     if ((provider.customerType ==
                                         'individual')) ...[
+                                      const SizedBox(height: 10),
                                       _buildModernTextField(
                                         label: "Position",
                                         controller:
@@ -913,7 +788,6 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                         isEditable: provider.isEdit,
                                         isDark: isDark,
                                       ),
-                                      const SizedBox(height: 16),
                                     ],
                                   ],
                                 )
@@ -925,7 +799,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                         InkWell(
                                           onTap: widget.isNewCustomer
                                               ? () =>
-                                                  provider?.pickImageFromUser()
+                                                  provider.pickImageFromUser()
                                               : () async {
                                                   final result =
                                                       await CompanySessionManager
@@ -957,6 +831,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                       final imageData =
                                                           base64Decode(
                                                               imageBase64);
+                                                      if (!context.mounted) return;
                                                       Navigator.push(
                                                         context,
                                                         SlidingPageTransitionRL(
@@ -1003,7 +878,12 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                 ? provider.nameController.text
                                                 : 'New Customer',
                                             style: TextStyle(
-                                              fontSize: MediaQuery.of(context).size.width < 360 ? 18 : 22,
+                                              fontSize: MediaQuery.of(context)
+                                                          .size
+                                                          .width <
+                                                      360
+                                                  ? 18
+                                                  : 22,
                                               fontWeight: FontWeight.bold,
                                               color: isDark
                                                   ? Colors.white
@@ -1042,13 +922,14 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                               ),
                                             ],
                                           ),
-                                          if (provider.emailController
-                                              .text.isNotEmpty) ...[
+                                          if (provider.emailController.text
+                                              .isNotEmpty) ...[
                                             const SizedBox(height: 3),
                                             Row(
                                               children: [
                                                 Icon(
-                                                    HugeIcons.strokeRoundedMail01,
+                                                    HugeIcons
+                                                        .strokeRoundedMail01,
                                                     color: isDark
                                                         ? Colors.white54
                                                         : Colors.black54,
@@ -1056,15 +937,22 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                 const SizedBox(width: 4),
                                                 Flexible(
                                                   child: Text(
-                                                    provider.emailController
-                                                        .text,
+                                                    provider
+                                                        .emailController.text,
                                                     style: TextStyle(
-                                                      fontSize: MediaQuery.of(context).size.width < 360 ? 10 : 12,
+                                                      fontSize:
+                                                          MediaQuery.of(context)
+                                                                      .size
+                                                                      .width <
+                                                                  360
+                                                              ? 10
+                                                              : 12,
                                                       color: isDark
                                                           ? Colors.white60
                                                           : Colors.black54,
                                                     ),
-                                                    overflow: TextOverflow.ellipsis,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                     maxLines: 1,
                                                   ),
                                                 ),
@@ -1086,15 +974,23 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                 const SizedBox(width: 4),
                                                 Flexible(
                                                   child: Text(
-                                                    provider.jobPositionController
+                                                    provider
+                                                        .jobPositionController
                                                         .text,
                                                     style: TextStyle(
-                                                      fontSize: MediaQuery.of(context).size.width < 360 ? 10 : 12,
+                                                      fontSize:
+                                                          MediaQuery.of(context)
+                                                                      .size
+                                                                      .width <
+                                                                  360
+                                                              ? 10
+                                                              : 12,
                                                       color: isDark
                                                           ? Colors.white60
                                                           : Colors.black54,
                                                     ),
-                                                    overflow: TextOverflow.ellipsis,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                     maxLines: 1,
                                                   ),
                                                 ),
@@ -1125,6 +1021,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                     _buildExpansionTile(
                       title: "Contact Information",
                       isDark: isDark,
+                      isEdit: provider.isEdit,
                       children: [
                         _buildModernTextField(
                           label: "Email",
@@ -1133,6 +1030,13 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                           isEditable: provider.isEdit,
                           isDark: isDark,
                           keyboardType: TextInputType.emailAddress,
+                          errorText: provider.emailError,
+                          onChanged: (_) {
+                            if (provider.emailError != null) {
+                              provider.emailError = null;
+                              provider.refresh();
+                            }
+                          },
                         ),
                         if ((odooVersion ?? 0) <= 18) ...[
                           _buildModernTextField(
@@ -1350,33 +1254,15 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                     _buildExpansionTile(
                       title: "Address Information",
                       isDark: isDark,
+                      isEdit: provider.isEdit,
                       children: [
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              "Country",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w400,
-                                color: isDark
-                                    ? Colors.white70
-                                    : const Color(0xff7F7F7F),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? const Color(0xFF181A20)
-                                    : const Color(0xFFF8F9FA),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: isDark
-                                      ? Colors.white.withValues(alpha: 0.08)
-                                      : Colors.grey.shade200,
-                                  width: 1,
-                                ),
-                              ),
+                            const FieldLabel("Country"),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
                               child: SingleSelectSearchableFuture<Country>(
                                 items: [],
                                 idSelector: (item) => item.id,
@@ -1389,8 +1275,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       provider.selectedState = null;
                                     });
                                   } else {
+                                    // A state belongs to its country.
                                     setState(() {
                                       provider.selectedCountry = null;
+                                      provider.selectedState = null;
                                     });
                                   }
                                 },
@@ -1414,31 +1302,12 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                 isEditable: provider.isEdit,
                               ),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 10),
                             if (provider.selectedCountry != null) ...[
-                              Text(
-                                "State",
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w400,
-                                  color: isDark
-                                      ? Colors.white70
-                                      : const Color(0xff7F7F7F),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF181A20)
-                                      : const Color(0xFFF8F9FA),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? Colors.white.withValues(alpha: 0.08)
-                                        : Colors.grey.shade200,
-                                    width: 1,
-                                  ),
-                                ),
+                              const FieldLabel("State"),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
                                 child: SingleSelectSearchableFuture<StateClass>(
                                   refresh: true,
                                   items: [],
@@ -1447,11 +1316,9 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                   initialValue: provider.selectedState,
                                   displayText: (state) => state.name,
                                   onSelectionChanged: (state) {
-                                    if (state != null) {
-                                      setState(() {
-                                        provider.selectedState = state;
-                                      });
-                                    }
+                                    // null when cleared.
+                                    setState(
+                                        () => provider.selectedState = state);
                                   },
                                   showMessage: provider.selectedCountry == null,
                                   message: "Select s country first",
@@ -1484,7 +1351,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       provider.selectedCountry != null,
                                 ),
                               ),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 10),
                             ],
                             _buildModernTextField(
                               label: "City",
@@ -1495,6 +1362,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                   provider.isEdit,
                               isDark: isDark,
                             ),
+                            const SizedBox(height: 10),
                             _buildModernTextField(
                               label: "Street",
                               controller: provider.streetController,
@@ -1504,6 +1372,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                   provider.isEdit,
                               isDark: isDark,
                             ),
+                            const SizedBox(height: 10),
                             _buildModernTextField(
                               label: "Street 2",
                               controller: provider.street2Controller,
@@ -1520,21 +1389,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                   _buildExpansionTile(
                     title: "Categories",
                     isDark: isDark,
+                    isEdit: provider.isEdit,
                     children: [
                       provider.isEdit
-                          ? Container(
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? const Color(0xFF181A20)
-                                    : const Color(0xFFF8F9FA),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: isDark
-                                      ? Colors.white.withValues(alpha: 0.08)
-                                      : Colors.grey.shade200,
-                                  width: 1,
-                                ),
-                              ),
+                          ? SizedBox(
+                              width: double.infinity,
                               child: MultiSelectSearchableDropdown<Category>(
                                 idSelector: (item) => item.id,
                                 iseditable: provider.isEdit,
@@ -1557,7 +1416,9 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                 Text(
                                   'Tags',
                                   style: TextStyle(
-                                    color: Colors.grey[600],
+                                    color: isDark
+                                        ? Colors.grey[400]
+                                        : Colors.grey[600],
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -1613,6 +1474,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                   _buildExpansionTile(
                     title: "Sales & Purchase",
                     isDark: isDark,
+                    isEdit: provider.isEdit,
                     children: [
                       provider.isEdit
                           ? Column(
@@ -1621,24 +1483,22 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                 Text(
                                   "Sales",
                                   style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: isDark
-                                        ? Colors.white
-                                        : const Color(0xFF1A1A1A),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.valueColor(isDark),
                                   ),
                                 ),
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 10),
                                 _buildDropdownSearch<CustomerItemModel>(
                                   label: "Salesperson",
                                   itemsFuture: provider.fetchSalespersons(
                                       clientprovider.client!),
                                   selectedItem: provider.selectedSalesperson,
                                   itemAsString: (item) =>
-                                      item?.name ?? 'Unnamed',
+                                      item.name ?? 'Unnamed',
                                   onChanged: (val) {
                                     provider.selectedSalesperson = val;
-                                    provider.notifyListeners();
+                                    provider.refresh();
                                   },
                                   hint: "Select salesperson",
                                   isDark: isDark,
@@ -1651,10 +1511,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                         clientprovider.client!),
                                     selectedItem: provider.selectedSalesTeam,
                                     itemAsString: (item) =>
-                                        item?.name ?? 'Unnamed',
+                                        item.name ?? 'Unnamed',
                                     onChanged: (val) {
                                       provider.selectedSalesTeam = val;
-                                      provider.notifyListeners();
+                                      provider.refresh();
                                     },
                                     hint: "Select Sales Team",
                                     isDark: isDark,
@@ -1669,28 +1529,26 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                     selectedItem:
                                         provider.selectedCustomerPaymentTerm,
                                     itemAsString: (item) =>
-                                        item?.name ?? 'Unnamed',
+                                        item.name,
                                     onChanged: (val) {
                                       provider.selectedCustomerPaymentTerm =
                                           val;
-                                      provider.notifyListeners();
+                                      provider.refresh();
                                     },
                                     hint: "Select Payment Terms",
                                     isDark: isDark,
                                   ),
                                 ],
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 16),
                                 Text(
                                   "Misc",
                                   style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: isDark
-                                        ? Colors.white
-                                        : const Color(0xFF1A1A1A),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.valueColor(isDark),
                                   ),
                                 ),
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 10),
                                 _buildModernTextField(
                                   label: "Company ID",
                                   controller:
@@ -1714,27 +1572,25 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       .fetchIndustries(clientprovider.client!),
                                   selectedItem: provider.selectedIndustry,
                                   itemAsString: (item) =>
-                                      item?.name ?? 'Unnamed',
+                                      item.name,
                                   onChanged: (val) {
                                     provider.selectedIndustry = val;
-                                    provider.notifyListeners();
+                                    provider.refresh();
                                   },
                                   hint: "Select Industry",
                                   isDark: isDark,
                                 ),
                                 if (provider.isSaleInstalled) ...[
-                                  const SizedBox(height: 20),
+                                  const SizedBox(height: 16),
                                   Text(
                                     "Purchase",
                                     style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark
-                                          ? Colors.white
-                                          : const Color(0xFF1A1A1A),
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.valueColor(isDark),
                                     ),
                                   ),
-                                  const SizedBox(height: 20),
+                                  const SizedBox(height: 10),
                                   _buildDropdownSearch<AccountPaymentTerm>(
                                     label: "Payment Terms",
                                     itemsFuture: provider.fetchPaymentTerms(
@@ -1742,11 +1598,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                     selectedItem:
                                         provider.selectedSupplierPaymentTerm,
                                     itemAsString: (item) =>
-                                        item?.name ?? 'Unnamed',
+                                        item.name,
                                     onChanged: (val) {
                                       provider.selectedSupplierPaymentTerm =
                                           val;
-                                      provider.notifyListeners();
+                                      provider.refresh();
                                     },
                                     hint: "Select Payment Terms",
                                     isDark: isDark,
@@ -1760,10 +1616,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       selectedItem:
                                           provider.selectedPaymentMethod,
                                       itemAsString: (item) =>
-                                          item?.name ?? 'Unnamed',
+                                          item.name,
                                       onChanged: (val) {
                                         provider.selectedPaymentMethod = val;
-                                        provider.notifyListeners();
+                                        provider.refresh();
                                       },
                                       hint: "Select Method",
                                       isDark: isDark,
@@ -2130,74 +1986,44 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                     listenable: Listenable.merge(
                         [provider.formFieldsListenable, provider]),
                     builder: (context, _) {
-                      final bool isDisabled =
-                          provider.nameController.text.trim().isEmpty ||
-                              (provider.customerIdRaw != null &&
-                                  !provider.hasFormChanged());
-                      return Container(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.08),
-                              blurRadius: 8,
-                              offset: const Offset(0, -2),
-                            ),
-                          ],
-                        ),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: TextButton(
-                            onPressed: isDisabled
-                                ? null
-                                : () async {
-                                    if (provider.customerIdRaw != null) {
-                                      bool success =
-                                          await provider.saveCustomerData(
-                                              clientprovider.client!,
-                                              provider.customerIdRaw!,
-                                              context);
-                                      if (success && context.mounted) {
-                                        await customerdataprovider
-                                            .fetchCustomerData(
-                                                context: context);
-                                      }
-                                    } else {
-                                      provider.createCustomerData(context);
+                      final bool isDisabled = provider.customerIdRaw != null &&
+                          !provider.hasFormChanged();
+                      return PinnedActionBar(
+                        child: MoboSubmitButton(
+                          label: provider.customerIdRaw != null
+                              ? "Save Changes"
+                              : "Create Customer",
+                          icon: provider.customerIdRaw != null
+                              ? HugeIcons.strokeRoundedFloppyDisk
+                              : HugeIcons.strokeRoundedUserAdd01,
+                          isReady: !isDisabled,
+                          onPressed: isDisabled
+                              ? null
+                              : () async {
+                                  if (provider.customerIdRaw != null) {
+                                    bool success =
+                                        await provider.saveCustomerData(
+                                            clientprovider.client!,
+                                            provider.customerIdRaw!,
+                                            context);
+                                    if (success && context.mounted) {
+                                      await customerdataprovider
+                                          .fetchCustomerData(
+                                              context: context);
                                     }
-                                    await ReviewService()
-                                        .trackSignificantEvent();
-                                    WidgetsBinding.instance
-                                        .addPostFrameCallback((_) async {
-                                      if (mounted) {
-                                        await ReviewService()
-                                            .checkAndShowRating(context);
-                                      }
-                                    });
-                                  },
-                            style: TextButton.styleFrom(
-                              backgroundColor: AppStyle.primaryColor,
-                              disabledBackgroundColor: isDark
-                                  ? Colors.grey[700]!
-                                  : Colors.grey[400]!,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              padding: const EdgeInsets.all(13),
-                            ),
-                            child: Text(
-                              provider.customerIdRaw != null
-                                  ? "Save Changes"
-                                  : "Create Customer",
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ),
+                                  } else {
+                                    provider.createCustomerData(context);
+                                  }
+                                  await ReviewService()
+                                      .trackSignificantEvent();
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) async {
+                                    if (mounted) {
+                                      await ReviewService()
+                                          .checkAndShowRating(context);
+                                    }
+                                  });
+                                },
                         ),
                       );
                     },
@@ -2218,80 +2044,40 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     required bool isDark,
     TextInputType? keyboardType,
     bool isRequired = false,
+    String? errorText,
+    void Function(String)? onChanged,
   }) {
+    final hasError = errorText != null && errorText.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text.rich(
-          TextSpan(
-            text: label,
-            style: TextStyle(
-              fontWeight: FontWeight.w400,
-              color: isDark ? Colors.white70 : const Color(0xff7F7F7F),
-            ),
-            children: isRequired
-                ? [
-                    const TextSpan(
-                      text: ' *',
-                      style: TextStyle(
-                          color: Colors.red, fontWeight: FontWeight.bold),
-                    )
-                  ]
-                : null,
+        FieldLabel(label, isRequired: isRequired),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: controller,
+          style: AppTheme.fieldValueStyle(isDark),
+          enabled: isEditable,
+          keyboardType: keyboardType,
+          cursorColor: AppTheme.primaryColor,
+          onChanged: onChanged,
+          // Let go of the field when the user moves on; otherwise closing the
+          // next dropdown or picker hands focus straight back to it.
+          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+          decoration: AppTheme.fieldDecoration(
+            isDark,
+            hintText: hintText,
+            hasError: hasError,
           ),
         ),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF8F9FA),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.transparent, width: 1),
-          ),
-          child: TextFormField(
-            controller: controller,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white70 : const Color(0xff000000),
-            ),
-            enabled: isEditable,
-            keyboardType: keyboardType,
-            cursorColor: AppStyle.primaryColor,
-            decoration: InputDecoration(
-              errorBorder: InputBorder.none,
-              focusedErrorBorder: InputBorder.none,
-              hintText: hintText,
-              hintStyle: TextStyle(
-                fontFamily: TextStyle(fontWeight: FontWeight.w600).fontFamily,
-                color: isDark ? Colors.grey[500] : Colors.grey[500],
-                fontStyle: FontStyle.italic,
-                fontSize: 14,
-                height: 1.0,
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(
-                  color: Colors.transparent,
-                  width: 1.5,
-                ),
-              ),
-              focusedBorder: const OutlineInputBorder(
-                borderRadius: BorderRadius.all(Radius.circular(12)),
-                borderSide: BorderSide(
-                  color: Color(0xFFC03355),
-                  width: 1.5,
-                ),
-              ),
+        if (hasError)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              errorText,
+              style: const TextStyle(
+                  color: StatusColors.statusRed, fontSize: 12),
             ),
           ),
-        ),
-        const SizedBox(height: 16),
       ],
     );
   }
@@ -2305,112 +2091,65 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     required bool isDark,
     bool isRequired = false,
   }) {
+    final selected = items.contains(value) ? value : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text.rich(
-          TextSpan(
-            text: label,
-            style: TextStyle(
-              fontWeight: FontWeight.w400,
-              color: isDark ? Colors.white70 : const Color(0xff7F7F7F),
-            ),
-            children: isRequired
-                ? [
-                    const TextSpan(
-                      text: ' *',
-                      style: TextStyle(
-                          color: Colors.red, fontWeight: FontWeight.bold),
-                    )
-                  ]
-                : null,
+        FieldLabel(label, isRequired: isRequired),
+        const SizedBox(height: 10),
+        DropdownButtonFormField2<String>(
+          isDense: true,
+          alignment: Alignment.centerLeft,
+          value: selected,
+          onChanged: onChanged,
+          decoration: AppTheme.fieldDecoration(isDark).copyWith(
+            // Left inset matches AppTheme.fieldContentPadding so the value lines
+            // up with the text fields. The dense button is a fixed 24px tall,
+            // so 12.5 vertical lands on the text fields' ~49px height.
+            contentPadding: const EdgeInsets.fromLTRB(12, 12.5, 8, 12.5),
           ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF181A20) : const Color(0xFFF8F9FA),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.transparent, width: 1),
+          iconStyleData: IconStyleData(
+            icon: Icon(
+              HugeIcons.strokeRoundedArrowDown01,
+              size: 22,
+              color: onChanged != null
+                  ? AppTheme.fieldIconColor(isDark)
+                  : AppTheme.hintColor(isDark),
+            ),
           ),
-          child: DropdownButtonFormField2<String>(
-            isDense: true,
-            alignment: Alignment.centerLeft,
-            value: items.contains(value) ? value : null,
-            onChanged: onChanged,
-            decoration: InputDecoration(
-              contentPadding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-              errorBorder: InputBorder.none,
-              focusedErrorBorder: InputBorder.none,
-              hintStyle: TextStyle(
-                fontFamily: TextStyle(fontWeight: FontWeight.w600).fontFamily,
-                color: isDark ? Colors.grey[500] : Colors.grey[500],
-                fontStyle: FontStyle.italic,
-                fontSize: 14,
-                height: 1.0,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(
-                  color: Colors.transparent,
-                  width: 1.5,
-                ),
-              ),
-              focusedBorder: const OutlineInputBorder(
-                borderRadius: BorderRadius.all(Radius.circular(12)),
-                borderSide: BorderSide(
-                  color: Color(0xFFC03355),
-                  width: 1.5,
-                ),
+          dropdownStyleData: DropdownStyleData(
+            maxHeight: 250,
+            offset: const Offset(0, 2),
+            decoration: BoxDecoration(
+              color: AppTheme.surface(isDark),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(
+                color: AppTheme.cardBorder(isDark),
+                width: 0.5,
               ),
             ),
-            dropdownStyleData: DropdownStyleData(
-              maxHeight: 250,
-              offset: const Offset(0, 2),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF23272E) : Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: isDark
-                      ? Colors.white.withOpacity(0.1)
-                      : Colors.grey[300]!,
-                  width: 1,
-                ),
-              ),
-            ),
-            selectedItemBuilder: (context) {
-              return items.map((item) {
-                return Text(
-                  item[0].toUpperCase() + item.substring(1),
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w500,
-                    color: isDark ? Colors.white70 : const Color(0xff000000),
-                  ),
-                );
-              }).toList();
-            },
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white70 : const Color(0xff000000),
-            ),
-            items: items.map((String item) {
-              return DropdownMenuItem<String>(
-                value: item,
-                child: Text(
-                  item[0].toUpperCase() + item.substring(1),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w400,
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
-                ),
+          ),
+          menuItemStyleData: const MenuItemStyleData(
+            padding: EdgeInsets.zero,
+          ),
+          selectedItemBuilder: (context) {
+            return items.map((item) {
+              return Text(
+                item[0].toUpperCase() + item.substring(1),
+                style: AppTheme.fieldValueStyle(isDark),
               );
-            }).toList(),
-          ),
+            }).toList();
+          },
+          style: AppTheme.fieldValueStyle(isDark),
+          items: items.map((String item) {
+            return DropdownMenuItem<String>(
+              value: item,
+              child: MoboDropdownOptionTile(
+                title: item[0].toUpperCase() + item.substring(1),
+                isSelected: item == selected,
+              ),
+            );
+          }).toList(),
         ),
       ],
     );
@@ -2425,7 +2164,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       {
         'icon': HugeIcons.strokeRoundedCall,
         'label': 'Call',
-        'color': Colors.blue,
+        'color': StatusColors.statusBlue,
         'isEnabled': isReal(provider.phoneController.text) ||
             isReal(provider.mobileController.text),
         'onTap': () => _handleCall(provider),
@@ -2433,7 +2172,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       {
         'icon': HugeIcons.strokeRoundedMessage01,
         'label': 'SMS',
-        'color': Colors.orange,
+        'color': StatusColors.statusOrange,
         'isEnabled': isReal(provider.phoneController.text) ||
             isReal(provider.mobileController.text),
         'onTap': () => _handleSMS(provider),
@@ -2441,7 +2180,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       {
         'icon': HugeIcons.strokeRoundedWhatsapp,
         'label': 'WhatsApp',
-        'color': Colors.green,
+        'color': StatusColors.statusGreen,
         'isEnabled': isReal(provider.phoneController.text) ||
             isReal(provider.mobileController.text),
         'onTap': () => _handleWhatsApp(provider),
@@ -2449,7 +2188,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       {
         'icon': HugeIcons.strokeRoundedMail02,
         'label': 'Email',
-        'color': Colors.red,
+        'color': StatusColors.statusRed,
         'isEnabled': isReal(provider.emailController.text),
         'onTap': () => _handleEmail(provider),
       },
@@ -2487,8 +2226,8 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       child: InkWell(
         onTap: isEnabled ? onTap : null,
         borderRadius: BorderRadius.circular(12),
-        splashColor: effectiveColor.withOpacity(0.2),
-        highlightColor: effectiveColor.withOpacity(0.1),
+        splashColor: effectiveColor.withValues(alpha: 0.2),
+        highlightColor: effectiveColor.withValues(alpha: 0.1),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -2496,7 +2235,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
             Container(
               padding: const EdgeInsets.all(15),
               decoration: BoxDecoration(
-                color: effectiveColor.withOpacity(0.1),
+                color: effectiveColor.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -2518,19 +2257,18 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     required String title,
     required bool isDark,
     required List<Widget> children,
+    bool isEdit = false,
   }) {
+    if (isEdit) {
+      return MoboFormCard(title: title, children: children);
+    }
     return Container(
-      margin: const EdgeInsets.only(bottom: 24),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF23272E) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: isDark ? Colors.black26 : Colors.black.withOpacity(0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: AppTheme.surface(isDark),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppTheme.cardBorder(isDark), width: 0.5),
+        boxShadow: AppShadows.card,
       ),
       child: Theme(
         data: Theme.of(context).copyWith(
@@ -2540,25 +2278,38 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         ),
         child: ExpansionTile(
           initiallyExpanded: false,
-          iconColor: AppStyle.primaryColor,
-          collapsedIconColor: Colors.grey[600],
-          tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          // Grey open or closed: the arrow is a plain control, not a brand
+          // accent.
+          iconColor: isDark ? Colors.grey[400] : Colors.grey[600],
+          collapsedIconColor: isDark ? Colors.grey[400] : Colors.grey[600],
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadius.md),
           ),
           collapsedShape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadius.md),
           ),
           title: Text(
             title,
             style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : const Color(0xFF1A1A1A),
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.valueColor(isDark),
             ),
           ),
-          children: children,
+          // The edit form's heading rule (MoboFormCard): a full-width light
+          // grey line under the heading, shown once the section is open.
+          children: [
+            Divider(
+              height: 1,
+              color: isDark ? Colors.grey[700] : Colors.grey.shade200,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: Column(children: children),
+            ),
+          ],
         ),
       ),
     );
@@ -2633,6 +2384,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
           } catch (_) {}
         }
 
+        if (!mounted) return;
         if (launched) {
           CustomSnackbar.showSuccess(
               context, 'Opening dialer for $cleanPhone...');
@@ -2643,6 +2395,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
           _showDialerErrorDialog(cleanPhone, attemptedMethods);
         }
       } catch (e) {
+        if (!mounted) return;
         CustomSnackbar.showError(
             context, 'Error opening dialer: ${e.toString()}');
       }
@@ -2668,11 +2421,14 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         final Uri uri = Uri(scheme: 'sms', path: cleanPhone);
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri, mode: LaunchMode.externalApplication);
+          if (!mounted) return;
           CustomSnackbar.showSuccess(context, 'Opening SMS for $cleanPhone...');
         } else {
+          if (!mounted) return;
           CustomSnackbar.showError(context, 'Could not open SMS app');
         }
       } catch (e) {
+        if (!mounted) return;
         CustomSnackbar.showError(context, 'Error opening SMS: ${e.toString()}');
       }
     } else {
@@ -2697,12 +2453,15 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         final Uri uri = Uri.parse('https://wa.me/$cleanPhone');
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri, mode: LaunchMode.externalApplication);
+          if (!mounted) return;
           CustomSnackbar.showSuccess(
               context, 'Opening WhatsApp for $cleanPhone...');
         } else {
+          if (!mounted) return;
           CustomSnackbar.showError(context, 'Could not open WhatsApp');
         }
       } catch (e) {
+        if (!mounted) return;
         CustomSnackbar.showError(
             context, 'Error opening WhatsApp: ${e.toString()}');
       }
@@ -2720,11 +2479,14 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         final Uri uri = Uri.parse('mailto:$email');
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri);
+          if (!mounted) return;
           CustomSnackbar.showSuccess(context, 'Opening email for $email...');
         } else {
+          if (!mounted) return;
           CustomSnackbar.showError(context, 'Could not open email client');
         }
       } catch (e) {
+        if (!mounted) return;
         CustomSnackbar.showError(
             context, 'Error opening email: ${e.toString()}');
       }
@@ -2734,10 +2496,12 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     }
   }
 
+  /// Shows [message] as a warning snackbar when a disabled action such as call or email is tapped.
   void _showDisabledActionFeedback(String message) {
     CustomSnackbar.showWarning(context, message);
   }
 
+  /// Shows a dialog explaining that no dialer app could be opened for [phoneNumber] and listing the launch methods in [attemptedMethods] that were tried.
   void _showDialerErrorDialog(
       String phoneNumber, List<String> attemptedMethods) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -2745,13 +2509,14 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: isDark ? Colors.grey[900] : Colors.white,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.pill)),
+        backgroundColor: isDark ? AppTheme.darkSurface : Colors.white,
         title: Row(
           children: [
-            Icon(
+            const Icon(
               Icons.error_outline,
-              color: Colors.orange,
+              color: StatusColors.statusOrange,
               size: 24,
             ),
             const SizedBox(width: 8),
@@ -2824,10 +2589,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
               Navigator.pop(context);
               CustomSnackbar.showInfo(context, 'Phone number: $phoneNumber');
             },
-            child: Text(
+            child: const Text(
               'Copy Number',
               style: TextStyle(
-                color: const Color(0xFFD32F2F),
+                color: AppTheme.primaryColor,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -2835,10 +2600,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
           ElevatedButton(
             onPressed: () => Navigator.pop(context),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFD32F2F),
+              backgroundColor: AppTheme.primaryColor,
               foregroundColor: Colors.white,
+              elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppRadius.md),
               ),
             ),
             child: Text(
@@ -2851,62 +2617,5 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         ],
       ),
     );
-  }
-
-  /// Navigates to SelectLocationScreen and handles returned coordinates/address.
-  Future<void> _openLocationSelector(CustomerFormProvider provider) async {
-    try {
-      final result = await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => SelectLocationScreen(
-            initialLatitude: provider.lat,
-            initialLongitude: provider.long,
-            onLocationSelected: (latitude, longitude) {
-              provider.setLocation(latitude, longitude);
-            },
-          ),
-        ),
-      );
-
-      if (result != null && result is Map<String, dynamic>) {
-        final latitude = result['latitude'] as double?;
-        final longitude = result['longitude'] as double?;
-        final address = result['address'] as String?;
-
-        if (latitude != null && longitude != null) {
-          provider.setLocation(latitude, longitude);
-
-          if (address != null && address.isNotEmpty) {
-            provider.locationController.text = address;
-          }
-
-          await provider.updateAddressFromLocation();
-          CustomSnackbar.showSuccess(context, 'Location updated successfully!');
-        }
-      }
-    } catch (e) {
-      CustomSnackbar.showError(
-          context, 'Error setting location: ${e.toString()}');
-    }
-  }
-
-  /// Attempts to geocode current address → lat/long using provider method.
-  Future<void> _getLocationFromAddress(CustomerFormProvider provider) async {
-    try {
-      CustomSnackbar.showInfo(context, 'Getting location from address...');
-
-      await provider.updateLocationFromAddress();
-
-      if (provider.hasLocation) {
-        CustomSnackbar.showSuccess(context, 'Location found from address!');
-      } else {
-        CustomSnackbar.showWarning(
-            context, 'Could not find location for this address');
-      }
-    } catch (e) {
-      CustomSnackbar.showError(
-          context, 'Error getting location: ${e.toString()}');
-    }
   }
 }

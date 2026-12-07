@@ -24,6 +24,7 @@ import '../../utils/snackbar.dart';
 ///   - `initialize` must receive a valid `BuildContext` with a `ScaffoldMessenger` ancestor
 ///   - The checker runs every ~3 seconds (configurable via `checkInterval`)
 class NetworkStatusNotifier {
+  /// The single shared instance returned by the factory constructor.
   static final NetworkStatusNotifier _instance =
       NetworkStatusNotifier._internal();
 
@@ -31,7 +32,9 @@ class NetworkStatusNotifier {
 
   NetworkStatusNotifier._internal();
 
+  /// Subscription to connectivity changes, cancelled by [dispose]; late-initialised by [initialize].
   late StreamSubscription _subscription;
+  /// Last known reachability of the internet; starts true so the first offline event is reported.
   bool _isConnected = true;
 
   /// Starts listening to connectivity changes and shows SnackBars on status updates.

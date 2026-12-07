@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/global_methods/widgets/buttons/form_view_icon.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/mobo_form_card.dart';
 import 'package:mobo_crm/global_methods/widgets/image_widget/get_allimage.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
@@ -23,10 +24,15 @@ import '../company/company_details.dart';
 /// including fetching user details, updating fields, and picking profile images.
 /// It displays a form with editable fields such as name, email, phone, address, and country/state selection.
 ///
-/// [client] is required to interact with the Odoo backend.
-/// [loadData] determines whether to fetch data immediately or not.
+/// [client] is the Odoo client the screen was opened with.
+/// [loadData] is accepted for call-site compatibility; the profile itself is
+/// loaded by [ProfileConfigurationProvider], so neither argument is read here.
 class ProfileConfiguration extends StatelessWidget {
+  /// Whether data should be fetched on open; not read by this widget.
   final bool loadData;
+
+  /// Odoo client the screen was opened with; not read by this widget, which
+  /// reads the client from `OdooClientManager` instead.
   final OdooClient client;
 
   /// Creates a [ProfileConfiguration] screen.
@@ -40,10 +46,11 @@ class ProfileConfiguration extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
       appBar: AppBar(
-        iconTheme: const IconThemeData(color: Colors.black),
+        iconTheme: IconThemeData(color: isDark ? Colors.white : Colors.black),
         centerTitle: false,
         leading: IconButton(
           padding: EdgeInsets.all(0),
@@ -54,15 +61,15 @@ class ProfileConfiguration extends StatelessWidget {
         ),
         title: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: const Text(
+          child: Text(
             'Edit Profile',
             style: TextStyle(
               fontWeight: FontWeight.bold,
-              color: Colors.black,
+              color: isDark ? Colors.white : Colors.black,
             ),
           ),
         ),
-        backgroundColor: Colors.grey[50],
+        backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
         automaticallyImplyLeading: false,
       ),
       body: Consumer<ProfileConfigurationProvider>(
@@ -86,6 +93,7 @@ class ProfileConfiguration extends StatelessWidget {
 /// and country/state selectors. Provides an image picker to select a profile image
 /// from the camera or gallery.
 class ProfileConfigurationForm extends StatefulWidget {
+  /// Provider whose controllers and selections back the form fields.
   final ProfileConfigurationProvider provider;
 
   /// Creates a [ProfileConfigurationForm] for editing user profile.
@@ -96,6 +104,7 @@ class ProfileConfigurationForm extends StatefulWidget {
       _ProfileConfigurationFormState();
 }
 
+/// State for [ProfileConfigurationForm]: builds the form and the image source sheet.
 class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
   /// Opens a modal bottom sheet to allow the user to pick an image.
   ///
@@ -103,6 +112,7 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
   /// using the camera. The selected image is saved in [ProfileConfigurationProvider].
   void _showImagePicker(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -110,8 +120,8 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
       builder: (BuildContext context) {
         return Container(
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+            color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.1),
@@ -131,7 +141,7 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
+                      color: isDark ? Colors.grey[700] : Colors.grey.shade300,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -200,15 +210,17 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
     required String subtitle,
     required VoidCallback onTap,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: isDark ? Colors.grey[850] : Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.grey.shade200),
+          border: Border.all(
+              color: isDark ? Colors.grey[700]! : Colors.grey.shade200),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.03),
@@ -237,7 +249,7 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: Colors.black87,
+                      color: isDark ? Colors.white : Colors.black87,
                     ),
                   ),
                   SizedBox(height: 4),
@@ -245,7 +257,7 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
                     subtitle,
                     style: TextStyle(
                       fontSize: 14,
-                      color: Colors.grey.shade600,
+                      color: isDark ? Colors.grey[400] : Colors.grey.shade600,
                     ),
                   ),
                 ],
@@ -253,7 +265,7 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
             ),
             Icon(
               Icons.arrow_forward_ios_rounded,
-              color: Colors.grey.shade400,
+              color: isDark ? Colors.grey[600] : Colors.grey.shade400,
               size: 16,
             ),
           ],
@@ -264,288 +276,274 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
 
   @override
   Widget build(BuildContext context) {
-    /// Builds the full profile form including profile picture, editable fields,
-    /// and country/state selection dropdowns.
     return Consumer2<OdooClientManager, ProfileConfigurationProvider>(
         builder: (context, clientprovider, profileprovider, child) {
       return Padding(
-        padding: const EdgeInsets.all(8.0),
+        padding: const EdgeInsets.all(16.0),
         child: SingleChildScrollView(
           child: Column(
             children: [
-              Card(
-                color: AppColors().fillColor,
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Container(
-                    padding: EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              alignment: Alignment.bottomRight,
-                              children: [
-                                Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(12),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(alpha: 0.1),
-                                        blurRadius: 8,
-                                        offset: Offset(0, 4),
-                                      ),
-                                    ],
-                                    border: Border.all(
-                                      color: Theme.of(context)
-                                          .primaryColor
-                                          .withValues(alpha: 0.2),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: widget.provider.selectedImageBase64 !=
-                                          null
-                                      ? ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          child: Image.memory(
-                                            base64Decode(widget
-                                                .provider.selectedImageBase64!),
-                                            width: 70,
-                                            height: 70,
-                                            fit: BoxFit.cover,
-                                            errorBuilder:
-                                                (context, error, stackTrace) =>
-                                                    OdooByteImage(
-                                              squareBorderRadius: 12,
-                                              shape: ImageShape.square,
-                                              size: 70,
-                                              model: 'res.users',
-                                              recordId: clientprovider
-                                                  .client!.sessionId!.userId,
-                                              imageQuality: 'image_1920',
-                                              shimmerBaseColor:
-                                                  Colors.grey[200],
-                                              shimmerHighlightColor:
-                                                  Colors.grey[100],
-                                            ),
-                                          ),
-                                        )
-                                      : OdooByteImage(
-                                          squareBorderRadius: 12,
-                                          shape: ImageShape.square,
-                                          size: 70,
-                                          model: 'res.users',
-                                          recordId: clientprovider
-                                              .client!.sessionId!.userId,
-                                          imageQuality: 'image_1920',
-                                          shimmerBaseColor: Colors.grey[200],
-                                          shimmerHighlightColor:
-                                              Colors.grey[100],
-                                        ),
-                                ),
-                                Positioned(
-                                  right: -8,
-                                  bottom: -8,
-                                  child: GestureDetector(
-                                    onTap: () => _showImagePicker(context),
-                                    child: AnimatedContainer(
-                                      duration: Duration(milliseconds: 200),
-                                      curve: Curves.easeInOut,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Theme.of(context).primaryColor,
-                                            Theme.of(context)
-                                                .primaryColor
-                                                .withValues(alpha: 0.8),
-                                          ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        ),
-                                      ),
-                                      child: CircleAvatar(
-                                        radius: 15,
-                                        backgroundColor: Colors.transparent,
-                                        child: Icon(
-                                          Icons.edit,
-                                          size: 16,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+              MoboFormCard(
+                spacing: 0,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.1),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 4),
                                 ),
                               ],
-                            ),
-                            Spacer(),
-                            FormViewCustomIcon(
-                              icon: Icons.save,
-                              onTap: widget.provider.isSaving
-                                  ? null
-                                  : () {
-                                      widget.provider
-                                          .saveProfileChanges(context);
-                                    },
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 20),
-                        CustomEditingFields(
-                          title: 'Name',
-                          controller: widget.provider.nameController,
-                          hintText: 'Enter Your Name',
-                          isEditable: true,
-                        ),
-                        CustomEditingFields(
-                          title: 'Phone',
-                          controller: widget.provider.phoneController,
-                          hintText: 'Enter Your Phone Number',
-                          isEditable: true,
-                        ),
-                        CustomEditingFields(
-                          title: 'Email',
-                          controller: widget.provider.emailController,
-                          hintText: 'Enter Your Email',
-                          isEditable: true,
-                        ),
-                        CustomEditingFields(
-                          title: 'Mobile',
-                          controller: widget.provider.mobileController,
-                          hintText: 'Enter Your Mobile Number',
-                          isEditable: true,
-                        ),
-                        CustomEditingFields(
-                          title: 'Website',
-                          controller: widget.provider.websiteController,
-                          hintText: 'Enter Your Website',
-                          isEditable: true,
-                        ),
-                        Text(
-                          "Country",
-                          style: TextStyle(
-                              fontSize: 16, color: AppColors().subHeading),
-                        ),
-                        SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: SingleSelectSearchableFuture<Country>(
-                                items: [],
-                                idSelector: (item) => item.id,
-                                initialValue: widget.provider.selectedCountry,
-                                displayText: (country) => country.name,
-                                onSelectionChanged: (country) {
-                                  if (country != null) {
-                                    setState(() {
-                                      widget.provider.selectedCountry = country;
-                                      widget.provider.selectedState = null;
-                                    });
-                                  } else {
-                                    setState(() {
-                                      widget.provider.selectedCountry = null;
-                                      widget.provider.selectedState = null;
-                                    });
-                                  }
-                                },
-                                hintText: 'Select a country',
-                                onEmptyItemsFetch: () async {
-                                  final countrylist =
-                                      await CompanySessionManager
-                                          .callKwWithCompany({
-                                    'model': 'res.country',
-                                    'method': 'search_read',
-                                    'args': [[]],
-                                    'kwargs': {
-                                      'fields': ['id', 'name']
-                                    },
-                                  });
-                                  return (countrylist as List<dynamic>)
-                                      .map((item) => Country.fromJson(
-                                          item as Map<String, dynamic>))
-                                      .toList();
-                                },
-                                isEditable: true,
+                              border: Border.all(
+                                color: Theme.of(context)
+                                    .primaryColor
+                                    .withValues(alpha: 0.2),
+                                width: 1,
                               ),
                             ),
-                          ],
-                        ),
-                        SizedBox(height: 20),
-                        Text(
-                          "State",
-                          style: TextStyle(
-                              fontSize: 16, color: AppColors().subHeading),
-                        ),
-                        SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: SingleSelectSearchableFuture<StateClass>(
-                                refresh: true,
-                                items: [],
-                                idSelector: (item) => item.id,
-                                clear: widget.provider.selectedCountry == null,
-                                initialValue: widget.provider.selectedState,
-                                displayText: (state) => state.name,
-                                onSelectionChanged: (state) {
-                                  if (state != null) {
-                                    setState(() {
-                                      widget.provider.selectedState = state;
-                                    });
-                                  }
-                                },
-                                message: "Select A Country First",
-                                hintText: 'Select a State',
-                                onEmptyItemsFetch: () async {
-                                  final stateList = await CompanySessionManager
-                                      .callKwWithCompany({
-                                    'model': 'res.country.state',
-                                    'method': 'search_read',
-                                    'args': [
-                                      [
-                                        [
-                                          'country_id',
-                                          '=',
-                                          widget.provider.selectedCountry!.id
-                                        ]
-                                      ]
+                            child: widget.provider.selectedImageBase64 !=
+                                    null
+                                ? ClipRRect(
+                                    borderRadius:
+                                        BorderRadius.circular(12),
+                                    child: Image.memory(
+                                      base64Decode(widget
+                                          .provider.selectedImageBase64!),
+                                      width: 70,
+                                      height: 70,
+                                      fit: BoxFit.cover,
+                                      errorBuilder:
+                                          (context, error, stackTrace) =>
+                                              OdooByteImage(
+                                        squareBorderRadius: 12,
+                                        shape: ImageShape.square,
+                                        size: 70,
+                                        model: 'res.users',
+                                        recordId: clientprovider
+                                            .client!.sessionId!.userId,
+                                        imageQuality: 'image_1920',
+                                        shimmerBaseColor:
+                                            Colors.grey[200],
+                                        shimmerHighlightColor:
+                                            Colors.grey[100],
+                                      ),
+                                    ),
+                                  )
+                                : OdooByteImage(
+                                    squareBorderRadius: 12,
+                                    shape: ImageShape.square,
+                                    size: 70,
+                                    model: 'res.users',
+                                    recordId: clientprovider
+                                        .client!.sessionId!.userId,
+                                    imageQuality: 'image_1920',
+                                    shimmerBaseColor: Colors.grey[200],
+                                    shimmerHighlightColor:
+                                        Colors.grey[100],
+                                  ),
+                          ),
+                          Positioned(
+                            right: -8,
+                            bottom: -8,
+                            child: GestureDetector(
+                              onTap: () => _showImagePicker(context),
+                              child: AnimatedContainer(
+                                duration: Duration(milliseconds: 200),
+                                curve: Curves.easeInOut,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Theme.of(context).primaryColor,
+                                      Theme.of(context)
+                                          .primaryColor
+                                          .withValues(alpha: 0.8),
                                     ],
-                                    'kwargs': {
-                                      'fields': ['id', 'name', 'country_id']
-                                    },
-                                  });
-                                  return (stateList as List<dynamic>)
-                                      .map((item) => StateClass.fromJson(
-                                          item as Map<String, dynamic>))
-                                      .toList();
-                                },
-                                isEditable:
-                                    widget.provider.selectedCountry != null,
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                ),
+                                child: CircleAvatar(
+                                  radius: 15,
+                                  backgroundColor: Colors.transparent,
+                                  child: Icon(
+                                    Icons.edit,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
+                                ),
                               ),
                             ),
-                          ],
-                        ),
-                        SizedBox(height: 20),
-                        CustomEditingFields(
-                          title: 'Street',
-                          controller: widget.provider.streetController,
-                          hintText: 'Enter Your Street',
-                          isEditable: true,
-                        ),
-                        CustomEditingFields(
-                          title: 'City',
-                          controller: widget.provider.cityController,
-                          hintText: 'Enter Your City',
-                          isEditable: true,
-                        ),
-                      ],
-                    ),
+                          ),
+                        ],
+                      ),
+                      Spacer(),
+                      FormViewCustomIcon(
+                        icon: Icons.save,
+                        onTap: widget.provider.isSaving
+                            ? null
+                            : () {
+                                widget.provider
+                                    .saveProfileChanges(context);
+                              },
+                      ),
+                    ],
                   ),
-                ),
+                  SizedBox(height: 20),
+                  CustomEditingFields(
+                    title: 'Name',
+                    controller: widget.provider.nameController,
+                    hintText: 'Enter Your Name',
+                    isEditable: true,
+                    bottomPadding: 10,
+                  ),
+                  CustomEditingFields(
+                    title: 'Phone',
+                    controller: widget.provider.phoneController,
+                    hintText: 'Enter Your Phone Number',
+                    isEditable: true,
+                    bottomPadding: 10,
+                  ),
+                  CustomEditingFields(
+                    title: 'Email',
+                    controller: widget.provider.emailController,
+                    hintText: 'Enter Your Email',
+                    isEditable: true,
+                    bottomPadding: 10,
+                  ),
+                  CustomEditingFields(
+                    title: 'Mobile',
+                    controller: widget.provider.mobileController,
+                    hintText: 'Enter Your Mobile Number',
+                    isEditable: true,
+                    bottomPadding: 10,
+                  ),
+                  CustomEditingFields(
+                    title: 'Website',
+                    controller: widget.provider.websiteController,
+                    hintText: 'Enter Your Website',
+                    isEditable: true,
+                    bottomPadding: 10,
+                  ),
+                  const FieldLabel("Country"),
+                  SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleSelectSearchableFuture<Country>(
+                          items: [],
+                          idSelector: (item) => item.id,
+                          initialValue: widget.provider.selectedCountry,
+                          displayText: (country) => country.name,
+                          onSelectionChanged: (country) {
+                            if (country != null) {
+                              setState(() {
+                                widget.provider.selectedCountry = country;
+                                widget.provider.selectedState = null;
+                              });
+                            } else {
+                              setState(() {
+                                widget.provider.selectedCountry = null;
+                                widget.provider.selectedState = null;
+                              });
+                            }
+                          },
+                          hintText: 'Select a country',
+                          onEmptyItemsFetch: () async {
+                            final countrylist =
+                                await CompanySessionManager
+                                    .callKwWithCompany({
+                              'model': 'res.country',
+                              'method': 'search_read',
+                              'args': [[]],
+                              'kwargs': {
+                                'fields': ['id', 'name']
+                              },
+                            });
+                            return (countrylist as List<dynamic>)
+                                .map((item) => Country.fromJson(
+                                    item as Map<String, dynamic>))
+                                .toList();
+                          },
+                          isEditable: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 10),
+                  const FieldLabel("State"),
+                  SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleSelectSearchableFuture<StateClass>(
+                          refresh: true,
+                          items: [],
+                          idSelector: (item) => item.id,
+                          clear: widget.provider.selectedCountry == null,
+                          initialValue: widget.provider.selectedState,
+                          displayText: (state) => state.name,
+                          onSelectionChanged: (state) {
+                            // null when cleared.
+                            setState(
+                                () => widget.provider.selectedState = state);
+                          },
+                          message: "Select A Country First",
+                          hintText: 'Select a State',
+                          onEmptyItemsFetch: () async {
+                            final stateList = await CompanySessionManager
+                                .callKwWithCompany({
+                              'model': 'res.country.state',
+                              'method': 'search_read',
+                              'args': [
+                                [
+                                  [
+                                    'country_id',
+                                    '=',
+                                    widget.provider.selectedCountry!.id
+                                  ]
+                                ]
+                              ],
+                              'kwargs': {
+                                'fields': ['id', 'name', 'country_id']
+                              },
+                            });
+                            return (stateList as List<dynamic>)
+                                .map((item) => StateClass.fromJson(
+                                    item as Map<String, dynamic>))
+                                .toList();
+                          },
+                          isEditable:
+                              widget.provider.selectedCountry != null,
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 10),
+                  CustomEditingFields(
+                    title: 'Street',
+                    controller: widget.provider.streetController,
+                    hintText: 'Enter Your Street',
+                    isEditable: true,
+                    bottomPadding: 10,
+                  ),
+                  CustomEditingFields(
+                    title: 'City',
+                    controller: widget.provider.cityController,
+                    hintText: 'Enter Your City',
+                    isEditable: true,
+                    bottomPadding: 10,
+                  ),
+                ],
               ),
             ],
           ),

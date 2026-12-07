@@ -27,15 +27,19 @@ class InvoiceListScreen extends StatefulWidget {
   final List<int> invoiceIds;
   final OdooClient client;
 
-  const InvoiceListScreen({required this.invoiceIds, required this.client});
+  const InvoiceListScreen({super.key, required this.invoiceIds, required this.client});
 
   @override
-  _InvoiceListScreenState createState() => _InvoiceListScreenState();
+  State<InvoiceListScreen> createState() => _InvoiceListScreenState();
 }
 
+/// State for [InvoiceListScreen]: loads the invoices and their currency symbols and renders the list.
 class _InvoiceListScreenState extends State<InvoiceListScreen> {
+  /// `account.move` records for [InvoiceListScreen.invoiceIds].
   List<Map<String, dynamic>> invoices = [];
+  /// Whether the invoices are still being loaded.
   bool isLoading = true;
+  /// Currency symbols keyed by `res.currency` id, used to format each invoice's amounts.
   Map<int, String> currencyIdToSymbol = {};
 
   @override
@@ -134,24 +138,25 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
       appBar: AppBar(
         automaticallyImplyLeading: false,
         elevation: 0,
-        backgroundColor: Colors.grey[50],
-        title: const Text(
+        backgroundColor: isDark ? const Color(0xFF181A20) : Colors.grey[50],
+        title: Text(
           "Invoices Dashboard",
           style: TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.bold,
-            color: Colors.black,
+            color: isDark ? Colors.white : Colors.black,
           ),
         ),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back_ios_new,
-              color: Colors.black, size: 20),
+          icon: Icon(Icons.arrow_back_ios_new,
+              color: isDark ? Colors.white : Colors.black, size: 20),
         ),
         actions: const [],
       ),
@@ -184,28 +189,45 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   /// - Informational text
   /// - Suggestion to refresh or check connection
   Widget _buildEmptyState() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.receipt_long, size: 80, color: Colors.grey[400]),
+          Icon(Icons.receipt_long,
+              size: 80, color: isDark ? Colors.grey[600] : Colors.grey[400]),
           const SizedBox(height: 16),
           Text(
             "No Invoices Found",
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
-              color: Colors.grey[600],
+              color: isDark ? Colors.grey[300] : Colors.grey[600],
             ),
           ),
           const SizedBox(height: 8),
           Text(
             "Try refreshing or check your connection",
-            style: TextStyle(fontSize: 14, color: Colors.grey[500]),
+            style: TextStyle(
+                fontSize: 14,
+                color: isDark ? Colors.grey[400] : Colors.grey[500]),
           ),
         ],
       ),
     );
+  }
+
+  /// The number Odoo gave the invoice (e.g. `INV/2026/00012`).
+  ///
+  /// A draft has none yet: Odoo stores `/` (or nothing) until it is posted, and
+  /// shows such a record as "Draft", so the card does too rather than a bare
+  /// slash.
+  String _invoiceNumber(Map<String, dynamic> invoice) {
+    final name = invoice['name'];
+    if (name is String && name.trim().isNotEmpty && name.trim() != '/') {
+      return name.trim();
+    }
+    return invoice['state'] == 'draft' ? 'Draft' : 'N/A';
   }
 
   /// Builds a styled invoice summary card.
@@ -213,6 +235,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   /// Displays:
   /// - Partner name
   /// - Invoice state badge
+  /// - Invoice number
   /// - Due date
   /// - Total amount
   /// - Untaxed amount
@@ -224,6 +247,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
   /// Parameters:
   /// - [invoice]: Invoice data map from Odoo
   Widget _buildInvoiceCard(Map<String, dynamic> invoice) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     String currencySymbol = ' 24';
     if (invoice["currency_id"] is List && invoice["currency_id"].isNotEmpty) {
       int currencyId = invoice["currency_id"][0] as int;
@@ -233,7 +257,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       child: Card(
         elevation: 5,
-        color: AppColors().fillColor,
+        color: isDark ? Colors.grey[850] : AppColors().fillColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
         ),
@@ -269,9 +293,35 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
+                    'Invoice Number',
+                    style: TextStyle(
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      _invoiceNumber(invoice),
+                      style: TextStyle(
+                        color: isDark ? Colors.white : Colors.black,
+                        fontWeight: FontWeight.normal,
+                        fontSize: 14,
+                      ),
+                      textAlign: TextAlign.end,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
                     'Due Date',
                     style: TextStyle(
-                      color: Colors.grey[600],
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -280,7 +330,7 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                         ? invoice["invoice_date_due"]
                         : "N/A",
                     style: TextStyle(
-                      color: Colors.black,
+                      color: isDark ? Colors.white : Colors.black,
                       fontWeight: FontWeight.normal,
                       fontSize: 14,
                     ),
@@ -295,14 +345,14 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                   Text(
                     'Total',
                     style: TextStyle(
-                      color: Colors.grey[600],
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                   Text(
                     "$currencySymbol${invoice["amount_total"]?.toStringAsFixed(2) ?? '0.00'}",
                     style: TextStyle(
-                      color: Colors.black,
+                      color: isDark ? Colors.white : Colors.black,
                       fontWeight: FontWeight.normal,
                       fontSize: 14,
                     ),
@@ -317,14 +367,14 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
                   Text(
                     'Untaxed',
                     style: TextStyle(
-                      color: Colors.grey[600],
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                   Text(
                     "$currencySymbol${invoice["amount_untaxed"]?.toStringAsFixed(2) ?? '0.00'}",
                     style: TextStyle(
-                      color: Colors.black,
+                      color: isDark ? Colors.white : Colors.black,
                       fontWeight: FontWeight.normal,
                       fontSize: 14,
                     ),
@@ -366,39 +416,6 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  /// Builds a labeled detail column used inside invoice cards.
-  ///
-  /// Parameters:
-  /// - [label]: Field title (e.g., "Total")
-  /// - [value]: Display value
-  ///
-  /// Returns:
-  /// - Column widget with styled label and value
-  Widget _buildDetailColumn(String label, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: Colors.grey[600],
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: Colors.grey[800],
-          ),
-        ),
-      ],
     );
   }
 }

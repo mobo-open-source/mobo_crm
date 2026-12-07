@@ -1,55 +1,66 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import 'package:loading_animation_widget/loading_animation_widget.dart';
-import 'package:mobo_crm/screens/login/webview_screen.dart';
 
 import '../../services/reset_password_service.dart';
 
-/// A screen that allows users to request a password reset link via email.
+/// Screen where a user enters their login email to request a password-reset email.
 ///
-/// This widget displays a form where users can enter their email address.
-/// It communicates with an Odoo server (using provided URL and database)
-/// to send a password reset email or redirect to a web-based reset flow when needed.
-///
-/// Supports light/dark theme, animations for success state, haptic feedback,
-/// loading indicators, and proper input validation.
+/// The request goes through [ResetPasswordService] to the server given by [url]
+/// and [database]; the screen then shows either the server's message as an error
+/// or an "Email Sent!" confirmation. No credentials are collected or stored.
 class ResetPasswordScreen extends StatefulWidget {
+  /// Address of the Odoo server to send the request to; an empty address is sent when null.
   final String? url;
+
+  /// Database the account belongs to; an empty name is sent when null.
   final String? database;
 
-  /// Creates a password reset screen that targets a specific Odoo instance.
-  ///
-  /// Both [url] and [database] are optional but usually required for the
-  /// reset request to succeed in a real environment.
-  const ResetPasswordScreen({super.key, this.url, this.database});
+  const ResetPasswordScreen({
+    super.key,
+    this.url,
+    this.database,
+  });
 
   @override
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
 }
 
-/// State manager for the [ResetPasswordScreen].
-///
-/// Handles form validation, email sending logic, loading states,
-/// success/error messaging, animations, and navigation to webview
-/// when the server requires browser-based password reset.
+/// State for [ResetPasswordScreen]: owns the form, the request progress and the success animation.
 class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     with TickerProviderStateMixin {
+  /// Key used to validate the email form.
   final _formKey = GlobalKey<FormState>();
+
+  /// Controller for the email field.
   final _emailController = TextEditingController();
 
+  /// Whether a reset request is in flight, which disables the form and shows progress.
   bool _isLoading = false;
+
+  /// Whether the email field validates on every change; becomes true after the first submit attempt.
   bool _shouldValidate = false;
+
+  /// Whether the email is empty or malformed, which turns the field border red.
   bool _emailHasError = false;
+
+  /// Failure message to show, or null when there is none.
   String? _errorMessage;
+
+  /// Confirmation message from the server, or null until a request succeeds.
   String? _successMessage;
 
+  /// Drives the entrance animation of the success card.
   late AnimationController _successAnimationController;
+
+  /// Fade-in of the success card.
   late Animation<double> _successFadeAnimation;
+
+  /// Slide-up of the success card.
   late Animation<Offset> _successSlideAnimation;
 
   @override
@@ -60,20 +71,21 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
       vsync: this,
     );
 
-    _successFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _successAnimationController,
-        curve: Curves.easeInOut,
-      ),
-    );
+    _successFadeAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _successAnimationController,
+      curve: Curves.easeInOut,
+    ));
 
-    _successSlideAnimation =
-        Tween<Offset>(begin: const Offset(0.0, 0.3), end: Offset.zero).animate(
-      CurvedAnimation(
-        parent: _successAnimationController,
-        curve: Curves.easeOutBack,
-      ),
-    );
+    _successSlideAnimation = Tween<Offset>(
+      begin: const Offset(0.0, 0.3),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _successAnimationController,
+      curve: Curves.easeOutBack,
+    ));
   }
 
   @override
@@ -83,18 +95,15 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     super.dispose();
   }
 
-  /// Sends password reset request to the Odoo server.
+  /// Validates the email and asks [ResetPasswordService] to send the reset email.
   ///
-  /// Validates the form → shows loading state → calls the service
-  /// → handles three possible outcomes:
-  ///   1. Success → shows animated success message
-  ///   2. Requires webview → navigates to WebViewScreen
-  ///   3. Error → displays error message with haptic feedback
-  ///
-  /// Prevents action during loading and properly cleans up
-  /// when widget is unmounted.
+  /// On an invalid email, gives haptic feedback and stops. Otherwise sets the
+  /// success or error message from the service result, plays the success animation
+  /// and gives haptic feedback. Any unexpected exception becomes a generic error
+  /// message. Does nothing visible if the screen was disposed meanwhile.
   Future<void> _sendResetEmail() async {
     FocusScope.of(context).unfocus();
+
     setState(() {
       _shouldValidate = true;
       _errorMessage = null;
@@ -102,7 +111,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     });
 
     final formValid = _formKey.currentState?.validate() ?? false;
-
     setState(() {
       _emailHasError = _emailController.text.trim().isEmpty ||
           !ResetPasswordService.isValidEmail(_emailController.text.trim());
@@ -133,19 +141,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         });
         _successAnimationController.forward();
         await HapticFeedback.selectionClick();
-      } else if (result['requiresWebView'] == true) {
-        await HapticFeedback.lightImpact();
-        if (mounted) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => WebViewScreen(
-                url: result['webViewUrl'],
-                title: 'Reset Password',
-              ),
-            ),
-          );
-        }
       } else {
         setState(() {
           _errorMessage = result['message'];
@@ -173,15 +168,17 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return WillPopScope(
-      onWillPop: () async => !_isLoading,
+    return PopScope(
+      canPop: !_isLoading,
+      onPopInvokedWithResult: (bool didPop, dynamic result) async {},
       child: Scaffold(
+        backgroundColor: isDark ? const Color(0xFF2C2C2C) : Colors.grey[50],
         body: Stack(
           children: [
             Positioned.fill(
               child: Container(
                 decoration: BoxDecoration(
-                  color: isDark ? Colors.grey[950] : Colors.grey[50],
+                  color: isDark ? const Color(0xFF2C2C2C) : Colors.grey[50],
                   image: DecorationImage(
                     image: AssetImage('assets/loginbg.png'),
                     fit: BoxFit.cover,
@@ -248,9 +245,13 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
+                    splashColor: Colors.white24,
+                    highlightColor: Colors.white10,
+                    borderRadius: BorderRadius.circular(32),
+                    // Matches PopScope(canPop: !_isLoading): the arrow must
+                    // not escape the screen while a send is in flight.
                     onTap:
                         _isLoading ? null : () => Navigator.of(context).pop(),
-                    borderRadius: BorderRadius.circular(32),
                     child: Container(
                       height: 64,
                       width: 64,
@@ -271,7 +272,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
-  /// Builds the header section with icon, title and description.
+  /// Builds the title, subtitle and, when a server address is known, the server line.
   Widget _buildHeader() {
     return Column(
       children: [
@@ -293,10 +294,11 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         const SizedBox(height: 16),
         Text(
           'Enter your email address and we\'ll send you a link to reset your password',
-          style: GoogleFonts.montserrat(
+          style: GoogleFonts.manrope(
             fontSize: 14,
             color: Colors.white70,
             height: 1.4,
+            fontWeight: FontWeight.w400,
           ),
           textAlign: TextAlign.center,
         ),
@@ -316,7 +318,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
-  /// Builds the main input form with email field and submit button.
+  /// Builds the email form with the Send button and any error message.
   Widget _buildForm() {
     return Form(
       key: _formKey,
@@ -360,8 +362,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                 color: Colors.black.withValues(alpha: .4),
               ),
               prefixIcon: Icon(HugeIcons.strokeRoundedMail01, size: 20),
-              prefixIconColor: MaterialStateColor.resolveWith(
-                (states) => states.contains(MaterialState.disabled)
+              prefixIconColor: WidgetStateColor.resolveWith(
+                (states) => states.contains(WidgetState.disabled)
                     ? Colors.black26
                     : Colors.black54,
               ),
@@ -374,10 +376,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               ),
               filled: true,
               fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 16,
-              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               errorStyle: const TextStyle(color: Colors.white),
               errorBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -469,7 +469,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
-  /// Builds the animated success message container.
+  /// Builds the "Email Sent!" confirmation card shown after a successful request.
   Widget _buildSuccessMessage() {
     return Container(
       padding: const EdgeInsets.all(32),
@@ -501,6 +501,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               fontSize: 14,
               color: Colors.white70,
               height: 1.4,
+              fontWeight: FontWeight.w400,
             ),
             textAlign: TextAlign.center,
           ),
@@ -509,7 +510,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
-  /// Builds the "Back to Login" button shown after success.
+  /// Builds the button that returns to the login screen.
   Widget _buildBackToLoginButton() {
     return SizedBox(
       height: 48,
@@ -529,7 +530,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         ),
         child: Text(
           'Back to Login',
-          style: GoogleFonts.manrope(fontSize: 14, fontWeight: FontWeight.w600),
+          style: GoogleFonts.manrope(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );

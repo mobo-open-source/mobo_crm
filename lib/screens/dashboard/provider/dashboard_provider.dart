@@ -30,31 +30,49 @@ import '../../../services/storage_service.dart';
 ///
 /// Notifies listeners when dashboard data or UI state changes.
 class DashboardProvider extends ChangeNotifier {
+  /// Index of the dashboard tab whose data [updateStageData] sorts; `0` is the pipeline stage data.
   int selectedTabIndex = 0;
+  /// Selected index of the lead view selector; not read by the current screens.
   int selectedIndexlead = 0;
+  /// Selected index of the forecast view selector; not read by the current screens.
   int selectedIndexforecast = 0;
 
+  /// Whether a report fetch is in progress.
   bool isloading = false;
+  /// Whether the chart data is still loading; the graph widgets show a skeleton while true.
   bool isgraphLoading = true;
 
+  /// Id of the signed-in user; not set by this provider.
   int? userId;
+  /// Server URL; not set by this provider.
   String url = "";
+  /// Raw `crm.lead` rows of the forecast report with `false` values converted to null.
   List<Map<dynamic, dynamic>> _forecastreport = [];
 
+  /// Raw `crm.lead` rows of the forecast report.
   List<Map<dynamic, dynamic>> get forecastreport => _forecastreport;
+  /// Pipeline analysis aggregated per month (count, revenue, probability and so on), sorted by [selectedFilter].
   List<Map<String, dynamic>> _stageData = [];
 
+  /// Pipeline analysis aggregated per month, sorted by [selectedFilter].
   List<Map<String, dynamic>>? get stageData => _stageData;
 
+  /// Forecast analysis aggregated per month, sorted by [selectedFilter].
   List<Map<String, dynamic>> _forecastData = [];
 
+  /// Forecast analysis aggregated per month, sorted by [selectedFilter].
   List<Map<String, dynamic>>? get forecastData => _forecastData;
+  /// Completed activities counted per month for the activity report chart.
   List<Map<String, dynamic>> _activityData = [];
 
+  /// Completed activities counted per month for the activity report chart.
   List<Map<String, dynamic>>? get activityData => _activityData;
+  /// Metric the graphs are sorted by, e.g. `Count` or `Expected Revenue`.
   String selectedFilter = 'Count';
+  /// Raw `crm.activity.report` rows of the activity report, with `false` values converted to null.
   List<Map<dynamic, dynamic>> _activityReport = [];
 
+  /// Raw activity rows of the activity report.
   List<Map<dynamic, dynamic>> get activityReport => _activityReport;
 
   /// Initializes dashboard state.
@@ -75,9 +93,7 @@ class DashboardProvider extends ChangeNotifier {
       if (prefs.getBool('isLoggedIn') ?? false) {
         if (context.mounted) {
           final userId = prefs.getInt('userId') ?? 0;
-          if (userId != null) {
-            await storeAccountWithImage(userId: userId);
-          }
+          await storeAccountWithImage(userId: userId);
 
           notifyListeners();
         }
@@ -327,6 +343,9 @@ class DashboardProvider extends ChangeNotifier {
       );
     }
 
+    final prefs = await SharedPreferences.getInstance();
+    final int version = prefs.getInt('version') ?? 0;
+
     try {
       final forecastResponse = await CompanySessionManager.callKwWithCompany({
         'model': 'crm.lead',
@@ -371,7 +390,8 @@ class DashboardProvider extends ChangeNotifier {
             'date_closed',
             'message_bounce',
             'description',
-            'duplicate_lead_ids',
+            // Computed per lead; 19 fails the whole read for restricted users.
+            if (version < 19) 'duplicate_lead_ids',
             'active',
           ],
         },
@@ -621,6 +641,11 @@ class DashboardProvider extends ChangeNotifier {
     isgraphLoading = true;
     _stageData.clear();
     try {
+      // The same three filters Odoo's Leads Analysis opens with: Active or
+      // Inactive, created this year, and nothing on the salesperson or type.
+      // Which leads a user may read is left to the server's record rules, so
+      // an administrator sees them all and a salesperson only their own.
+      final (yearStart, yearEnd) = _currentYearBounds();
       final leadDetails = await CompanySessionManager.callKwWithCompany({
         'model': 'crm.lead',
         'method': 'search_read',
@@ -629,9 +654,8 @@ class DashboardProvider extends ChangeNotifier {
             "|",
             ["active", "=", true],
             ["active", "=", false],
-            "&",
-            ["create_date", ">=", "2024-12-31 18:30:00"],
-            ["create_date", "<=", "2025-12-31 18:29:59"]
+            ["create_date", ">=", yearStart],
+            ["create_date", "<", yearEnd],
           ]
         ],
         'kwargs': {
@@ -668,7 +692,8 @@ class DashboardProvider extends ChangeNotifier {
         Map<String, num> dateRecurringRevenue = {};
 
         for (var lead in leads) {
-          String groupKey = DateFormat('MMMM yyyy').format(lead.createDate);
+          String groupKey =
+              DateFormat('MMMM yyyy').format(_createdLocal(lead.createDate));
           dateCounts[groupKey] = (dateCounts[groupKey] ?? 0) + 1;
           dateDayCloseTotal[groupKey] =
               (dateDayCloseTotal[groupKey] ?? 0) + lead.dayClose;
@@ -716,12 +741,36 @@ class DashboardProvider extends ChangeNotifier {
 
         isgraphLoading = false;
         notifyListeners();
+      } else {
+        // Nothing created this year: show the empty chart, not a spinner.
+        isgraphLoading = false;
+        notifyListeners();
       }
     } catch (e) {
       isgraphLoading = false;
       notifyListeners();
     }
   }
+
+  /// The current year as Odoo's "Created on" year filter bounds it: from
+  /// midnight on 1 January to midnight on the next 1 January in the device's
+  /// timezone, as the web client works it out, written as the UTC datetimes
+  /// the server compares against.
+  (String, String) _currentYearBounds([DateTime? now]) {
+    final today = now ?? DateTime.now();
+    final format = DateFormat('yyyy-MM-dd HH:mm:ss');
+    return (
+      format.format(DateTime(today.year, 1, 1).toUtc()),
+      format.format(DateTime(today.year + 1, 1, 1).toUtc()),
+    );
+  }
+
+  /// Odoo sends a datetime in UTC with no zone marker, which [LeadCrmModel]
+  /// reads as local time. Re-read it as UTC and convert, so a lead falls in
+  /// the month it was created in on this device, matching the filter above.
+  DateTime _createdLocal(DateTime parsed) => DateTime.utc(parsed.year,
+          parsed.month, parsed.day, parsed.hour, parsed.minute, parsed.second)
+      .toLocal();
 
   /// Applies a dashboard metric filter.
   ///

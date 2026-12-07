@@ -1,7 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_crm/global_methods/dialog%20boxes/activity_creation_dialog.dart';
-import 'package:mobo_crm/global_methods/widgets/image_widget/get_allimage.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/mentionble_textfield.dart';
 import 'package:mobo_crm/screens/customers/provider/customer_data_provider.dart';
 import 'package:mobo_crm/screens/lead/providers/activity_create_provider.dart';
@@ -11,11 +11,10 @@ import 'package:mobo_crm/screens/lead/providers/lead_data_provider.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
-import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
 
+import 'package:mention_tag_text_field/mention_tag_text_field.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/company/services/company_session_service.dart';
 import '../../../core/company/session/company_session_manager.dart';
 import 'package:mobo_crm/utils/globals.dart';
 import '../../../utils/snackbar.dart';
@@ -29,7 +28,9 @@ class ActivityWidget extends StatefulWidget {
   final int resId;
   final String model;
   final String leadType;
+  /// Called when the add-activity action is tapped.
   final VoidCallback? onAddActivity;
+  /// Whether the header row is hidden.
   final bool hideHeader;
 
   const ActivityWidget({
@@ -45,6 +46,7 @@ class ActivityWidget extends StatefulWidget {
   State<ActivityWidget> createState() => _ActivityWidgetState();
 }
 
+/// State for [ActivityWidget]: fetches the record's activities on creation and builds the activity list with its deadline badges and actions.
 class _ActivityWidgetState extends State<ActivityWidget> {
   @override
   void initState() {
@@ -113,6 +115,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
     }
   }
 
+  /// Returns the icon for an activity type [type] by matching keywords in its name (call, email, meeting, task...), with a notification icon as the fallback.
   IconData _getActivityIcon(String type) {
     final lower = type.toLowerCase();
     if (lower.contains('call') || lower.contains('phone')) {
@@ -139,6 +142,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
     return HugeIcons.strokeRoundedNotification01;
   }
 
+  /// Returns the accent colour for an activity type [type] by matching the same keywords as [_getActivityIcon], with the app green as the fallback.
   Color _getActivityColor(String type) {
     final lower = type.toLowerCase();
     if (lower.contains('call') || lower.contains('phone')) return Colors.blue;
@@ -153,6 +157,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
     return const Color(0xFF43B75D);
   }
 
+  /// Formats [dateStr] as `Mon d, yyyy`, returning the input unchanged when it cannot be parsed.
   String _formatDate(String dateStr) {
     final date = DateTime.tryParse(dateStr);
     if (date == null) return dateStr;
@@ -163,6 +168,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
     return '${months[date.month - 1]} ${date.day}, ${date.year}';
   }
 
+  /// Builds the deadline badge for an activity [days] away from today: "N days overdue", "Today" or "N days left", tinted red or amber.
   Widget _buildStatusBadge(int days, bool isDark) {
     final Color bgColor;
     final Color textColor;
@@ -214,7 +220,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
         'args': [activityId],
         'kwargs': {},
       });
-      if (ctx.mounted) {
+      if (ctx.mounted && mounted) {
         CustomSnackbar.showSuccess(context, "Activity Marked Done");
       }
       if (ctx.mounted) {
@@ -242,7 +248,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
       }
       return true;
     } catch (e) {
-      if (ctx.mounted) {
+      if (ctx.mounted && mounted) {
         CustomSnackbar.showError(context, "Failed To Mark Done");
       }
       return false;
@@ -264,7 +270,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
         'args': [activityId],
         'kwargs': {},
       });
-      if (ctx.mounted) {
+      if (ctx.mounted && mounted) {
         CustomSnackbar.showSuccess(context, "Activity Cancelled Successfully");
       }
       if (ctx.mounted) {
@@ -291,7 +297,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
         }
       }
     } catch (e) {
-      if (ctx.mounted) {
+      if (ctx.mounted && mounted) {
         CustomSnackbar.showError(context, "Failed To Cancel");
       }
     }
@@ -401,7 +407,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
                                   boxShadow: [
                                     BoxShadow(
                                       color: Colors.black
-                                          .withOpacity(0.06),
+                                          .withValues(alpha: 0.06),
                                       blurRadius: 8,
                                       offset: const Offset(0, 2),
                                     ),
@@ -420,7 +426,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
                                             width: 46,
                                             height: 46,
                                             decoration: BoxDecoration(
-                                              color: actColor.withOpacity(0.1),
+                                              color: actColor.withValues(alpha: 0.1),
                                               shape: BoxShape.circle,
                                             ),
                                             child: Icon(
@@ -693,12 +699,16 @@ class ChatterActions extends StatefulWidget {
   final String type;
   final Function(int) onActionChanged;
 
+  /// The action selected on arrival: 0 Send Message, 1 Log Note, 2 Activity.
+  final int initialAction;
+
   const ChatterActions({
     super.key,
     required this.type,
     required this.model,
     required this.resId,
     required this.onActionChanged,
+    this.initialAction = 0,
   });
 
   @override
@@ -709,26 +719,46 @@ class ChatterActions extends StatefulWidget {
 /// for message input, log notes, and activity creation dialog.
 class _ChatterActionsState extends State<ChatterActions>
     with SingleTickerProviderStateMixin {
+  /// Whether the message composer is shown.
   bool showSendField = true;
+  /// Whether the log note composer is shown.
   bool showLogField = false;
+  /// Whether the schedule-activity dialog is shown.
   bool showActivityDialog = false;
+  /// Whether a message or note is being posted; disables the send button and shows a spinner.
   bool isSubmitting = false;
+  /// Reset to `false` whenever an action tab is toggled; nothing reads it.
   bool firstValue = false;
+  /// Partners mentioned with `@` in the composer, used to build links and notify them.
   List mentionedCustomer = [];
+  /// Drives the slide animation that shows and hides the composer.
   late AnimationController _animationController;
+  /// Eased view of [_animationController] used as the size factor of the composer.
   late Animation<double> _animation;
+  /// Index of the selected action tab (0 message, 1 log note, 2 activity).
   int _selectedButtonIndex = 0;
 
-  final TextEditingController sendController = TextEditingController();
-  final TextEditingController logController = TextEditingController();
+  /// Controller of the Message composer.
+  ///
+  /// The text is read straight off the controllers rather than mirrored in
+  /// `onTextChanged`, so a missed callback cannot leave the send button disabled.
+  final MentionTagTextEditingController sendController =
+      MentionTagTextEditingController();
+  /// Controller of the Log Note composer.
+  final MentionTagTextEditingController logController =
+      MentionTagTextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _selectedButtonIndex = widget.initialAction;
+    showSendField = widget.initialAction == 0;
+    showLogField = widget.initialAction == 1;
+    showActivityDialog = widget.initialAction == 2;
     _animationController = AnimationController(
       duration: const Duration(milliseconds: 300),
       vsync: this,
-      value: 1.0,
+      value: showActivityDialog ? 0.0 : 1.0,
     );
     _animation = CurvedAnimation(
       parent: _animationController,
@@ -744,6 +774,7 @@ class _ChatterActionsState extends State<ChatterActions>
     super.dispose();
   }
 
+  /// Handles a tap on action tab [index]: tapping the open tab closes it, otherwise it switches to that composer or dialog, notifies `onActionChanged` and runs the matching animation.
   void _toggleInputField(
       int index,
       LeadDataProvider leaddataprovider,
@@ -826,6 +857,7 @@ class _ChatterActionsState extends State<ChatterActions>
     );
   }
 
+  /// Builds the row of the three action tabs (Message, Log Note, Activity).
   Widget _buildActionButtons(ThemeData theme) {
     return Row(
       children: [
@@ -838,6 +870,7 @@ class _ChatterActionsState extends State<ChatterActions>
     );
   }
 
+  /// Builds the action tab at [index] labelled [label], selected while its composer or dialog is open.
   Widget _buildActionButton(int index, String label) {
     final isSelected = _selectedButtonIndex == index &&
         (showSendField || showLogField || showActivityDialog);
@@ -866,6 +899,7 @@ class _ChatterActionsState extends State<ChatterActions>
     });
   }
 
+  /// Builds one pill-shaped tab labelled [label], filled black when [isSelected].
   Widget _buildPillTab({
     required BuildContext context,
     required String label,
@@ -906,8 +940,9 @@ class _ChatterActionsState extends State<ChatterActions>
     );
   }
 
+  /// Builds the mention-aware text field for [controller]; [buttontype] is `comment` for a message or `note` for a log note, and [hint] and [prefixIcon] decorate it.
   Widget _buildMessageInput(
-    TextEditingController controller,
+    MentionTagTextEditingController controller,
     String buttontype,
     String hint,
     ThemeData theme,
@@ -916,6 +951,11 @@ class _ChatterActionsState extends State<ChatterActions>
     return Consumer2<OdooClientManager, LeadFormProvider>(
       builder: (context, clientProvider, leadFormProvider, child) {
         return MentionTagTextFieldExample(
+          // Message and Log Note sit in the same slot. Without a key the
+          // field's state, which binds its controller once, was carried over
+          // when switching: Log Note typed into the Message controller, so
+          // its send button saw an empty box and never sent.
+          key: ValueKey(buttontype),
           hintText: hint,
           client: clientProvider.client!,
           prefixIcon: Icon(
@@ -925,39 +965,50 @@ class _ChatterActionsState extends State<ChatterActions>
                 : Colors.grey[600],
             size: 18,
           ),
-          suffixIcon: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildSendButton(controller, clientProvider, leadFormProvider, buttontype, theme),
-            ],
+          controller: controller,
+          // The return key sends instead of adding a newline.
+          onSubmitted: (_) => _handleSubmit(
+            controller,
+            clientProvider,
+            leadFormProvider,
+            buttontype,
+            context,
           ),
+          // An unwrapped IconButton: a Row here claimed its own width inside
+          // the decoration's suffix box and pushed the button past the field's
+          // clipped edge, where taps no longer reached it.
+          suffixIcon: _buildSendButton(
+              controller, clientProvider, leadFormProvider, buttontype, theme),
           onTextChanged: (value, text) {
-            setState(() {
-              controller.text = text;
-              mentionedCustomer = value;
-            });
+            // Only the mentions and the button's enabled look need this; the
+            // text itself lives in the controller above.
+            setState(() => mentionedCustomer = value);
           },
           onMentionTapped: (value, text) {
-            setState(() {
-              controller.text = text;
-              mentionedCustomer = value;
-            });
+            setState(() => mentionedCustomer = value);
           },
         );
       },
     );
   }
 
+  /// Builds the send button of the composer, showing a spinner while posting and dimmed while [controller] is empty.
   Widget _buildSendButton(
-    TextEditingController controller,
+    MentionTagTextEditingController controller,
     OdooClientManager clientProvider,
     LeadFormProvider leadFormProvider,
     String type,
     ThemeData theme,
   ) {
-    final bool canSend = controller.text.trim().isNotEmpty && !isSubmitting;
+    final bool hasText = controller.text.trim().isNotEmpty;
 
     return IconButton(
+      // Sized to the suffix box the decoration allots, so the whole tap target
+      // stays inside the field instead of spilling over its clipped edge.
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      visualDensity: VisualDensity.compact,
+      tooltip: type == 'comment' ? 'Send message' : 'Log note',
       icon: isSubmitting
           ? SizedBox(
               height: 16,
@@ -969,115 +1020,172 @@ class _ChatterActionsState extends State<ChatterActions>
             )
           : Icon(
               Icons.send,
+              size: 20,
+              color: hasText
+                  ? Theme.of(context).primaryColor
+                  : (Theme.of(context).brightness == Brightness.dark
+                      ? Colors.grey[600]
+                      : Colors.grey[400]),
             ),
-      onPressed: canSend
-          ? () => _handleSubmit(
-              controller,
-              clientProvider,
-              Provider.of<CompanySessionService>(context, listen: false),
-              leadFormProvider,
-              type,
-              context)
-          : null,
+      // Only a request in flight blocks the tap. An empty box is answered in
+      // _handleSubmit rather than left as a dead button with no explanation.
+      onPressed: isSubmitting
+          ? null
+          : () => _handleSubmit(
+              controller, clientProvider, leadFormProvider, type, context),
     );
   }
 
+  /// Posts the text in [controller] to the record through `message_post`, as a message when [type] is `comment` and as a log note otherwise.
+  ///
+  /// Warns and returns when the text is empty. Mentions found in the text become partner links and notify those partners. On success the messages are reloaded and the composer is cleared and closed; on failure an error is shown and the text is kept.
   Future<void> _handleSubmit(
-      TextEditingController controller,
+      MentionTagTextEditingController controller,
       OdooClientManager clientProvider,
-      CompanySessionService sessionService,
       LeadFormProvider leadFormProvider,
       String type,
       BuildContext ctx) async {
-    final message = controller.text.trim();
-    if (message.isEmpty) return;
+    if (isSubmitting) return;
+
+    final isNote = type != 'comment';
+
+    // getText expands the mention placeholders back into their labels, which
+    // is what convertMentionsToHtml matches on below.
+    final message = controller.getText.trim();
+    if (message.isEmpty) {
+      CustomSnackbar.showWarning(
+        ctx,
+        isNote ? 'Write a note first' : 'Write a message first',
+      );
+      return;
+    }
 
     setState(() => isSubmitting = true);
+    var posted = false;
 
     try {
-      final response = await sessionService.callKwWithCompany({
-        'model': 'mail.message',
-        'method': 'create',
+      // The controller can still remember mentions from an earlier message,
+      // so only the ones this text actually carries are notified.
+      final mentions = mentionedCustomer
+          .where((customer) => message.contains('@${customer.name}'))
+          .toList();
+      final body = convertMentionsToHtml(message, mentions);
+      // Only partners that got a link are notified: "@Marc Demo" also
+      // contains "@Marc", but doesn't mention Marc.
+      final partnerIds = getPartnerIds(mentions
+          .where((customer) => body.contains('data-oe-id="${customer.id}"'))
+          .toList());
+
+      // Posted through the record's own message_post rather than by creating
+      // a mail.message row directly. Creating the row needed create rights on
+      // mail.message, which only administrators have, and it pinned the
+      // subtype to the literal ids 1 and 2 — those are not mail.mt_comment
+      // and mail.mt_note on every database, which is why log notes in
+      // particular never turned up in the chatter. message_post resolves the
+      // subtype by XML id, stamps the author, fills the record name and
+      // notifies followers and mentioned partners exactly like Odoo's own
+      // chatter does.
+      // The session service comes from the provider: it is injected into
+      // providers, never registered as a Provider of its own, so looking it
+      // up from the context threw before anything was sent.
+      await leadFormProvider.sessionService.callKwWithCompanyDynamic({
+        'model': widget.model,
+        'method': 'message_post',
         'args': [
-          {
-            'res_id': widget.resId,
-            'model': widget.model,
-            'body': convertMentionsToHtml(message, mentionedCustomer),
-            'message_type': 'comment',
-            'subtype_id': type == 'comment' ? 1 : 2,
-            'partner_ids': getPartnerIds(mentionedCustomer),
-            'notification_ids': [
-              for (var partnerId in getPartnerIds(mentionedCustomer))
-                [
-                  0,
-                  0,
-                  {
-                    'res_partner_id': partnerId,
-                    'notification_type': 'email',
-                    'notification_status': 'ready',
-                  }
-                ]
-            ],
-          }
+          [widget.resId]
         ],
-        'kwargs': {},
+        'kwargs': {
+          'body': body,
+          // message_post escapes a plain-string body (only a server-side
+          // Markup is kept as HTML), so without this the mention links were
+          // stored as literal "<a href=…>" text in the chatter. Odoo provides
+          // the flag for exactly this RPC case; the body is built as safe
+          // HTML below.
+          'body_is_html': true,
+          'message_type': 'comment',
+          'subtype_xmlid': isNote ? 'mail.mt_note' : 'mail.mt_comment',
+          if (partnerIds.isNotEmpty) 'partner_ids': partnerIds,
+        },
       });
 
-      if (response is int) {
-        await leadFormProvider.fetchMessages(
-            clientProvider.client!, widget.model, widget.resId);
+      // A failed post raises, so returning at all means the message exists.
+      // Its return value is no proof either way: only up to 18 is it the
+      // bare message id, so insisting on one reported a delivered message
+      // as failed on newer servers (and invited a duplicate retry).
+      posted = true;
 
-        if (ctx.mounted) {
-          CustomSnackbar.showSuccess(
-            context,
-            type == 'comment'
-                ? 'Message sent successfully'
-                : 'Note logged successfully',
-          );
-        }
+      await leadFormProvider.fetchMessages(
+          clientProvider.client!, widget.model, widget.resId);
+
+      if (ctx.mounted) {
+        CustomSnackbar.showSuccess(
+          ctx,
+          isNote ? 'Note logged successfully' : 'Message sent successfully',
+        );
       }
     } catch (e) {
       if (ctx.mounted) {
-        CustomSnackbar.showError(context, 'Failed to send message');
+        CustomSnackbar.showError(
+          ctx,
+          isNote ? 'Failed to log note: $e' : 'Failed to send message: $e',
+        );
       }
     } finally {
-      setState(() {
-        isSubmitting = false;
-        _animationController.reverse();
-      });
-
-      controller.clear();
-      Future.delayed(Duration(milliseconds: 300), () {
-        if (mounted) {
-          setState(() {
-            showSendField = false;
-            showLogField = false;
-          });
-        }
-      });
+      if (mounted) setState(() => isSubmitting = false);
     }
+
+    // A failed post leaves the composer open with the text still in it, so
+    // nothing has to be typed again.
+    if (!posted || !mounted) return;
+
+    // The controller belongs to this state now, so clearing it empties the
+    // visible field; it no longer depends on the field being disposed.
+    controller.clear();
+    mentionedCustomer = [];
+    _animationController.reverse();
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (mounted) {
+        setState(() {
+          showSendField = false;
+          showLogField = false;
+        });
+      }
+    });
   }
 
+  /// The typed [message] as an HTML body, with each mention turned into the
+  /// partner link Odoo's own chatter uses.
+  ///
+  /// The text itself is escaped, so a typed "<" or "&" shows as typed rather
+  /// than being read as markup, and line breaks are kept.
   String convertMentionsToHtml(String message, List mentionedCustomer) {
-    String result = message;
+    const escape = HtmlEscape(HtmlEscapeMode.element);
+    String result = escape.convert(message);
 
-    for (var customer in mentionedCustomer) {
-      final String name = customer.name;
+    // Links go in through placeholders, so a later, shorter name ("@Marc")
+    // can't match inside a link already made for a longer one ("@Marc Demo").
+    final links = <String>[];
+    final byLongestName = [...mentionedCustomer]
+      ..sort((a, b) => (b.name as String).length - (a.name as String).length);
+    for (var customer in byLongestName) {
       final int id = customer.id;
+      final label = '@${escape.convert(customer.name)}';
+      if (!result.contains(label)) continue;
 
-      final escapedName = RegExp.escape(name);
-      final mentionPattern = '@$escapedName';
-
-      final htmlMention = '<a href="/odoo/res.partner/$id" '
+      result = result.replaceFirst(label, '\u0000${links.length}\u0000');
+      links.add('<a href="/odoo/res.partner/$id" '
           'class="o_mail_redirect" data-oe-id="$id" data-oe-model="res.partner" target="_blank">'
-          '@$name</a>';
-
-      result = result.replaceFirst(RegExp(mentionPattern), htmlMention);
+          '$label</a>');
     }
 
+    result = result.replaceAll('\n', '<br>');
+    for (var i = 0; i < links.length; i++) {
+      result = result.replaceFirst('\u0000$i\u0000', links[i]);
+    }
     return result;
   }
 
+  /// Returns the ids of the partners in [mentionedCustomer].
   List<int> getPartnerIds(List mentionedCustomer) {
     return mentionedCustomer.map<int>((customer) => customer.id).toList();
   }

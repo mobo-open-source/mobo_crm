@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/security/secure_storage_service.dart';
 import '../../../../global_methods/services/isar_caching_service.dart';
 import '../../../../initilisation.dart';
 import '../../../../services/storage_service.dart';
 import '../../../../utils/globals.dart';
 import '../../../../utils/snackbar.dart';
+import '../../../customers/provider/customer_data_provider.dart';
+import '../../../discuss/providers/discuss_provider.dart';
+import '../../../lead/providers/lead_data_provider.dart';
 import '../../../login/server_setup_screen.dart';
+import '../../../opportunity/providers/opportunity_data_provider.dart';
+import '../../../quotation/provider/quotation_view_provider.dart';
 
 /// A dialog widget that prompts the user to confirm logout.
 ///
@@ -18,21 +24,22 @@ import '../../../login/server_setup_screen.dart';
 /// and navigates the user to the `ServerSetupScreen`.
 class LogoutDialog extends StatefulWidget {
   /// Constructor for [LogoutDialog].
-  const LogoutDialog();
+  const LogoutDialog({super.key});
 
   @override
-  _LogoutDialogState createState() => _LogoutDialogState();
+  State<LogoutDialog> createState() => _LogoutDialogState();
 }
 
 /// The state for [LogoutDialog] which manages loading state and logout process.
 class _LogoutDialogState extends State<LogoutDialog> {
+  /// Whether the logout is in progress; the confirm button shows a spinner while true.
   bool isLogoutLoading = false;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
       ),
@@ -40,7 +47,7 @@ class _LogoutDialogState extends State<LogoutDialog> {
         "Confirm Logout",
         style: TextStyle(
           fontWeight: FontWeight.bold,
-          color: Colors.black,
+          color: isDark ? Colors.white : Colors.black,
           fontSize: 18,
         ),
       ),
@@ -48,7 +55,7 @@ class _LogoutDialogState extends State<LogoutDialog> {
         'Are you sure you want to log out? Your session will be ended.',
         style: TextStyle(
           fontWeight: FontWeight.w400,
-          color: Colors.grey[700],
+          color: isDark ? Colors.grey[400] : Colors.grey[700],
           fontSize: 15,
           height: 1.4,
         ),
@@ -142,6 +149,20 @@ class _LogoutDialogState extends State<LogoutDialog> {
 
     final odooClient = Provider.of<OdooClientManager>(context, listen: false);
     final navigator = Navigator.of(context);
+    // Looked up before the dialog is popped: once it is gone its context can
+    // no longer be used. These providers live above the navigator, so they
+    // outlive the logout and would hand the next account this one's filters,
+    // group-by and lists unless they are reset below.
+    final sessionResets = <void Function()>[
+      Provider.of<OpportunityDataProvider>(context, listen: false).clearAll,
+      Provider.of<LeadDataProvider>(context, listen: false).clearAll,
+      Provider.of<CustomerDataProvider>(context, listen: false).clearAll,
+      Provider.of<QuotationViewProvider>(context, listen: false).clearAllData,
+      Provider.of<DiscussProvider>(context, listen: false).clearAll,
+    ];
+
+    // Read before the pop: this dialog's context is gone once it closes.
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     navigator.pop();
 
@@ -152,26 +173,32 @@ class _LogoutDialogState extends State<LogoutDialog> {
       barrierColor: Colors.black54,
       transitionDuration: Duration.zero,
       pageBuilder: (_, __, ___) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Material(
           type: MaterialType.transparency,
           child: Center(
             child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 40),
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(32, 36, 32, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                color: isDark ? Colors.grey[900] : Colors.white,
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  LoadingAnimationWidget.fourRotatingDots(
-                    color: isDark ? Colors.white : AppStyle.primaryColor,
-                    size: 50,
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppStyle.primaryColor.withValues(alpha: 0.08),
+                      shape: BoxShape.circle,
+                    ),
+                    child: LoadingAnimationWidget.staggeredDotsWave(
+                      color: AppStyle.primaryColor,
+                      size: 50,
+                    ),
                   ),
-                  const SizedBox(height: 30),
+                  const SizedBox(height: 24),
                   Text(
                     "Logging out...",
                     style: TextStyle(
@@ -180,14 +207,13 @@ class _LogoutDialogState extends State<LogoutDialog> {
                       color: isDark ? Colors.white : Colors.black87,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Text(
-                    "Please wait while we process\nyour request.",
+                    "Please wait while we process your request.",
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14,
                       color: isDark ? Colors.grey[300] : Colors.grey[700],
-                      height: 1.5,
                     ),
                   ),
                 ],
@@ -205,18 +231,32 @@ class _LogoutDialogState extends State<LogoutDialog> {
     final prefs = await SharedPreferences.getInstance();
     List<String> urlHistory = prefs.getStringList('urlHistory') ?? [];
     bool isGetStarted = prefs.getBool('hasSeenGetStarted') ?? false;
-    bool _biometricEnabled = prefs.getBool('biometricEnabled') ?? false;
+    bool biometricEnabled = prefs.getBool('biometricEnabled') ?? false;
     await IsarService.clearAllData();
 
     await StorageService().clearAllSessionData();
+    await SecureStorageService().deleteAllPasswords();
     odooClient.clearAll();
     await prefs.remove('loggedInAccounts');
+
+    // Wipe any Odoo "trusted device" cookie left over from the TOTP
+    // WebView, so a future login on this device isn't silently let
+    // through without asking for the 2FA code again.
+    try {
+      await CookieManager.instance().deleteAllCookies();
+    } catch (_) {}
 
     await prefs.clear();
 
     await prefs.setStringList('urlHistory', urlHistory);
     await prefs.setBool('hasSeenGetStarted', isGetStarted);
-    await prefs.setBool('biometricEnabled', _biometricEnabled);
+    await prefs.setBool('biometricEnabled', biometricEnabled);
+
+    for (final reset in sessionResets) {
+      try {
+        reset();
+      } catch (_) {}
+    }
 
     if (navigator.mounted) {
       navigator.pop();
@@ -226,7 +266,9 @@ class _LogoutDialogState extends State<LogoutDialog> {
         ),
         (route) => false,
       );
-      CustomSnackbar.showSuccess(context, "Logged out successfully");
+      if (context.mounted) {
+        CustomSnackbar.showSuccess(context, "Logged out successfully");
+      }
     }
 
     if (mounted) {

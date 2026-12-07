@@ -15,6 +15,7 @@ import '../models/LoginPage/session_model.dart';
 ///
 /// All data is persisted locally on the device.
 class StorageService {
+  /// `SharedPreferences` key under which the JSON-encoded account list is stored.
   static const _accountsKey = 'loggedInAccounts';
 
   /// Saves the current user session details to local storage.
@@ -42,16 +43,20 @@ class StorageService {
     await prefs.setString('company_name', session.companyName ?? '');
     await prefs.setBool('isSystem', session.isSystem);
     await prefs.setInt('version', session.version??0);
-    if (session.allowedCompanyIds != null && session.allowedCompanyIds!.isNotEmpty) {
+    if (session.allowedCompanyIds.isNotEmpty) {
       await prefs.setStringList(
         'allowed_company_ids',
-        session.allowedCompanyIds!.map((id) => id.toString()).toList(),
+        session.allowedCompanyIds.map((id) => id.toString()).toList(),
       );
     } else {
       await prefs.remove('allowed_company_ids');
     }
   }
 
+  /// Returns every account saved by [saveAccount], or an empty list when none exist.
+  ///
+  /// Each entry is the raw map that was stored (user, URL, database, session id,
+  /// allowed companies and so on).
   Future<List<Map<String, dynamic>>> getAccounts() async {
     final prefs = await SharedPreferences.getInstance();
     final accountsJson = prefs.getString(_accountsKey);
@@ -60,6 +65,12 @@ class StorageService {
     return decoded.cast<Map<String, dynamic>>();
   }
 
+  /// Adds [account] to the saved accounts, replacing any existing entry.
+  ///
+  /// An existing entry counts as the same account when `userLogin`, `url` and
+  /// `database` all match. Fills in an empty `image`, `allowed_company_ids` and
+  /// `allowed_companies` when the map has none, then writes the whole list back
+  /// to preferences. Note that the map includes the stored password.
   Future<void> saveAccount(Map<String, dynamic> account) async {
     final prefs = await SharedPreferences.getInstance();
     final accounts = await getAccounts();
@@ -126,6 +137,11 @@ class StorageService {
     };
   }
 
+  /// Returns the enabled company ids stored for the account whose `userLogin` is [userLogin].
+  ///
+  /// Matches on login only, so the first account with that login wins when the
+  /// same login exists on several servers. Returns an empty list when no account
+  /// matches; entries that are not positive integers are dropped.
   Future<List<int>> getAllowedCompanyIdsForAccount(String userLogin) async {
     final accounts = await getAccounts();
     final account = accounts.firstWhere(
@@ -139,6 +155,10 @@ class StorageService {
     return rawIds.map((e) => int.tryParse(e.toString()) ?? 0).where((id) => id > 0).toList();
   }
 
+  /// Removes the saved session, login state and the whole account list from preferences.
+  ///
+  /// After this the app is treated as signed out and the switch-account list is
+  /// empty.
   Future<void> clearAllSessionData() async {
     final prefs = await SharedPreferences.getInstance();
 
@@ -164,6 +184,10 @@ class StorageService {
     await prefs.remove('loggedInAccounts');
   }
 
+  /// Removes the single saved account matching all of [userLogin], [userName], [userId], [url] and [database].
+  ///
+  /// Other accounts and the current session are left untouched. Does nothing
+  /// when no entry matches.
   Future<void> removeAccount({
     required String userLogin,
     required String userName,

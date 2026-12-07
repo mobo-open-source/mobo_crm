@@ -1,10 +1,12 @@
+import 'package:mobo_crm/global_methods/widgets/active_filters_badge.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/global_methods/views/global_activity_view.dart';
 import 'package:mobo_crm/global_methods/widgets/group_by_dropdown.dart';
+import 'package:mobo_crm/global_methods/widgets/no_results_empty_state.dart';
+import 'package:mobo_crm/global_methods/widgets/pagination_controls.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/initilisation.dart';
@@ -12,11 +14,11 @@ import 'package:mobo_crm/screens/customers/new_customer_form_screen.dart';
 import 'package:mobo_crm/screens/customers/provider/customer_form_provider.dart';
 import 'package:mobo_crm/screens/customers/customers_main_screen.dart';
 import 'package:provider/provider.dart';
-import 'package:shimmer/shimmer.dart';
 import '../../global_methods/services/global_error_handler.dart';
 import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import 'provider/customer_data_provider.dart';
+import 'package:mobo_crm/core/company/session/company_session_manager.dart';
 
 /// Displays customers in a paginated list or grouped view.
 ///
@@ -27,7 +29,7 @@ import 'provider/customer_data_provider.dart';
 /// - Filter indicators and clear filter option
 /// - Loading shimmer placeholders
 /// - Error state handling
-/// - Empty state with Lottie animation
+/// - Empty state with the shared "No results" layout
 /// - Customer avatar loading via Odoo session
 ///
 /// Depends on:
@@ -53,6 +55,7 @@ class CustomerGridScreen extends StatefulWidget {
 /// - Rendering customer cards
 /// - Handling navigation to customer form
 class _CustomerGridScreenState extends State<CustomerGridScreen> {
+  /// Scroll controller of the customer list, shared by the grouped and flat layouts.
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -66,113 +69,24 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
     super.dispose();
   }
 
-  /// Builds empty state UI when:
-  /// - No customers exist
-  /// - Filters return zero results
-  ///
-  /// Shows:
-  /// - Lottie animation
-  /// - Context-aware subtitle
-  /// - Clear filter button (if filters active)
+  /// Empty list: the shared "No results" state, with a way out when a
+  /// filter, custom filter, group-by or search is what emptied it. Scrollable
+  /// so pull-to-refresh still works on an empty list.
   Widget _buildEmptyState(BuildContext context, CustomerDataProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final filters = CustomerFilterState.getActiveFilters();
+    final isNarrowed = CustomerFilterState.getActiveFilters().isNotEmpty ||
+        provider.hasCustomFilters ||
+        provider.currentGroupBy != CustomerGroupByOption.none ||
+        provider.searchcontroller.text.trim().isNotEmpty;
 
-    final hasActiveFilters = filters.isNotEmpty;
-
-    return _buildCenteredLottie(
-      lottie: 'assets/empty_ghost.json',
-      title: 'No Customers Found',
-      subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
-      isDark: isDark,
-      button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: isDark ? Colors.white : AppStyle.primaryColor,
-                side: BorderSide(
-                    color: isDark
-                        ? Colors.grey[600]!
-                        : AppStyle.primaryColor.withValues(alpha: 0.3),
-                    width: 1.5),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final provider =
-                    Provider.of<CustomerDataProvider>(context, listen: false);
-                provider.clearFilters(reload: true, context: context);
-                final mainState = context
-                    .findAncestorStateOfType<State<CustomersMainScreen>>();
-                if (mainState is CustomersMainScreenState) {
-                  mainState.resetLocalFilterFlags();
-                }
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: isDark ? Colors.white : AppStyle.primaryColor,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            )
-          : null,
-    );
-  }
-
-  /// Reusable centered Lottie layout.
-  ///
-  /// Parameters:
-  /// - [lottie] : Asset path
-  /// - [title] : Main heading
-  /// - [subtitle] : Optional description
-  /// - [button] : Optional action button
-  /// - [isDark] : Theme brightness flag
-  ///
-  /// Ensures vertical centering with scroll fallback.
-  Widget _buildCenteredLottie({
-    required String lottie,
-    required String title,
-    String? subtitle,
-    Widget? button,
-    required bool isDark,
-  }) {
-    return SingleChildScrollView(
+    return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 60),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Lottie.asset(lottie, width: 260),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isDark ? Colors.white60 : Colors.black54,
-                ),
-              ),
-            ],
-            if (button != null) ...[const SizedBox(height: 16), button],
-          ],
+      children: [
+        NoResultsEmptyState(
+          emptyTitle: 'No Customers Found',
+          showClearFilters: isNarrowed,
+          onClearFilters: () => _clearAllCustomerFilters(context),
         ),
-      ),
+      ],
     );
   }
 
@@ -181,7 +95,10 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
     return Consumer3<CustomerDataProvider, OdooClientManager,
         CustomerFormProvider>(
       builder: (context, provider, odooInitProvider, formprovider, child) {
-        if (provider.isLoading && provider.customers.isEmpty) {
+        // isBusy, not isLoading: a search runs without a loading state so the
+        // field stays usable, and the empty placeholder must not stand in for
+        // data that has not arrived yet.
+        if (provider.isBusy && provider.customers.isEmpty) {
           return ListView.builder(
             padding: const EdgeInsets.symmetric(horizontal: 16.0),
             itemCount: 10,
@@ -208,28 +125,30 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                         );
                       },
                     )
-                  : (provider.isLoading == false && provider.customers.isEmpty)
-                      ? _buildEmptyState(context, provider)
-                      : RefreshIndicator(
-                          onRefresh: () async {
-                            await provider.fetchCustomerData(
-                              loading: false,
-                              context: context,
-                              searchText: provider.searchcontroller.text,
-                            );
-                          },
-                          color: Theme.of(context).primaryColor,
-                          child: ListView.builder(
-                            controller: _scrollController,
-                            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                            itemCount: provider.customers.length,
-                            itemBuilder: (context, index) {
-                              final customer = provider.customers[index];
-                              return buildCustomerCard(context, customer,
-                                  odooInitProvider, formprovider);
-                            },
-                          ),
-                        ),
+                  : RefreshIndicator(
+                      onRefresh: () async {
+                        await provider.fetchCustomerData(
+                          loading: false,
+                          context: context,
+                          searchText: provider.searchcontroller.text,
+                        );
+                      },
+                      color: Theme.of(context).primaryColor,
+                      child: (provider.isBusy == false &&
+                              provider.customers.isEmpty)
+                          ? _buildEmptyState(context, provider)
+                          : ListView.builder(
+                              controller: _scrollController,
+                              padding: const EdgeInsets.fromLTRB(
+                                  16, 0, 16, AppSpacing.fabClearance),
+                              itemCount: provider.customers.length,
+                              itemBuilder: (context, index) {
+                                final customer = provider.customers[index];
+                                return buildCustomerCard(context, customer,
+                                    odooInitProvider, formprovider);
+                              },
+                            ),
+                    ),
             ),
           ],
         );
@@ -246,7 +165,8 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
   /// Shows loading indicator when data is fetching.
   Widget _buildTopPaginationBar(
       CustomerDataProvider provider, OdooClientManager odooInitProvider) {
-    if (provider.isLoading) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (provider.isBusy) {
       return Padding(
         padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
         child: Row(
@@ -265,7 +185,7 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
               'Loading...',
               style: TextStyle(
                 fontSize: 14,
-                color: Colors.grey[600],
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
               ),
             ),
           ],
@@ -273,175 +193,32 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
       );
     }
 
-    final activeFilters = CustomerFilterState.getActiveFilters();
-    final hasGroupBy = provider.currentGroupBy != CustomerGroupByOption.none;
-    final hasActiveFilters = activeFilters.isNotEmpty;
+    final activeFilterCount = CustomerFilterState.getActiveFilters().length +
+        (provider.hasCustomFilters ? 1 : 0);
 
-    final paginationControls = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: Colors.grey[100],
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.grey[300]!, width: 1),
-          ),
-          child: Text(
-            "${provider.startRecord}-${provider.endRecord} / ${provider.totalCount}",
-            style: const TextStyle(fontSize: 14, color: Colors.black87),
-          ),
-        ),
-        if (provider.totalPages > 1) ...[
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 4.0),
-            child: InkWell(
-              onTap: provider.hasPreviousPage
-                  ? () => _goToPreviousPage(provider, odooInitProvider)
-                  : null,
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4),
-                child: Icon(
-                  HugeIcons.strokeRoundedArrowLeft01,
-                  size: 20,
-                  color: provider.hasPreviousPage ? Colors.grey[700] : Colors.grey[400],
-                ),
-              ),
-            ),
-          ),
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 4.0),
-            child: InkWell(
-              onTap: provider.hasNextPage
-                  ? () => _goToNextPage(provider, odooInitProvider)
-                  : null,
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4),
-                child: Icon(
-                  HugeIcons.strokeRoundedArrowRight01,
-                  size: 20,
-                  color: provider.hasNextPage ? Colors.grey[700] : Colors.grey[400],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-
-    Widget leftContent;
-    if (!hasActiveFilters && !hasGroupBy) {
-      leftContent = Text(
-        "No filters applied",
-        style: TextStyle(
-          fontSize: 12.5,
-          color: Colors.grey[700],
-          fontWeight: FontWeight.w500,
-        ),
-      );
-    } else {
-      final isDark = Theme.of(context).brightness == Brightness.dark;
-      final List<Widget> chips = [];
-
-      if (hasActiveFilters) {
-        chips.add(
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              border: Border.all(
-                color: isDark ? Colors.grey[400]! : Colors.black,
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  activeFilters.length.toString(),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black,
-                  ),
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  'Active',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.white : Colors.black,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }
-
-      if (hasGroupBy) {
-        String groupName = provider.currentGroupBy.toString().split('.').last;
-        groupName = groupName[0].toUpperCase() + groupName.substring(1);
-        const displayNames = {
-          'stage': 'Stage',
-          'salesperson': 'Salesperson',
-          'team': 'Team',
-          'priority': 'Priority',
-          'partner': 'Customer',
-          'country': 'Country',
-          'createDate': 'Creation Date',
-          'expectedRevenue': 'Expected Revenue',
-          'probability': 'Probability',
-        };
-        groupName = displayNames[groupName.toLowerCase()] ?? groupName;
-        chips.add(
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.black,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                HugeIcon(
-                  icon: HugeIcons.strokeRoundedLayer,
-                  size: 14,
-                  color: Colors.white,
-                ),
-                const SizedBox(width: 5),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 50),
-                  child: Text(
-                    groupName,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }
-
-      leftContent = Wrap(spacing: 10, runSpacing: 8, children: chips);
-    }
+    final groupByLabel = provider.currentGroupBy == CustomerGroupByOption.none
+        ? null
+        : provider.currentGroupBy.label;
 
     return Padding(
       padding: const EdgeInsets.only(left: 16, right: 16, bottom: 4),
       child: Row(
         children: [
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: leftContent,
+            child: FilterStatusPills(
+              filterCount: activeFilterCount,
+              groupByLabel: groupByLabel,
             ),
           ),
-          paginationControls,
+          PaginationControls(
+            rangeText:
+                "${provider.startRecord}-${provider.endRecord} / ${provider.totalCount}",
+            totalCount: provider.totalCount,
+            hasPrevious: provider.hasPreviousPage,
+            hasNext: provider.hasNextPage,
+            onPrevious: () => _goToPreviousPage(provider, odooInitProvider),
+            onNext: () => _goToNextPage(provider, odooInitProvider),
+          ),
         ],
       ),
     );
@@ -505,6 +282,7 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
   /// Supports pagination at group level.
   Widget _buildGroupedView(CustomerDataProvider provider,
       OdooClientManager odooInitProvider, CustomerFormProvider formprovider) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     Widget content = Column(
       children: [
         _buildTopPaginationBar(provider, odooInitProvider),
@@ -519,12 +297,13 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                     );
                   },
                 )
-              : (provider.isLoading == false && provider.customers.isEmpty)
+              : (provider.isBusy == false && provider.customers.isEmpty)
                   ? _buildEmptyState(context, provider)
                   : ListView.builder(
                       physics: const AlwaysScrollableScrollPhysics(),
                       controller: _scrollController,
-                      padding: const EdgeInsets.only(top: 4, bottom: 16),
+                      padding: const EdgeInsets.only(
+                          top: 4, bottom: AppSpacing.fabClearance),
                       itemCount: _getPagedGroupCount(provider),
                       itemBuilder: (context, index) {
                         final pagedGroups = _getPagedGroups(provider);
@@ -534,19 +313,20 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                             provider.groupExpansionState[groupKey] ?? true;
 
                         return Padding(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 16.0),
+                          padding: const EdgeInsets.symmetric(horizontal: 16.0),
                           child: Container(
                             margin: const EdgeInsets.only(bottom: 12),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              // grey[900], a step darker than the grey[850]
+                              // cards nested inside, so they stay visible.
+                              color: isDark ? Colors.grey[900] : Colors.white,
                               borderRadius: BorderRadius.circular(12),
                               boxShadow: [
                                 BoxShadow(
                                   blurRadius: 16,
                                   spreadRadius: 2,
                                   offset: const Offset(0, 6),
-                                  color: Colors.black.withOpacity(0.08),
+                                  color: Colors.black.withValues(alpha: 0.08),
                                 ),
                               ],
                             ),
@@ -571,8 +351,10 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                                                   groupKey.isEmpty
                                                       ? 'Undefined'
                                                       : groupKey,
-                                                  style: const TextStyle(
-                                                    color: Colors.black,
+                                                  style: TextStyle(
+                                                    color: isDark
+                                                        ? Colors.white
+                                                        : Colors.black,
                                                     fontWeight: FontWeight.w600,
                                                     fontSize: 14,
                                                   ),
@@ -582,7 +364,7 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                                                   '${groupCustomers.length} customer${groupCustomers.length != 1 ? 's' : ''}',
                                                   style: TextStyle(
                                                     fontSize: 14,
-                                                    color: Colors.grey[600],
+                                                    color: isDark ? Colors.grey[400] : Colors.grey[600],
                                                   ),
                                                 ),
                                               ],
@@ -592,7 +374,9 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                                             isExpanded
                                                 ? Icons.keyboard_arrow_up
                                                 : Icons.keyboard_arrow_down,
-                                            color: Colors.black87,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black87,
                                           ),
                                         ],
                                       ),
@@ -602,7 +386,9 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                                     Divider(
                                       height: 1,
                                       thickness: 1,
-                                      color: Colors.grey[200],
+                                      color: isDark
+                                          ? Colors.grey[800]
+                                          : Colors.grey[200],
                                     ),
                                     Padding(
                                       padding: const EdgeInsets.all(16.0),
@@ -611,7 +397,6 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                                             .asMap()
                                             .entries
                                             .map((entry) {
-                                          final customerIndex = entry.key;
                                           final customer = entry.value;
                                           return Column(
                                             children: [
@@ -655,10 +440,16 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
   /// Builds customer avatar.
   ///
   /// Logic:
-  /// - Loads image from Odoo `/web/image` endpoint
+  /// - Loads the photo from Odoo's `/web/image` endpoint
   /// - Sends session cookie header
   /// - Shows shimmer while loading
-  /// - Falls back to colored initial avatar on error
+  /// - Falls back to a grey person placeholder when there is no photo
+  ///
+  /// The URL asks for `avatar_128`, not `image_128`. For a customer with no
+  /// photo `image_128` returns Odoo's own grey camera-and-plus picture, which
+  /// loads fine and so was shown as if it were a photo. `avatar_128` returns
+  /// the photo when there is one and otherwise a generated SVG, which Flutter
+  /// cannot decode, so the error branch below draws the placeholder instead.
   ///
   /// Parameters:
   /// - [customer] : Customer map data
@@ -667,28 +458,24 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
   Widget _buildCustomerAvatar(
       Map<dynamic, dynamic> customer, OdooClientManager odooInitProvider,
       {double size = 50}) {
-    final name = customer['name'] ?? '';
-    final firstLetter = name.isNotEmpty ? name[0].toUpperCase() : "?";
-    final userId = customer['id'] ?? 0;
-    final bgColor = avatarColors[userId % avatarColors.length];
-
-    final fallbackAvatar = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: bgColor,
-        shape: BoxShape.circle,
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        firstLetter,
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: size * 0.36,
-          color: Colors.white,
+    // The detail screen's placeholder: a grey disc with a person in it.
+    final fallbackAvatar = Builder(builder: (context) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: isDark ? Colors.grey[800] : Colors.grey[300],
+          shape: BoxShape.circle,
         ),
-      ),
-    );
+        alignment: Alignment.center,
+        child: Icon(
+          Icons.person,
+          size: size * 0.56,
+          color: isDark ? Colors.grey[500] : Colors.grey[600],
+        ),
+      );
+    });
 
     if (odooInitProvider.currentsession?.sessionId == null ||
         (odooInitProvider.url?.isEmpty ?? true) ||
@@ -698,8 +485,9 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
 
     return CachedNetworkImage(
       imageUrl:
-          "${odooInitProvider.url}/web/image/res.partner/${customer['id']}/image_128",
+          "${odooInitProvider.url}/web/image/res.partner/${customer['id']}/avatar_128",
       httpHeaders: {
+        ...CompanySessionManager.skipSessionRotationHeader,
         "Cookie": "session_id=${odooInitProvider.currentsession!.sessionId}",
       },
       width: size,
@@ -716,9 +504,7 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
           ),
         ),
       ),
-      placeholder: (context, url) => Shimmer.fromColors(
-        baseColor: Colors.grey[300]!,
-        highlightColor: Colors.grey[100]!,
+      placeholder: (context, url) => ThemedShimmer(
         child: Container(
           width: size,
           height: size,
@@ -732,6 +518,7 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
     );
   }
 
+  /// Builds a compact icon with a parenthesised count, e.g. the meeting or opportunity count on a card.
   Widget buildStatItem(IconData icon, String value, BuildContext context) {
     return Row(
       children: [
@@ -774,7 +561,8 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
 
     final isCompany = customer['is_company'] == true;
     final customerType = isCompany ? 'Company' : 'Customer';
-    final badgeColor = isCompany ? StatusColors.statusBlue : StatusColors.statusGreen;
+    final badgeColor =
+        isCompany ? StatusColors.statusBlue : StatusColors.statusGreen;
 
     final hasPhone = customer['phone'] != null &&
         customer['phone'].toString().isNotEmpty &&
@@ -793,7 +581,7 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF000000).withOpacity(0.05),
+            color: const Color(0xFF000000).withValues(alpha: 0.05),
             offset: const Offset(0, 6),
             blurRadius: 16,
             spreadRadius: 2,
@@ -813,8 +601,8 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                 )));
           },
           borderRadius: BorderRadius.circular(12),
-          splashColor: AppStyle.primaryColor.withOpacity(0.08),
-          highlightColor: AppStyle.primaryColor.withOpacity(0.04),
+          splashColor: AppStyle.primaryColor.withValues(alpha: 0.08),
+          highlightColor: AppStyle.primaryColor.withValues(alpha: 0.04),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Row(
@@ -825,18 +613,30 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        customer['name'] ?? 'No Name',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: isDark
-                              ? Colors.white
-                              : AppStyle.primaryColor,
-                          letterSpacing: -0.1,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
+                      // The badge sits on the name line, top right, as on
+                      // the quotation cards — not centred on the whole card.
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              customer['name'] ?? 'No Name',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: AppStyle.primaryColor,
+                                letterSpacing: -0.1,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          StatusColors.buildStatusBadge(
+                            customerType,
+                            badgeColor,
+                            isDark: isDark,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -846,9 +646,8 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                         style: TextStyle(
                           fontSize: 13,
                           color: isDark ? Colors.grey[300] : Colors.grey[600],
-                          fontStyle: hasPhone
-                              ? FontStyle.normal
-                              : FontStyle.italic,
+                          fontStyle:
+                              hasPhone ? FontStyle.normal : FontStyle.italic,
                         ),
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
@@ -871,36 +670,12 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                StatusColors.buildStatusBadge(
-                  customerType,
-                  badgeColor,
-                  isDark: isDark,
-                ),
               ],
             ),
           ),
         ),
       ),
     );
-  }
-
-  /// Returns a short 2-letter country code abbreviation for display.
-  String _countryCode(String country) {
-    if (country.length <= 3) return country.toUpperCase();
-    const map = {
-      'United States': 'US',
-      'United Kingdom': 'UK',
-      'India': 'IN',
-      'Germany': 'DE',
-      'France': 'FR',
-      'Canada': 'CA',
-      'Australia': 'AU',
-      'China': 'CN',
-      'Japan': 'JP',
-      'Brazil': 'BR',
-    };
-    return map[country] ?? country.substring(0, 2).toUpperCase();
   }
 }
 
@@ -920,13 +695,13 @@ class CustomerActivity extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer2<CustomerDataProvider, OdooClientManager>(
         builder: (context, provider, clientprovider, child) {
-      if (provider.isLoading && provider.customers.isEmpty) {
+      if (provider.isBusy && provider.customers.isEmpty) {
         return Center(
           child: CircularProgressIndicator(
             color: Theme.of(context).primaryColor,
           ),
         );
-      } else if (provider.isLoading == false && provider.customers.isEmpty) {
+      } else if (provider.isBusy == false && provider.customers.isEmpty) {
         return _buildEmptyState(context, provider);
       } else {
         return Padding(
@@ -958,6 +733,7 @@ class CustomerActivity extends StatelessWidget {
     });
   }
 
+  /// Builds a scrollable placeholder with a Lottie animation, [title], optional [subtitle] and optional [button], used for empty and error states.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -1014,23 +790,8 @@ class CustomerActivity extends StatelessWidget {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: isDark ? Colors.white : AppStyle.primaryColor,
-                side: BorderSide(
-                    color: isDark
-                        ? Colors.grey[600]!
-                        : AppStyle.primaryColor,
-                    width: 1.5),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
+          ? ClearAllFiltersButton(
+              onPressed: () {
                 final provider =
                     Provider.of<CustomerDataProvider>(context, listen: false);
                 provider.clearFilters(reload: true, context: context);
@@ -1040,16 +801,21 @@ class CustomerActivity extends StatelessWidget {
                   mainState.resetLocalFilterFlags();
                 }
               },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: isDark ? Colors.white : AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
             )
           : null,
     );
+  }
+}
+
+/// Clears everything that narrows the customer list (the search, the filters,
+/// custom filters and the group-by) and reloads it.
+void _clearAllCustomerFilters(BuildContext context) {
+  final provider = Provider.of<CustomerDataProvider>(context, listen: false);
+  provider.searchcontroller.clear();
+  provider.clearFilters(reload: true, context: context);
+  final mainState =
+      context.findAncestorStateOfType<State<CustomersMainScreen>>();
+  if (mainState is CustomersMainScreenState) {
+    mainState.resetLocalFilterFlags();
   }
 }

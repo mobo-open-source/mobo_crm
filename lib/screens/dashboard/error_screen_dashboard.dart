@@ -42,10 +42,15 @@ class InternetAndErrorChecker extends StatefulWidget {
 /// - Manages error and loading states
 /// - Triggers automatic reload when internet is restored
 class _InternetAndErrorCheckerState extends State<InternetAndErrorChecker> {
+  /// Whether the last reload failed, which shows the generic error screen.
   bool hasError = false;
+  /// Whether the last connectivity probe succeeded; false shows the "No Internet" screen.
   bool hasInternet = true;
+  /// Whether a reload is in progress.
   bool isLoading = false;
+  /// Set when a probe finds the connection lost right after it was available.
   bool wasInternetOff = false;
+  /// Timer that runs the connectivity probe every 10 seconds; cancelled on dispose.
   Timer? periodicTimer;
 
   @override
@@ -156,29 +161,34 @@ class _InternetAndErrorCheckerState extends State<InternetAndErrorChecker> {
   /// - Retry button
   /// - Loading indicator during retry
   Widget _errorPage(String message, IconData icon) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? const Color(0xFF181A20) : Colors.white,
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 64, color: Colors.grey.shade700),
+              Icon(icon,
+                  size: 64,
+                  color: isDark ? Colors.grey[400] : Colors.grey.shade700),
               const SizedBox(height: 24),
               Text(
                 message,
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade800,
+                  color: isDark ? Colors.white : Colors.grey.shade800,
                 ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
               Text(
                 "Please check your internet or try again.",
-                style: TextStyle(fontSize: 16, color: Colors.grey.shade600),
+                style: TextStyle(
+                    fontSize: 16,
+                    color: isDark ? Colors.grey[400] : Colors.grey.shade600),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 32),

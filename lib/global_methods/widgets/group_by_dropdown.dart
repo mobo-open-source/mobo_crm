@@ -23,7 +23,10 @@ enum GroupByOption {
 
   const GroupByOption(this.label, this.field);
 
+  /// Display name shown in the dropdown.
   final String label;
+
+  /// Odoo `crm.lead` field the list is grouped by (`none` disables grouping).
   final String field;
 }
 
@@ -42,7 +45,10 @@ enum CustomerGroupByOption {
 
   const CustomerGroupByOption(this.label, this.field);
 
+  /// Display name shown in the dropdown.
   final String label;
+
+  /// Odoo `res.partner` field the list is grouped by (`none` disables grouping).
   final String field;
 }
 
@@ -54,8 +60,13 @@ enum CustomerGroupByOption {
 ///   - Theme-aware colors and border
 ///   - Fixed compact height (38px)
 class GroupByDropdown extends StatelessWidget {
+  /// Currently selected grouping.
   final GroupByOption selectedGroupBy;
+
+  /// Called with the newly chosen grouping.
   final ValueChanged<GroupByOption?> onChanged;
+
+  /// Whether the dropdown can be changed; when false it is greyed out.
   final bool isEnabled;
 
   const GroupByDropdown({
@@ -114,7 +125,7 @@ class GroupByDropdown extends StatelessWidget {
     );
   }
 
-  /// Returns appropriate icon for each grouping option
+  /// Returns the menu icon for [option].
   IconData _getIconForOption(GroupByOption option) {
     switch (option) {
       case GroupByOption.none:
@@ -150,15 +161,34 @@ class GroupByDropdown extends StatelessWidget {
 ///   - Expand/collapse chevron icon
 ///   - Dynamic icon matching the grouping type
 class GroupByHeader extends StatelessWidget {
+  /// Whether the grouped records are leads (otherwise opportunities); picks the count noun when [isQuotation] is false.
   final bool isLead;
+
+  /// Whether the grouped records are quotations; takes precedence over [isLead] for the count label.
   final bool isQuotation;
+
+  /// Name of the group (the grouped field's value) shown as the header title.
   final String groupName;
+
+  /// Number of records in the group.
   final int itemCount;
+
+  /// Sum of expected revenue for the group; shown as a green badge only when greater than zero.
   final double? totalRevenue;
+
+  /// Currency symbol for [totalRevenue]; defaults to `\$` when null.
   final String? currencySymbol;
+
+  /// Whether the group is currently expanded (chevron direction).
   final bool isExpanded;
+
+  /// Called when the header is tapped to expand or collapse the group.
   final VoidCallback onToggle;
+
+  /// The grouping in use; accepted but not read by the current layout.
   final GroupByOption groupByOption;
+
+  /// Whether to draw the card (border, shadow, margin) around the header row; false returns the bare row.
   final bool wrapInContainer;
 
   const GroupByHeader({
@@ -177,6 +207,7 @@ class GroupByHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final headerRow = InkWell(
       onTap: onToggle,
       borderRadius: BorderRadius.circular(8),
@@ -193,7 +224,7 @@ class GroupByHeader extends StatelessWidget {
                   Text(
                     groupName,
                     style: TextStyle(
-                      color: Colors.black,
+                      color: isDark ? Colors.white : Colors.black,
                       fontWeight: FontWeight.w600,
                       fontSize: 14,
                     ),
@@ -207,7 +238,7 @@ class GroupByHeader extends StatelessWidget {
                             : '$itemCount pipeline${itemCount != 1 ? 's' : ''}'),
                     style: TextStyle(
                       fontSize: 14,
-                      color: Colors.grey[600],
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                     ),
                   ),
                 ],
@@ -225,7 +256,7 @@ class GroupByHeader extends StatelessWidget {
               isExpanded
                   ? Icons.keyboard_arrow_up
                   : Icons.keyboard_arrow_down,
-              color: Colors.black87,
+              color: isDark ? Colors.white70 : Colors.black87,
             ),
           ],
         ),
@@ -236,17 +267,19 @@ class GroupByHeader extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isDark ? Colors.grey[850] : Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: Colors.black.withOpacity(0.06),
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.06),
         ),
         boxShadow: [
           BoxShadow(
             blurRadius: 16,
             spreadRadius: 2,
             offset: const Offset(0, 6),
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
           ),
         ],
       ),
@@ -255,7 +288,7 @@ class GroupByHeader extends StatelessWidget {
     );
   }
 
-  /// Formats large revenue numbers with K/M suffixes
+  /// Formats [revenue] compactly: millions as `1.2M`, thousands as `3.4K`, otherwise a whole number.
   String _formatRevenue(double revenue) {
     if (revenue >= 1000000) {
       return '${(revenue / 1000000).toStringAsFixed(1)}M';
@@ -277,8 +310,13 @@ class GroupByHeader extends StatelessWidget {
 ///   - Consistent compact style matching `GroupByDropdown`
 ///   - Falls back to safe defaults on error
 class CustomerGroupByDropdown extends StatefulWidget {
+  /// Currently selected grouping; falls back to `none` if it is not among the available options.
   final CustomerGroupByOption selectedGroupBy;
+
+  /// Called with the newly chosen grouping.
   final ValueChanged<CustomerGroupByOption?> onChanged;
+
+  /// Whether the dropdown can be changed; when false it is greyed out.
   final bool isEnabled;
 
   const CustomerGroupByDropdown({
@@ -293,8 +331,12 @@ class CustomerGroupByDropdown extends StatefulWidget {
       _CustomerGroupByDropdownState();
 }
 
+/// State for [CustomerGroupByDropdown]: loads which grouping options have data.
 class _CustomerGroupByDropdownState extends State<CustomerGroupByDropdown> {
+  /// Options offered in the menu; starts with `none` until the Odoo queries return.
   List<CustomerGroupByOption> _availableOptions = [CustomerGroupByOption.none];
+
+  /// Whether the availability queries are running (a spinner replaces the icon).
   bool _isLoading = true;
 
   @override
@@ -309,7 +351,9 @@ class _CustomerGroupByDropdownState extends State<CustomerGroupByDropdown> {
     _fetchGroupByOptions();
   }
 
-  /// Queries Odoo for available grouping dimensions (users, countries, states, categories)
+  /// Queries Odoo (`res.users`, `res.country`, `res.country.state`, `res.partner.category`) and keeps only the grouping options that have data.
+  ///
+  /// The always-available options are added unconditionally; on any error a fixed fallback set is used instead.
   Future<void> _fetchGroupByOptions() async {
     if (!mounted) return;
 
@@ -488,7 +532,7 @@ class _CustomerGroupByDropdownState extends State<CustomerGroupByDropdown> {
     );
   }
 
-  /// Returns appropriate icon for each customer grouping option
+  /// Returns the menu icon for the customer grouping [option].
   IconData _getIconForCustomerOption(CustomerGroupByOption option) {
     switch (option) {
       case CustomerGroupByOption.none:

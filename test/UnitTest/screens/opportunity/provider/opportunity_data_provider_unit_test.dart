@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:mobo_crm/core/company/services/company_session_service.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Mock class to simulate the CompanySessionService dependency
 class MockSessionService extends Mock implements CompanySessionService {}
@@ -21,6 +22,9 @@ void main() {
   late OpportunityDataProvider provider;
 
   setUp(() {
+    // Stage changes re-read the stage list afterwards, which goes through
+    // SharedPreferences (and falls back to its cache with no live session).
+    SharedPreferences.setMockInitialValues({});
     mockBuildContext = MockBuildContext();
     when(() => mockBuildContext.mounted).thenReturn(true);
     mockSessionService = MockSessionService();

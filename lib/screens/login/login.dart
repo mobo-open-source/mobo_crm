@@ -12,7 +12,14 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/company/services/company_session_service_impl.dart';
+import '../../global_methods/services/isar_caching_service.dart';
+import '../customers/provider/customer_data_provider.dart';
+import '../discuss/providers/discuss_provider.dart';
+import '../lead/providers/lead_data_provider.dart';
+import '../opportunity/providers/opportunity_data_provider.dart';
+import '../quotation/provider/quotation_view_provider.dart';
 import '../../services/app_install_check.dart';
+import '../../services/database_expiry.dart';
 import '../../services/login_service.dart';
 import '../../services/storage_service.dart';
 import '../../utils/globals.dart';
@@ -32,9 +39,16 @@ import '../../utils/globals.dart';
 /// - TOTP required → TotpPage
 /// - Module missing → Server setup
 class LoginPage extends StatefulWidget {
+  /// Whether to clear the cached Odoo client state when the screen opens.
   final bool clearAll;
+
+  /// Server address (without scheme) chosen on the setup screen; sign-in is blocked when empty.
   final String? serverUrl;
+
+  /// Database chosen on the setup screen; sign-in is blocked when empty.
   final String? database;
+
+  /// URL scheme, `https://` or `http://`, found to work on the setup screen.
   final String? protocol;
 
   const LoginPage(
@@ -57,18 +71,35 @@ class LoginPage extends StatefulWidget {
 /// - Password visibility
 /// - Server URL & database from previous screen
 class LoginPageState extends State<LoginPage> {
+  /// Key used to validate the username and password fields.
   final _loginFormKey = GlobalKey<FormState>();
+
+  /// Controller for the username (Odoo login) field.
   final _usernameController = TextEditingController();
+
+  /// Controller for the password field.
   final _passwordController = TextEditingController();
 
+  /// Whether a sign-in request is running, which disables the form and shows progress.
   bool _isLoading = false;
+
+  /// Whether the user has pressed Sign In, so field errors are only shown after a first attempt.
   bool _submitted = false;
+
+  /// Error message shown under the form, or null when there is none.
   String? _errorMessage;
+
+  /// Set when the database has expired, so signing in is refused.
+  DatabaseExpiredException? _expiredDatabase;
+
+  /// Whether the password is shown in clear text.
   bool _isPasswordVisible = false;
 
+  /// Server address taken from [LoginPage.serverUrl]; empty when none was given.
   late String serverUrl;
+
+  /// Database taken from [LoginPage.database]; empty when none was given.
   late String database;
-  final _storageService = StorageService();
 
   @override
   void initState() {
@@ -101,7 +132,7 @@ class LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: true,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           if (Navigator.of(context).canPop()) {
             Navigator.of(context).pop();
@@ -139,6 +170,8 @@ class LoginPageState extends State<LoginPage> {
     );
   }
 
+  /// Builds the username and password fields, the Forgot Password link, the error or
+  /// expired-database notice and the Sign In button.
   Widget _buildLoginForm() {
     return AutofillGroup(
       child: Column(
@@ -190,9 +223,16 @@ class LoginPageState extends State<LoginPage> {
                 ? AutovalidateMode.onUserInteraction
                 : AutovalidateMode.disabled,
           ),
+          const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: _isLoading
                   ? null
                   : () {
@@ -200,7 +240,7 @@ class LoginPageState extends State<LoginPage> {
                         context,
                         MaterialPageRoute(
                           builder: (context) => ResetPasswordScreen(
-                            url: serverUrl,
+                            url: _buildFullServerUrl(),
                             database: database,
                           ),
                         ),
@@ -209,7 +249,7 @@ class LoginPageState extends State<LoginPage> {
               child: Text(
                 'Forgot Password?',
                 style: GoogleFonts.manrope(
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: _isLoading ? Colors.white54 : Colors.white70,
                   decorationColor: _isLoading ? Colors.white54 : Colors.white,
@@ -217,12 +257,17 @@ class LoginPageState extends State<LoginPage> {
               ),
             ),
           ),
-          if (_errorMessage != null) ...[
-            LoginErrorDisplay(error: _errorMessage),
-            SizedBox(
-              height: 10,
+          const SizedBox(height: 8),
+          if (_expiredDatabase != null) ...[
+            LoginBlockedNotice(
+              title: _expiredDatabase!.title,
+              message: _expiredDatabase!.message,
             ),
+            const SizedBox(height: 14),
           ],
+          // Always holds its room, so a message appearing doesn't push the
+          // button down.
+          LoginErrorDisplay(error: _errorMessage),
           LoginButton(
             text: 'Sign In',
             isLoading: _isLoading,
@@ -241,7 +286,8 @@ class LoginPageState extends State<LoginPage> {
   /// on the server.
   ///
   /// Prevents user from proceeding until server setup is corrected.
-  void showModuleMissingDialog(BuildContext context) {
+  void showModuleMissingDialog(BuildContext context,
+      {RequiredModulesBlock? block}) {
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -271,7 +317,78 @@ class LoginPageState extends State<LoginPage> {
           ],
         ),
         content: Text(
-          'The required "CRM" module is not installed. Please contact your administrator to enable it.',
+          (block ?? RequiredModulesBlock.generic).message,
+          style: GoogleFonts.manrope(
+            fontSize: 15,
+            color: Colors.black87,
+            height: 1.5,
+          ),
+        ),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppStyle.primaryColor,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                elevation: 0,
+              ),
+              onPressed: () {
+                Navigator.of(context).pop();
+              },
+              child: Text(
+                'Back to Login',
+                style: GoogleFonts.manrope(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shows a blocking dialog when a portal user attempts to log in.
+  ///
+  /// Portal users don't have access to this internal app and must be
+  /// stopped here rather than allowed to proceed.
+  void showAccessDeniedDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        titlePadding: const EdgeInsets.fromLTRB(24, 32, 24, 0),
+        contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+        title: Row(
+          children: [
+            const HugeIcon(
+              icon: HugeIcons.strokeRoundedAlertCircle,
+              color: AppStyle.primaryColor,
+              size: 24,
+            ),
+            const SizedBox(width: 12),
+            Text(
+              'Access Denied',
+              style: GoogleFonts.manrope(
+                fontWeight: FontWeight.bold,
+                fontSize: 20,
+                color: Colors.black,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'This feature is not available for portal users. Please contact your administrator.',
           style: GoogleFonts.manrope(
             fontSize: 15,
             color: Colors.black87,
@@ -366,21 +483,36 @@ class LoginPageState extends State<LoginPage> {
   ///    - success → navigates to init screen
   ///    - moduleMissing → shows dialog & redirects
   ///    - totpRequired → navigates to TOTP screen
+  ///    - databaseExpired → shows a notice that sign-in is blocked
   ///    - invalidCredentials → shows inline error
   ///    - serverError → formats error message
+  /// Normalizes [widget.serverUrl] to a bare host and prepends
+  /// [widget.protocol], so callers always get a fully-schemed URL
+  /// (e.g. `http://192.168.29.35:8018`) instead of assuming https.
+  String _buildFullServerUrl() {
+    String baseUrl = (widget.serverUrl ?? serverUrl).trim();
+    if (baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
+      baseUrl = baseUrl.replaceFirst(RegExp(r'^https?://'), '');
+    }
+    return (widget.protocol ?? 'https://') + baseUrl;
+  }
+
+  /// Validates the form and signs in through [LoginService], then routes on the outcome.
+  ///
+  /// On success it clears the previous account's cache, saves the server to the URL
+  /// history and replaces the screen with `/init`. A missing module returns to
+  /// `/server_setup` with a dialog, a TOTP requirement opens [TotpPage], an access
+  /// refusal shows a dialog, and an expired database or a failure sets an inline
+  /// message so the user stays on this screen. Does nothing after the form fails
+  /// validation or the screen is disposed.
   Future<void> _performLogin() async {
     setState(() {
       _submitted = true;
       _errorMessage = null;
+      _expiredDatabase = null;
     });
 
     if (!_loginFormKey.currentState!.validate()) return;
-
-    String baseUrl = widget.serverUrl!.trim();
-
-    if (baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
-      baseUrl = baseUrl.replaceFirst(RegExp(r'^https?://'), '');
-    }
 
     setState(() => _isLoading = true);
 
@@ -389,22 +521,25 @@ class LoginPageState extends State<LoginPage> {
             appInstallCheck: AppInstallCheck(),
             sessionService: CompanySessionServiceImpl())
         .login(
-      serverUrl: widget.protocol! + baseUrl,
+      serverUrl: _buildFullServerUrl(),
       database: widget.database!,
       username: _usernameController.text.trim(),
       password: _passwordController.text.trim(),
     );
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
     switch (result.status) {
       case LoginStatus.success:
+        await _clearPreviousAccountData();
         await _saveUrlHistory(
           protocol: widget.protocol!,
-          url: widget.protocol! + baseUrl,
+          url: _buildFullServerUrl(),
           database: database,
           username: _usernameController.text.trim(),
         );
+        if (!mounted) return;
         Navigator.pushReplacementNamed(context, '/init');
         break;
 
@@ -414,7 +549,8 @@ class LoginPageState extends State<LoginPage> {
           '/server_setup',
           (route) => false,
         );
-        showModuleMissingDialog(context);
+        showModuleMissingDialog(context,
+            block: result.error as RequiredModulesBlock?);
         break;
 
       case LoginStatus.totpRequired:
@@ -422,7 +558,7 @@ class LoginPageState extends State<LoginPage> {
           context,
           MaterialPageRoute(
             builder: (_) => TotpPage(
-              serverUrl: widget.protocol! + baseUrl,
+              serverUrl: _buildFullServerUrl(),
               database: widget.database!,
               username: _usernameController.text.trim(),
               password: _passwordController.text.trim(),
@@ -432,6 +568,15 @@ class LoginPageState extends State<LoginPage> {
         );
         break;
 
+      case LoginStatus.accessDenied:
+        showAccessDeniedDialog(context);
+        break;
+
+      case LoginStatus.databaseExpired:
+        // Nothing was saved, so the user simply stays on this screen.
+        setState(() => _expiredDatabase = result.error as DatabaseExpiredException);
+        break;
+
       case LoginStatus.invalidCredentials:
         setState(() => _errorMessage = 'Incorrect username or password');
         break;
@@ -439,6 +584,31 @@ class LoginPageState extends State<LoginPage> {
       case LoginStatus.serverError:
         setState(() => _errorMessage = _formatLoginError(result.error));
         break;
+    }
+  }
+
+  /// Drops the offline cache and in-memory lists left by the previous
+  /// account, as the TOTP and switch-account logins already do. Otherwise
+  /// the lists open from another user's cache (e.g. an admin's leads), and
+  /// editing such a record fails with an AccessError for this user.
+  Future<void> _clearPreviousAccountData() async {
+    try {
+      await IsarService.clearAllData();
+    } catch (_) {}
+    if (!mounted) return;
+    for (final clear in <void Function()>[
+      () => Provider.of<OpportunityDataProvider>(context, listen: false)
+          .clearAll(),
+      () => Provider.of<LeadDataProvider>(context, listen: false).clearAll(),
+      () => Provider.of<CustomerDataProvider>(context, listen: false)
+          .clearAll(),
+      () => Provider.of<QuotationViewProvider>(context, listen: false)
+          .clearAllData(),
+      () => Provider.of<DiscussProvider>(context, listen: false).clearAll(),
+    ]) {
+      try {
+        clear();
+      } catch (_) {}
     }
   }
 

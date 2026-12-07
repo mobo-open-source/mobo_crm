@@ -15,11 +15,22 @@ import 'package:shimmer/shimmer.dart';
 ///
 /// Typical use: stage selector, priority picker, status dropdown in CRM forms.
 class CustomDropdownFormView extends StatefulWidget {
+  /// Currently selected value; an empty string shows the shimmer placeholder.
   final String initialValue;
+
+  /// Selectable options; an empty list shows the shimmer placeholder.
   final List<String> items;
+
+  /// Called with the new value whenever the user picks an option.
   final ValueChanged<String> onChanged;
+
+  /// Whether the dropdown opens; when false it ignores taps and hides the arrow.
   final bool isEditable;
+
+  /// Whether the closed header is filled with a light blue (`#E6F0FF`); otherwise it is transparent.
   final bool hasBackground;
+
+  /// Padding in logical pixels around the closed header text.
   final double droppadding;
   const CustomDropdownFormView({
     super.key,
@@ -32,10 +43,12 @@ class CustomDropdownFormView extends StatefulWidget {
   });
 
   @override
-  _CustomDropdownFormViewState createState() => _CustomDropdownFormViewState();
+  State<CustomDropdownFormView> createState() => _CustomDropdownFormViewState();
 }
 
+/// State for [CustomDropdownFormView]: keeps the locally selected value.
 class _CustomDropdownFormViewState extends State<CustomDropdownFormView> {
+  /// The value currently shown in the header, seeded from `initialValue`.
   late String selectedValue;
 
   @override

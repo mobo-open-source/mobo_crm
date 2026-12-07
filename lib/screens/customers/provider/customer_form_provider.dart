@@ -9,13 +9,13 @@ import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/models/models.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/company/services/company_session_service.dart';
 import '../../../core/company/session/company_session_manager.dart';
 import '../../../models/isar/lead_and_customer_models.dart';
 import '../../../services/app_install_check.dart';
+import '../../../services/reset_password_service.dart';
 import '../../../utils/snackbar.dart';
 
 /// Provider responsible for managing customer form state,
@@ -35,90 +35,172 @@ import '../../../utils/snackbar.dart';
 ///
 /// Acts as the main state manager for the Customer Form screen.
 class CustomerFormProvider with ChangeNotifier {
+
+  /// Notifies listeners so widgets that depend on this provider rebuild.
+  ///
+  /// Screens edit controller-backed fields directly and call this to re-render;
+  /// `notifyListeners` itself is protected and cannot be called from a widget.
+  void refresh() => notifyListeners();
+  /// Session service that supplies the active company context for RPC calls.
   final CompanySessionService sessionService;
 
   CustomerFormProvider({required this.sessionService});
 
+  /// Whether the form is in edit mode (fields editable) rather than read-only view mode.
   bool isEdit = false;
+  /// Whether a load, save or geocoding operation is in progress.
   bool isLoading = false;
+  /// Partner name (`name`) captured from the loaded record.
   String? name;
+  /// City (`city`) captured from the loaded record.
   String? city;
+  /// State (`res.country.state`) chosen in the address section; null when unset.
   StateClass? selectedState;
+  /// Country (`res.country`) chosen in the address section; null when unset.
   Country? selectedCountry;
+  /// Postal code (`zip`) captured from the loaded record.
   String? zip;
+  /// Phone (`phone`) captured from the loaded record.
   String? phone;
+  /// Mobile (`mobile`) captured from the loaded record.
   String? mobile;
+  /// Free-text company name (`company_name`) captured from the loaded record.
   String? companyName;
+  /// Email (`email`) captured from the loaded record.
   String? email;
+  /// Website (`website`) captured from the loaded record.
   String? website;
+  /// Language code (`lang`) captured from the loaded record.
   String? lang;
+  /// Odoo id of the `res.partner` being edited; null while creating a new one.
   int? customerIdRaw;
-  String? _otherDetails;
-  String? _errorMessage;
+  /// Raw field map of the partner as loaded from Odoo (or the offline cache).
   final Map<String, dynamic> _data = {};
 
+  /// Raw field map of the loaded partner.
   Map<String, dynamic> get data => _data;
+  /// Error from the last failed load or save; null when none.
   AppError? customerError;
+  /// Whether the form should show the error screen instead of its fields.
   bool hasError = false;
+  /// Validation message for the name field; null when valid.
+  String? nameError;
+  /// Validation message for the email field; null when valid.
+  String? emailError;
+  /// Tag ids of the partner; not populated by this provider.
   List<int> tags = [];
+  /// Category tag names of the partner; not populated by this provider.
   List<String>? categoryList = [];
+  /// Contact list of the partner; not populated by this provider.
   List contacts = [];
+  /// Ids of the `res.partner.category` tags selected on the form.
   List<int> selectedCategoriesId = [];
+  /// Ids of the partner's child contacts (`child_ids`).
   List<int> childIds = [];
+  /// Tag options exposed to the lead tag picker.
   final List<dynamic> _leadTags = [];
 
+  /// Tag options exposed to the lead tag picker.
   List<dynamic> get leadTags => _leadTags;
+  /// Child contacts (`res.partner` records with `parent_id` set to this partner) shown on the contacts page.
   List<Map<dynamic, dynamic>> childContacts = [];
+  /// Category tags available in the tag picker, as loaded for the form.
   List<Category> _categoyListValues = [];
+  /// Payment term records; not populated by this provider.
   List paymentterms = [];
+  /// Payment method records; not populated by this provider.
   List paymentMethodList = [];
+  /// Industry records; not populated by this provider.
   List industryList = [];
+  /// Set to true when a save is attempted and cleared when the form is reset or a record loads.
   bool isChanged = false;
+  /// Form values captured by [saveInitialSnapshot], compared against by [hasFormChanged].
   Map<String, dynamic> _initialSnapshot = {};
+  /// Fiscal position records; not populated by this provider.
   List fiscalPositionList = [];
 
+  /// Category tags available in the tag picker.
   List<Category> get categoyListValues => _categoyListValues;
+  /// Every `res.partner.category` record on the server, used to resolve tag ids.
   List<Category> _allCategoryList = [];
 
+  /// Every `res.partner.category` record on the server.
   List<Category> get allCategoryList => _allCategoryList;
+  /// Parent company (`parent_id`) selected for a contact; null when none.
   CustomerItemModel? selectedCompanyID;
+  /// Address `type` of the loaded partner, e.g. `contact`; only a `contact` has editable address fields.
   String? checkType;
+  /// Whether the address fields can be edited; not updated by this provider.
   bool isAddessEditable = false;
+  /// Copy of [selectedCompanyID] taken when a record loads or is saved, used to restore the previous selection.
   CustomerItemModel? tempCustomer;
+  /// Base64-encoded image picked for the partner avatar (`image_1920`); null when unchanged.
   String? selectedImageBase64;
+  /// Latitude of the partner address in degrees (`partner_latitude`); null when unset.
   double? lat;
+  /// Longitude of the partner address in degrees (`partner_longitude`); null when unset.
   double? long;
+  /// Controller for the name field.
   TextEditingController nameController = TextEditingController();
+  /// Controller for the first street line.
   TextEditingController streetController = TextEditingController();
+  /// Controller for the second street line.
   TextEditingController street2Controller = TextEditingController();
+  /// Controller for the city field.
   TextEditingController cityController = TextEditingController();
+  /// Controller for the postal code field.
   TextEditingController zipController = TextEditingController();
+  /// Controller for the phone field.
   TextEditingController phoneController = TextEditingController();
+  /// Controller for the mobile field.
   TextEditingController mobileController = TextEditingController();
+  /// Controller for the email field.
   TextEditingController emailController = TextEditingController();
+  /// Controller for the website field.
   TextEditingController websiteController = TextEditingController();
+  /// Controller for the language field.
   TextEditingController langController = TextEditingController();
+  /// Controller for the internal reference field (`ref`).
   TextEditingController referenceController = TextEditingController();
+  /// Controller for the parent company field.
   TextEditingController companyIDController = TextEditingController();
+  /// Controller for the job position field (`function`).
   TextEditingController jobPositionController = TextEditingController();
+  /// Controller for the internal notes field (`comment`).
   TextEditingController commentController = TextEditingController();
+  /// Controller for the free-text company name field (`company_name`).
   TextEditingController companyNameController = TextEditingController();
+  /// Controller for the read-only location summary text.
   TextEditingController locationController = TextEditingController();
+  /// Salesperson (`user_id`) chosen on the form.
   CustomerItemModel? selectedSalesperson;
+  /// Sales team (`team_id`) chosen on the form; only sent to Odoo versions below 18.
   CustomerItemModel? selectedSalesTeam;
+  /// Customer payment term (`property_payment_term_id`) chosen on the form.
   AccountPaymentTerm? selectedCustomerPaymentTerm;
+  /// Controller for the company registry field (`company_registry`).
   TextEditingController companyRegistryController = TextEditingController();
+  /// Industry (`industry_id`) chosen on the form.
   IndustryModel? selectedIndustry;
+  /// Vendor payment term (`property_supplier_payment_term_id`) chosen on the form.
   AccountPaymentTerm? selectedSupplierPaymentTerm;
+  /// Payment method (`property_payment_method_id`) chosen on the form; only used on Odoo versions below 18.
   AccountPaymentMethod? selectedPaymentMethod;
 
+  /// Either `individual` or `company`; stored on Odoo as `company_type`.
   String _customerType = 'individual';
 
+  /// Either `individual` or `company`.
   String get customerType => _customerType;
+  /// Whether the `sale` or `sale_management` module is installed on the server.
   bool isSaleInstalled = false;
 
+  /// Whether the load had to fall back to a reduced field list because the server rejected some fields.
   bool usedFallbackFields = false;
 
+  /// Checks whether `sale` or `sale_management` is installed and stores the answer in [isSaleInstalled].
+  ///
+  /// Notifies listeners; on an access error the flag is set to false, and on any other failure the last known value is kept.
   Future<void> checkSaleModuleInstallation(OdooClient client) async {
     try {
       final checker = AppInstallCheck();
@@ -129,18 +211,16 @@ class CustomerFormProvider with ChangeNotifier {
 
       isSaleInstalled = isSaleManagementInstalled || isSaleModuleInstalled;
       notifyListeners();
-    } catch (e) {
+    } on ModuleAccessDeniedException {
       isSaleInstalled = false;
+      notifyListeners();
+    } catch (e) {
+      // Couldn't tell (expired session, offline): keep the last known answer.
     }
   }
 
-  /// Checks whether any form field has been modified.
-  ///
-  /// Compares current controller values against
-  /// the originally loaded `_data` snapshot.
-  ///
-  /// Returns true if changes are detected.
   /// Captures a snapshot of all current form field values.
+  ///
   /// Call this after data is fully loaded to establish the baseline.
   Map<String, dynamic> _captureSnapshot() {
     return {
@@ -173,10 +253,16 @@ class CustomerFormProvider with ChangeNotifier {
     };
   }
 
+  /// Records the current form values as the baseline for [hasFormChanged].
+  ///
+  /// Call this once the record has finished loading.
   void saveInitialSnapshot() {
     _initialSnapshot = _captureSnapshot();
   }
 
+  /// Whether any tracked form value differs from the baseline taken by [saveInitialSnapshot].
+  ///
+  /// Returns false when no baseline exists. Category ids are compared as unordered sets.
   bool hasFormChanged() {
     if (_initialSnapshot.isEmpty) return false;
     final current = _captureSnapshot();
@@ -199,14 +285,7 @@ class CustomerFormProvider with ChangeNotifier {
     return false;
   }
 
-  int? _safeListInt(dynamic value, int index) {
-    if (value is List && value.length > index) {
-      final v = value[index];
-      return v is int ? v : int.tryParse(v?.toString() ?? '');
-    }
-    return null;
-  }
-
+  /// Whether [a] and [b] contain exactly the same elements.
   bool setEquals<T>(Set<T> a, Set<T> b) =>
       a.length == b.length && a.containsAll(b);
 
@@ -228,6 +307,7 @@ class CustomerFormProvider with ChangeNotifier {
     companyRegistryController,
   ]);
 
+  /// Sets the customer type (`individual` or `company`) and notifies listeners.
   void setCustomerType(String type) {
     _customerType = type;
     notifyListeners();
@@ -260,6 +340,8 @@ class CustomerFormProvider with ChangeNotifier {
   /// - [isNotify]: If true, triggers UI update.
   ///   If false, sets default form mode without notifying.
   void clearAll({bool isNotify = true}) {
+    nameError = null;
+    emailError = null;
     nameController.clear();
     streetController.clear();
     street2Controller.clear();
@@ -444,7 +526,6 @@ class CustomerFormProvider with ChangeNotifier {
         'child_ids',
         'ref',
         if (isSaleInstalled) ...['property_supplier_payment_term_id'],
-        if (isSaleInstalled && version < 18) ...['property_payment_method_id'],
         'company_registry',
         'industry_id',
         'company_id',
@@ -456,7 +537,8 @@ class CustomerFormProvider with ChangeNotifier {
 
       List<String> optionalFields = [
         if (version <= 18) 'mobile',
-        if (version < 18)'team_id',
+        if (version < 18) 'team_id',
+        if (isSaleInstalled && version < 18) 'property_payment_method_id',
       ];
 
       List<String> finalFields = [...fields, ...optionalFields];
@@ -647,7 +729,7 @@ class CustomerFormProvider with ChangeNotifier {
       isLoading = false;
       saveInitialSnapshot();
       notifyListeners();
-    } catch (e, stack) {
+    } catch (e) {
       final success = await loadCustomerFromCache(customerId);
       if (success == false) {
         customerError = await ErrorHandler.handleException(e);
@@ -885,6 +967,37 @@ class CustomerFormProvider with ChangeNotifier {
     }
   }
 
+  /// Calls [call] and, if it fails with Odoo's "Invalid field 'xxx' on/in
+  /// 'model'" error, removes that field from [values] and retries.
+  ///
+  /// Works around server/version mismatches where a field this app assumes
+  /// exists (based on a possibly-stale cached server version) has actually
+  /// been removed or renamed, without hard-failing the whole create/write.
+  Future<T> _callDroppingInvalidFields<T>(
+    Future<T> Function() call,
+    Map<String, dynamic> values, {
+    required String label,
+    int maxRetries = 5,
+  }) async {
+    for (int attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await call();
+      } catch (e) {
+        final match =
+            RegExp(r"Invalid field '([\w.]+)'").firstMatch(e.toString());
+        final fieldName = match?.group(1);
+        if (fieldName != null &&
+            values.containsKey(fieldName) &&
+            attempt < maxRetries) {
+          values.remove(fieldName);
+          continue;
+        }
+        rethrow;
+      }
+    }
+    throw StateError('unreachable');
+  }
+
   /// Creates a new customer record in Odoo.
   ///
   /// Performs validation before submission.
@@ -902,8 +1015,15 @@ class CustomerFormProvider with ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     int version = prefs.getInt('version') ?? 0;
 
-    if (nameController.text.isEmpty || nameController.text == '') {
-      CustomSnackbar.showWarning(ctx, "Name is required");
+    if (nameController.text.trim().isEmpty) {
+      nameError = "Customer name is required";
+      notifyListeners();
+      if (ctx.mounted) CustomSnackbar.showWarning(ctx, "Name is required");
+      return;
+    }
+    nameError = null;
+    if (!_validateEmail()) {
+      if (ctx.mounted) CustomSnackbar.showWarning(ctx, emailError!);
       return;
     }
     isLoading = true;
@@ -959,16 +1079,24 @@ class CustomerFormProvider with ChangeNotifier {
         'default_is_company': _customerType == 'company',
       };
 
-      final int newPartnerId = await sessionService.callKwWithCompany({
+      final createPayload = {
         'model': 'res.partner',
         'method': 'create',
         'args': [values],
         'kwargs': {'context': context},
-      });
+      };
+
+      final int newPartnerId = await _callDroppingInvalidFields(
+        () => sessionService.callKwWithCompany(createPayload),
+        values,
+        label: 'createCustomerData',
+      );
 
       customerIdRaw = newPartnerId;
       isLoading = false;
       isEdit = false;
+      // The saved values are the baseline for any later edit of this record.
+      saveInitialSnapshot();
       notifyListeners();
     } catch (e) {
       customerError = await ErrorHandler.handleException(e);
@@ -1089,6 +1217,17 @@ class CustomerFormProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Checks the Email field, which may be left empty. Sets [emailError] and
+  /// returns false when it holds something that isn't an email address.
+  bool _validateEmail() {
+    final email = emailController.text.trim();
+    emailError = email.isEmpty || ResetPasswordService.isValidEmail(email)
+        ? null
+        : 'Enter a valid email address';
+    notifyListeners();
+    return emailError == null;
+  }
+
   /// Updates an existing customer record.
   ///
   /// Validates required fields before sending update.
@@ -1100,9 +1239,18 @@ class CustomerFormProvider with ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     int version = prefs.getInt('version') ?? 0;
 
-    if (nameController.text.isEmpty || nameController.text == '') {
-      CustomSnackbar.showWarning(context, "Name is required");
+    if (nameController.text.trim().isEmpty) {
+      nameError = "Customer name is required";
+      notifyListeners();
+      if (context.mounted) {
+        CustomSnackbar.showWarning(context, "Name is required");
+      }
 
+      return false;
+    }
+    nameError = null;
+    if (!_validateEmail()) {
+      if (context.mounted) CustomSnackbar.showWarning(context, emailError!);
       return false;
     }
     isChanged = true;
@@ -1143,7 +1291,7 @@ class CustomerFormProvider with ChangeNotifier {
         'industry_id': selectedIndustry?.id ?? false,
       };
 
-      await sessionService.callKwWithCompanyUpdate({
+      final writePayload = {
         'model': 'res.partner',
         'method': 'write',
         'args': [
@@ -1151,7 +1299,14 @@ class CustomerFormProvider with ChangeNotifier {
           updatedData,
         ],
         'kwargs': {},
-      });
+      };
+
+      await _callDroppingInvalidFields(
+        () => sessionService.callKwWithCompanyUpdate(writePayload),
+        updatedData,
+        label: 'saveCustomerData',
+      );
+
       if (context.mounted) {
         CustomSnackbar.showSuccess(context, 'Changes saved successfully');
       }
@@ -1159,7 +1314,7 @@ class CustomerFormProvider with ChangeNotifier {
 
       isEdit = false;
       return true;
-    } catch (e) {
+    } catch (_) {
       if (context.mounted) {
         CustomSnackbar.showError(context, 'Unexpected Error Occurred');
       }
@@ -1407,7 +1562,6 @@ class CustomerFormProvider with ChangeNotifier {
             orElse: () => StateClass(id: -1, name: ''),
           );
 
-          bool swapped = false;
           if (matchedState.id == -1 && mapCityName.isNotEmpty) {
             matchedState = states.firstWhere(
               (state) => normalize(state.name) == mapCityName,
@@ -1415,7 +1569,6 @@ class CustomerFormProvider with ChangeNotifier {
             );
 
             if (matchedState.id != -1) {
-              swapped = true;
               finalCityName = selectedPlace['state'] ?? '';
             }
           }
@@ -1456,8 +1609,10 @@ class CustomerFormProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether both latitude and longitude are set.
   bool get hasLocation => lat != null && long != null;
 
+  /// Latitude and longitude formatted to six decimals, or `No location set` when unset.
   String get locationString {
     if (hasLocation) {
       return '${lat!.toStringAsFixed(6)}, ${long!.toStringAsFixed(6)}';
@@ -1465,6 +1620,9 @@ class CustomerFormProvider with ChangeNotifier {
     return 'No location set';
   }
 
+  /// Geocodes the street, city, state and country fields and stores the first match as the location.
+  ///
+  /// Does nothing when street and city are both empty; failures are swallowed.
   Future<void> updateLocationFromAddress() async {
     try {
       if (streetController.text.isEmpty && cityController.text.isEmpty) {
@@ -1498,6 +1656,9 @@ class CustomerFormProvider with ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Reverse-geocodes the stored location and fills empty street, city and zip fields.
+  ///
+  /// Also updates the location summary text and notifies listeners; failures are swallowed.
   Future<void> updateAddressFromLocation() async {
     try {
       if (!hasLocation) return;

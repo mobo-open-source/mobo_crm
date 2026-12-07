@@ -5,6 +5,7 @@ import 'package:odoo_rpc/odoo_rpc.dart';
 import '../../core/security/self_signed.dart';
 import '../models/LoginPage/auth_model.dart';
 import '../models/LoginPage/session_model.dart';
+import 'database_expiry.dart';
 
 /// Handles all authentication-related operations:
 /// - Biometric authentication (Local device security)
@@ -14,6 +15,13 @@ import '../models/LoginPage/session_model.dart';
 class AuthService {
   /// Local device biometric authentication handler
   final LocalAuthentication _auth = LocalAuthentication();
+
+  /// Longest an authentication request may wait for the server.
+  ///
+  /// The shared [ioClient] has no response timeout of its own, so a server that
+  /// accepts the connection and then stalls would otherwise leave the sign-in
+  /// spinning forever.
+  static const Duration _requestTimeout = Duration(seconds: 30);
 
   /// Performs biometric authentication using device security.
   ///
@@ -92,10 +100,37 @@ class AuthService {
         "params": {},
         "id": 1,
       }),
-    );
+    ).timeout(_requestTimeout);
 
     final data = jsonDecode(response.body);
-    return Map<String, dynamic>.from(data['result']);
+    final result = data is Map ? data['result'] : null;
+    if (result is! Map) {
+      // Odoo answers with an error (and no result) for a session that is not
+      // signed in, e.g. the half-finished one it hands out while it still
+      // waits for the two-factor code.
+      throw Exception('The session is not signed in.');
+    }
+    return Map<String, dynamic>.from(result);
+  }
+
+  /// Refuses a session whose database has expired.
+  ///
+  /// Reads the session info Odoo Enterprise adds the expiry to, and throws
+  /// [DatabaseExpiredException] once that date has been reached. Does nothing
+  /// for a database that reports none (Community), and also when the info
+  /// can't be read: an unreachable server fails the sign-in on its own, and a
+  /// check that couldn't be made shouldn't lock out a database that may be
+  /// perfectly valid.
+  Future<void> ensureDatabaseNotExpired(String url, String sessionId) async {
+    Map<String, dynamic> info;
+    try {
+      info = await getSessionInfo(url, sessionId);
+    } catch (_) {
+      // The session info is unreadable: skip the expiry check, see above.
+      return;
+    }
+    final expired = databaseExpiredFrom(info);
+    if (expired != null) throw expired;
   }
 
   /// Generic RPC call using existing session cookie.
@@ -114,7 +149,7 @@ class AuthService {
         'Cookie': 'session_id=$sessionId',
       },
       body: jsonEncode(payload),
-    );
+    ).timeout(_requestTimeout);
 
     final data = jsonDecode(res.body);
     if (data['error'] != null) throw data['error'];
@@ -161,13 +196,10 @@ class AuthService {
       required String password,
       sessionId}) async {
     try {
-      final client = OdooClient(url);
-      final session;
+      final client = OdooClient(url, httpClient: ioClient);
+      OdooSession session;
       int userId = 0;
 
-      /// -------------------------
-      /// SESSION COOKIE LOGIN FLOW
-      /// -------------------------
       if (sessionId != null) {
         final sessionInfo = await getSessionInfo(url, sessionId);
 
@@ -175,7 +207,6 @@ class AuthService {
         final String serverVersion = sessionInfo['server_version'];
         final int majorVersion = parseMajorVersion(serverVersion);
 
-        /// Fetch company info
         final userData = await callKwWithSession(
           url: url,
           sessionId: sessionId,
@@ -197,71 +228,38 @@ class AuthService {
 
         final company = _parseCompany(userData[0]['company_id']);
 
-        /// System user permission check (version dependent)
-        bool isSystem = false;
-        if (majorVersion >= 18) {
-          isSystem = await callKwWithSession(
-                url: url,
-                sessionId: sessionId,
-                payload: {
-                  "jsonrpc": "2.0",
-                  "method": "call",
-                  "params": {
-                    "model": "res.users",
-                    "method": "has_group",
-                    "args": [userId, "base.group_system"],
-                    "kwargs": {}
-                  },
-                  "id": 1
+        // has_group(self, group_ext_id)'s call signature differs by Odoo
+        // major version (confirmed against real servers): on 17 it takes
+        // just the group's external id — the dispatcher forwards it onto an
+        // *unbrowsed* `res.users` recordset, where it falls back to the
+        // session's own uid — and passing a user id too overflows it
+        // ("takes 2 positional arguments but 3 were given"). On 18+ the
+        // dispatcher instead treats args[0] as the id to browse before
+        // calling the method, so the user id must be included or the call
+        // is short an argument ("missing 1 required positional argument").
+        // Either mismatch throws server-side right after a correct
+        // password check, surfaced to the user as "Server error occurred".
+        final bool isSystem = await callKwWithSession(
+              url: url,
+              sessionId: sessionId,
+              payload: {
+                "jsonrpc": "2.0",
+                "method": "call",
+                "params": {
+                  "model": "res.users",
+                  "method": "has_group",
+                  "args": majorVersion >= 18
+                      ? [userId, "base.group_system"]
+                      : ["base.group_system"],
+                  "kwargs": {}
                 },
-              ) ==
-              true;
-        } else {
-          isSystem = await callKwWithSession(
-                url: url,
-                sessionId: sessionId,
-                payload: {
-                  "jsonrpc": "2.0",
-                  "method": "call",
-                  "params": {
-                    "model": "res.users",
-                    "method": "has_group",
-                    "args": ["base.group_system"],
-                    "kwargs": {}
-                  },
-                  "id": 1
-                },
-              ) ==
-              true;
-        }
-
-        /// Fetch allowed companies
-        List<int> allowedCompanyIds = [];
-        if (majorVersion >= 13) {
-          final companiesRes = await callKwWithSession(
-            url: url,
-            sessionId: sessionId,
-            payload: {
-              "jsonrpc": "2.0",
-              "method": "call",
-              "params": {
-                "model": "res.users",
-                "method": "read",
-                "args": [
-                  [userId],
-                  ["company_ids"]
-                ],
-                "kwargs": {}
+                "id": 1
               },
-              "id": 1
-            },
-          );
+            ) ==
+            true;
 
-          if (companiesRes is List && companiesRes.isNotEmpty) {
-            allowedCompanyIds =
-                (companiesRes[0]['company_ids'] as List?)?.cast<int>() ?? [];
-          }
-        }
+        final List<int> allowedCompanyIds =
+            _enabledCompaniesAtLogin(majorVersion, company?['id']);
 
         return SessionModel(
           sessionId: sessionId,
@@ -279,80 +277,159 @@ class AuthService {
           allowedCompanyIds: allowedCompanyIds,
         );
       } else {
-        /// -------------------------
-        /// USERNAME PASSWORD LOGIN
-        /// -------------------------
-        session = await client.authenticate(database, username, password);
+        try {
+          session = await client.authenticate(database, username, password);
+        } catch (e) {
+          if (e.toString().contains(
+            "type 'Null' is not a subtype of type 'Map<String, dynamic>'",
+          )) {
+            // odoo_rpc's OdooSession parser crashes on the partial response
+            // Odoo sends when the password is correct but TOTP is still
+            // required. Re-issue the same RPC call manually and read the
+            // raw JSON to tell that apart from a genuine login failure.
+            session = await _authenticateViaRawSessionCall(
+              url: url,
+              database: database,
+              username: username,
+              password: password,
+            );
+          } else {
+            rethrow;
+          }
+        }
         userId = session.userId;
 
-        if (session != null) {
-          final userData = await client.callKw({
-            'model': 'res.users',
-            'method': 'read',
-            'args': [
-              [userId],
-              ['company_id'],
-            ],
-            'kwargs': {},
-          });
-          final int majorVersion = parseMajorVersion(session.serverVersion);
+        final userData = await client.callKw({
+          'model': 'res.users',
+          'method': 'read',
+          'args': [
+            [userId],
+            ['company_id'],
+          ],
+          'kwargs': {},
+        });
+        final int majorVersion = parseMajorVersion(session.serverVersion);
 
-          bool isSystem = false;
+        // See the has_group note above: 18+ needs the user id leading the
+        // args, 17 and earlier don't.
+        final bool isSystem = await client.callKw({
+          'model': 'res.users',
+          'method': 'has_group',
+          'args': majorVersion >= 18
+              ? [session.userId, 'base.group_system']
+              : ['base.group_system'],
+          'kwargs': {},
+        });
 
-          if (majorVersion >= 18) {
-            isSystem = await client.callKw({
-              'model': 'res.users',
-              'method': 'has_group',
-              'args': [session.userId, 'base.group_system'],
-              'kwargs': {},
-            });
-          } else {
-            isSystem = await client.callKw({
-              'model': 'res.users',
-              'method': 'has_group',
-              'args': ['base.group_system'],
-              'kwargs': {},
-            });
-          }
-
-          List<int> allowedCompanyIds = [];
-          if (majorVersion >= 13) {
-            final companiesRes = await client.callKw({
-              'model': 'res.users',
-              'method': 'read',
-              'args': [
-                [session.userId],
-                ['company_ids']
-              ],
-              'kwargs': {},
-            });
-            if (companiesRes is List && companiesRes.isNotEmpty) {
-              allowedCompanyIds =
-                  (companiesRes[0]['company_ids'] as List?)?.cast<int>() ?? [];
-            }
-          }
-          return SessionModel(
-            sessionId: session.id,
-            userName: session.userName,
-            userLogin: session.userLogin?.toString(),
-            userId: session.userId,
-            serverVersion: session.serverVersion,
-            userLang: session.userLang,
-            partnerId: session.partnerId,
-            userTimezone: session.userTz,
-            companyId:
-                userData.isNotEmpty ? userData[0]['company_id'][0] : null,
-            companyName:
-                userData.isNotEmpty ? userData[0]['company_id'][1] : null,
-            isSystem: isSystem,
-            version: majorVersion,
-            allowedCompanyIds: allowedCompanyIds,
-          );
-        }
+        final int? defaultCompanyId =
+            userData.isNotEmpty ? userData[0]['company_id'][0] : null;
+        final List<int> allowedCompanyIds =
+            _enabledCompaniesAtLogin(majorVersion, defaultCompanyId);
+        return SessionModel(
+          sessionId: session.id,
+          userName: session.userName,
+          userLogin: session.userLogin.toString(),
+          userId: session.userId,
+          serverVersion: session.serverVersion,
+          userLang: session.userLang,
+          partnerId: session.partnerId,
+          userTimezone: session.userTz,
+          companyId: defaultCompanyId,
+          companyName:
+              userData.isNotEmpty ? userData[0]['company_id'][1] : null,
+          isSystem: isSystem,
+          version: majorVersion,
+          allowedCompanyIds: allowedCompanyIds,
+        );
       }
-      return null;
     } catch (e) {
       rethrow;
     }
+  }
+
+  /// Odoo's web client enables only the user's default company right after
+  /// login; the rest of `company_ids` stay available but unticked.
+  List<int> _enabledCompaniesAtLogin(int majorVersion, int? defaultCompanyId) {
+    if (majorVersion < 13 || defaultCompanyId == null) return [];
+    return [defaultCompanyId];
+  }
+
+  /// Manually re-issues `/web/session/authenticate` and reads the raw JSON,
+  /// bypassing odoo_rpc's [OdooClient.authenticate] entirely.
+  ///
+  /// Odoo returns `uid: false` (password correct, TOTP still pending) with
+  /// a partial `session_id` already set, which some odoo_rpc versions fail
+  /// to parse into an [OdooSession]. Throws `'two factor authentication
+  /// required'` in that case so the caller can route to the TOTP screen.
+  Future<OdooSession> _authenticateViaRawSessionCall({
+    required String url,
+    required String database,
+    required String username,
+    required String password,
+  }) async {
+    final uri = Uri.parse('$url/web/session/authenticate');
+    final response = await ioClient.post(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'jsonrpc': '2.0',
+        'method': 'call',
+        'params': {'db': database, 'login': username, 'password': password},
+        'id': DateTime.now().millisecondsSinceEpoch,
+      }),
+    ).timeout(_requestTimeout);
+
+    if (response.statusCode != 200) {
+      throw Exception('Authentication error');
+    }
+
+    final authBody = jsonDecode(response.body);
+    final result = authBody['result'];
+    final error = authBody['error'];
+
+    if (error != null) {
+      throw Exception(error['message'] ?? 'Authentication error');
+    }
+
+    if (result == null) {
+      throw Exception('Authentication returned null result');
+    }
+
+    var uid = result['uid'];
+    if (uid is bool) uid = null;
+
+    String? sessionId = result['session_id']?.toString();
+    if (sessionId == null || sessionId.isEmpty) {
+      final cookieHeader = response.headers['set-cookie'];
+      if (cookieHeader != null) {
+        final sessionMatch = RegExp(
+          r'session_id=([^;]+)',
+        ).firstMatch(cookieHeader);
+        sessionId = sessionMatch?.group(1);
+      }
+    }
+
+    if (sessionId == null || sessionId.isEmpty) {
+      throw Exception('No session_id found in auth response');
+    }
+
+    if (uid == null) {
+      throw Exception('two factor authentication required');
+    }
+
+    return OdooSession(
+      id: sessionId,
+      userId: uid,
+      partnerId: result['partner_id'] ?? 0,
+      userLogin: result['username'] ?? username,
+      userName: result['name'] ?? '',
+      userLang: result['user_context']?['lang'] ?? 'en_US',
+      userTz: result['user_context']?['tz'] ?? 'UTC',
+      isSystem: result['is_system'] ?? false,
+      dbName: result['db'] ?? database,
+      serverVersion: result['server_version'] ?? '',
+      companyId: result['company_id'] ?? 0,
+      allowedCompanies: const [],
+    );
   }
 }

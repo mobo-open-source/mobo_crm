@@ -16,7 +16,10 @@ import '../../../utils/snackbar.dart';
 /// Typically used when external links should open inside the app rather than
 /// launching the system browser (e.g. from settings "Help & Support" or social links).
 class InAppWebPage extends StatefulWidget {
+  /// Address of the page to load.
   final Uri url;
+
+  /// Optional app bar title; `Web Page` is shown when null.
   final String? title;
 
   const InAppWebPage({super.key, required this.url, this.title});
@@ -25,11 +28,12 @@ class InAppWebPage extends StatefulWidget {
   State<InAppWebPage> createState() => _InAppWebPageState();
 }
 
+/// State for [InAppWebPage]: configures the web view controller and tracks the initial load.
 class _InAppWebPageState extends State<InAppWebPage> {
-  /// Tracks whether the initial page load is still in progress
+  /// Whether the initial page load is still in progress.
   bool isLoading = true;
 
-  /// Controller for managing the WebView (load, navigation, JS, etc.)
+  /// Controller for the embedded web view (loading, navigation, JavaScript).
   late final WebViewController _controller;
 
   @override

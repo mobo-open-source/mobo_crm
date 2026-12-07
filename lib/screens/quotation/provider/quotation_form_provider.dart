@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:hugeicons/hugeicons.dart';
 import 'dart:io';
 import 'package:animated_custom_dropdown/custom_dropdown.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,9 +11,6 @@ import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/global_methods/dialog%20boxes/loading_dialog.dart';
 import 'package:mobo_crm/global_methods/services/global_error_handler.dart';
 import 'package:mobo_crm/global_methods/services/isar_caching_service.dart';
-import 'package:mobo_crm/global_methods/widgets/image_widget/get_allimage.dart';
-import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
-import 'package:mobo_crm/global_methods/widgets/textfields/multi_select_textfield.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/global_methods/widgets/buttons/custom_button.dart';
@@ -32,11 +29,13 @@ import '../../../core/company/session/company_session_manager.dart';
 import '../../../models/LoginPage/session_model.dart';
 import '../../../services/app_install_check.dart';
 import '../../../utils/globals.dart';
+import '../../../utils/odoo_failure.dart';
 import '../../../utils/snackbar.dart';
 import '../../invoice/invoice_form.dart';
 
 /// Provider class that manages the complete state and business logic for creating,
-/// editing, viewing, and processing quotations / sale orders in an Odoo-based CRM/ERP system.
+/// editing, viewing, and processing quotations / sale orders in an Odoo-based
+/// CRM/ERP system.
 ///
 /// This provider handles:
 /// - Form state (customer, dates, products, taxes, signature, etc.)
@@ -47,94 +46,258 @@ import '../../invoice/invoice_form.dart';
 /// - PDF/report generation triggers
 /// - Email sending & wizard flows
 ///
-/// Most public methods are designed to be called from widgets (forms, buttons, bottom sheets).
+/// Most public methods are designed to be called from widgets (forms, buttons,
+/// bottom sheets).
 class QuotationFormProvider extends ChangeNotifier {
+
+  /// Notifies listeners so widgets that depend on this provider rebuild.
+  ///
+  /// Screens edit controller-backed fields directly and call this to re-render;
+  /// `notifyListeners` itself is protected and cannot be called from a widget.
+  void refresh() => notifyListeners();
+  /// Session service used to issue RPC calls scoped to the active company.
   final CompanySessionService sessionService;
 
   QuotationFormProvider({required this.sessionService});
 
+  /// Index of the selected tab of the quotation form (order lines, other info,
+  /// signature, ...).
   int selectedIndex = 0;
+  /// Raw `crm.lead` rows (with `partner_id`) read by [fetchSaleAndPartnerData].
   List partnerdata = [];
+  /// Id of the selected customer (`res.partner`), `null` until one is picked.
   int? selectedpartnerid;
+
+  /// Name of [selectedpartnerid], for when the app's customer list doesn't
+  /// hold it — see [selectedCustomerItem].
+  String? selectedPartnerName;
+  /// Id of the selected sales team (`crm.team`), sent as `team_id` on save.
   int? selectedTeamId;
+  /// Raw `res.partner` rows (name, address fields) of the selected customer, as
+  /// read by [setpartnerid].
   List partnerdetails = [];
+  /// Choice made in the customer dialog: `create`, `exist` or `nothing`.
   String selectedAction = 'create';
+  /// Whether the order is read-only because it was confirmed or cancelled
+  /// (`state` is `sale` or `cancel`).
   bool isAbsorbed = false;
-  bool itemDataLoding = false;
+  /// Whether the order's `invoice_status` is `to invoice`, i.e. something can
+  /// still be invoiced.
   bool isInvoiced = false;
+  /// Data of the loaded order used by the email dialog and the PDF actions;
+  /// assigned when an order is fetched.
   late SaleOrderData saleOrderDataPdf;
+  /// Validation message shown under the customer field, `null` when valid.
   String? customerError;
+  /// Validation message shown under the quotation date field, `null` when valid.
   String? quotationDateError;
+  /// `state` of the loaded order (`draft`, `sent`, `sale`, `done`, `cancel`).
   String currentStatus = 'draft';
+  /// Order reference shown in the form header; `New` before the quotation is created.
   String quotationName = "New";
+  /// Header label derived from [currentStatus] by [setupState].
   String label = "Quotation";
+  /// Whether the order on screen was loaded from the local Isar cache because
+  /// the server could not be reached.
   bool isOffline = false;
+  /// Order total including tax, as computed locally.
   double totalIncluded = 0.0;
+  /// Order total excluding tax, as computed locally.
   double totalExcluded = 0.0;
+  /// Total tax amount, as computed locally.
   double totalTaxed = 0.0;
+  /// Raw `sale.order` row of the last successful fetch, kept to build the Isar
+  /// cache entry.
   Map<String, dynamic>? tempIsarData;
 
+  /// Controller of the quotation expiration date field (`validity_date`).
   TextEditingController formatDateexpire = TextEditingController();
+  /// Controller of the delivery date field (`commitment_date`).
   TextEditingController formatDateDelivery = TextEditingController();
+  /// Controller of the signature date field (`signed_on`).
   TextEditingController formatDateSignature = TextEditingController();
+  /// Controller of the quotation date field (`date_order`).
   TextEditingController formatDateQuotation = TextEditingController();
+  /// Selected payment terms (`payment_term_id`).
   PaymentTerm? selectedPaymentTermId;
+  /// Order lines (products, sections and notes) currently shown in the form.
   List<ProductLine> productlinedata = [];
+  /// Id of the order's currency (`currency_id`).
   int? currencycode;
+  /// Symbol of the order's currency.
   String? currencySymbol;
+  /// Quotation template (`sale_order_template_id`) currently applied, `null` when none.
   SaleOrderTemplate? selectedTemplate;
+  /// Whether the form is loading or saving; drives the full-screen loader.
   bool isLoading = false;
+  /// Reset by [clearAll] but not otherwise used.
   Map<String, dynamic> selectedproductlinevalue = {};
+  /// Reset by [clearAll] but not otherwise used.
   List paymenttemplate = [];
+  /// Reset by [clearAll] but not otherwise used.
   bool isDropdownOpen = false;
+  /// Reset by [clearAll] but not otherwise used.
   int? activeDropdownIndex;
-  bool isChanged = false;
+  /// Backing field of [isChanged].
+  bool _isChanged = false;
+
+  /// Whether the form holds edits that aren't saved yet; it enables the Save
+  /// button. Setting it notifies, so the button follows an edit made anywhere
+  /// (a tab's own `setState` never reaches the form's bottom bar).
+  bool get isChanged => _isChanged;
+  /// Sets [isChanged] and notifies listeners only when the value actually changes.
+  set isChanged(bool value) {
+    if (_isChanged == value) return;
+    _isChanged = value;
+    notifyListeners();
+  }
+
+  /// Reset by [clearAll] but not otherwise used.
   List alltemplateresponse = [];
+  /// Reset by [clearAll] but not otherwise used.
   List<dynamic> selectedTaxIds = [];
+  /// Sale taxes available for the order's company and country, loaded for the
+  /// tax pickers.
   List<Tax> taxList = [];
+  /// Id of the tax country (`res.country`) used to filter [taxList].
   int? countryId;
+  /// Id of the `sale.order` being viewed or edited, `null` for a quotation that
+  /// is not saved yet.
   int? saleId;
+  /// Id of the `crm.lead` opportunity linked to the quotation (`opportunity_id`).
   int? currentopportunityId;
+  /// Product template ids of the applied quotation template's lines.
   List<int> producttemplateIdsList = [];
+  /// Optional products (`sale.order.option` rows or template options) shown on
+  /// the form, as maps with `id`, `product_id`, `product_name`, `quantity`,
+  /// `price`, `description` and `taxes`.
   List optionalProductData = [];
+  /// Whether the server has a `sale.order.option` model; set to `false` the
+  /// first time reading it fails so later syncs are skipped.
   bool _hasOptionalProductsModel = true;
+  /// Selected product documents keyed by order line id.
   Map<int, List<int>> selectedProductDocuments = {};
+  /// Ids of the selected quotation tags (`tag_ids`).
   List selectedTagIds = [];
+  /// Selected marketing campaign (`campaign_id`).
   Campaign? selectedcampaignId;
+  /// Selected marketing medium (`medium_id`).
   Medium? selectedMediumId;
+  /// Selected marketing source (`source_id`).
   Source? selectedSourceId;
+  /// Selected fiscal position (`fiscal_position_id`).
   FiscalPosition? selectedFiscalId;
+  /// Selected invoicing journal (`journal_id`).
   AccountJournal? journalId;
+  /// Reset by [clearAll] and [fetchSaleAndPartnerData] but not otherwise used.
   String? jsonData;
+  /// Ids of the attachments ticked for the quotation PDF; see
+  /// [toggleAttachmentSelection].
   List<int> selectedDocumentids = [];
+  /// Structured error of the last failed load, shown by the error screen.
   AppError? quoteError;
+  /// Whether the last load failed and no cached copy could be shown.
   bool hasError = false;
+  /// Plain-text message of the last error; only ever reset by [clearAll] and
+  /// [clearVariables].
   String? errorMessage;
+  /// Name of the tax field on `sale.order.line` (`tax_ids` or `tax_id`); see
+  /// [fetchTaxFieldName]. Not assigned by this provider.
   String? taxIdFieldName;
+  /// Id of the selected salesperson (`user_id`).
   int? orderpersonValue;
+  /// Whether the form is in edit mode; `false` while an existing order is shown
+  /// read-only.
   bool isEdit = false;
+  /// Ids of the invoices linked to the order (`invoice_ids`).
   List<int> invoiceIds = [];
+  /// Reset by [clearAll] but not otherwise used.
   String? orderteamname;
+  /// Id of the order's company (`company_id`).
   int? companyid;
+  /// Reset by [clearAll] but not otherwise used; [currentopportunityId] holds
+  /// the opportunity link.
   int? opportunityid;
+  /// Whether the customer must sign online to confirm (`require_signature`).
   bool onlineSignature = true;
+  /// Whether the customer must pay online to confirm (`require_payment`).
   bool onlinePayment = true;
+  /// Message shown by the loading dialog, updated while an invoice is created.
   String loadingMessage = "Loading...";
+  /// Controller of the "signed by" field (`signed_by`).
   TextEditingController signedByController = TextEditingController();
+  /// Signature image picked from the gallery, `null` when none.
   XFile? pickedFile;
+  /// File of the picked signature image.
   File? image;
+  /// Base64 encoding of the picked signature image, sent as `signature`.
   String? imageBase64;
+  /// Controller of the customer reference field (`client_order_ref`).
   TextEditingController referenceController = TextEditingController();
+  /// Controller of the source document field (`origin`).
   TextEditingController documentController = TextEditingController();
+  /// Controller of the customer address text shown under the customer field.
   TextEditingController addressController = TextEditingController();
+  /// Whether the `sale` or `sale_management` module is installed; assumed
+  /// `true` when the check is inconclusive.
   bool isSaleInstalled = false;
+  /// Whether the `sale_management` module (quotation templates, optional
+  /// products) is installed.
   bool isSaleManagementInstalled = false;
+  /// Whether the signed-in user belongs to `base.group_system`.
   bool isAdmin = false;
 
+  /// Starts a new quotation on a blank sheet, then loads Odoo's defaults
+  /// (order date, payment term, the company's default template and its
+  /// lines), for both the Quotation menu and an opportunity's "New
+  /// Quotation" — the caller sets the customer afterwards.
+  ///
+  /// This provider is app-wide, so the reset also drops what the previously
+  /// opened quotation left behind and the create call would otherwise send
+  /// again: its lines, opportunity link, tags, UTM fields, signature and
+  /// references. It runs synchronously, before the first await, so the
+  /// defaults always land after it — resetting later (from the form) raced
+  /// them and blanked the order date the form was still showing.
+  Future<void> prepareNewQuotation({
+    required OdooClient client,
+    required BuildContext context,
+    int? currentCountryId,
+  }) {
+    resetForCreate();
+    quotationName = 'New';
+    currentopportunityId = null;
+    selectedTagIds = [];
+    selectedcampaignId = null;
+    selectedMediumId = null;
+    selectedSourceId = null;
+    selectedFiscalId = null;
+    journalId = null;
+    orderpersonValue = null;
+    formatDateDelivery.clear();
+    formatDateSignature.clear();
+    signedByController.clear();
+    referenceController.clear();
+    documentController.clear();
+    selectedDocumentids = [];
+    selectedProductDocuments = {};
+    pickedFile = null;
+    image = null;
+    imageBase64 = null;
+    return setDefaultData(
+        client: client, context: context, currentCountryId: currentCountryId);
+  }
+
+  /// Resets the form to a blank, editable quotation: clears the order id,
+  /// customer, template, payment terms, lines, address, dates, totals and
+  /// errors, then notifies listeners.
+  ///
+  /// Unlike [clearAll] it leaves the loading flag, tags and UTM fields
+  /// untouched; [prepareNewQuotation] resets those.
   void resetForCreate() {
     saleId = null;
     quotationName = '';
     selectedpartnerid = null;
+    selectedPartnerName = null;
     selectedTemplate = null;
     selectedPaymentTermId = null;
 
@@ -157,6 +320,7 @@ class QuotationFormProvider extends ChangeNotifier {
     currentStatus = 'draft';
     isChanged = false;
     isEdit = true;
+    isAbsorbed = false;
 
     notifyListeners();
   }
@@ -173,36 +337,47 @@ class QuotationFormProvider extends ChangeNotifier {
   /// Checks whether the current user has admin permissions.
   Future<void> canManageSkills() async {
     final prefs = await SharedPreferences.getInstance();
-    final String version = prefs.getString('serverVersion') ?? '0';
     final int userId = prefs.getInt('userId') ?? 0;
-    final int majorVersion = parseMajorVersion(version);
+    final int majorVersion = prefs.getInt('version') ?? 0;
 
+    // has_group(self, group_ext_id)'s call signature differs by Odoo major
+    // version: 17 and earlier take just the group's external id (the
+    // dispatcher forwards it onto an unbrowsed `res.users` recordset,
+    // which falls back to the session's own uid); 18+ expect the user id
+    // leading the args instead, since their dispatcher browses args[0] as
+    // the id before calling the method. Sending the wrong shape throws a
+    // TypeError server-side before has_group ever runs.
     Future<bool> hasGroup(String groupExtId) async {
-      if (majorVersion >= 18) {
-        return await CompanySessionManager.callKwWithCompany({
-              'model': 'res.users',
-              'method': 'has_group',
-              'args': [userId, groupExtId],
-              'kwargs': {},
-            }) ==
-            true;
-      } else {
-        return await CompanySessionManager.callKwWithCompany({
-              'model': 'res.users',
-              'method': 'has_group',
-              'args': [groupExtId],
-              'kwargs': {},
-            }) ==
-            true;
-      }
+      return await CompanySessionManager.callKwWithCompany({
+            'model': 'res.users',
+            'method': 'has_group',
+            'args': majorVersion >= 18
+                ? [userId, groupExtId]
+                : [groupExtId],
+            'kwargs': {},
+          }) ==
+          true;
     }
 
-    final admin = await hasGroup('base.group_system');
+    final bool admin;
+    try {
+      admin = await hasGroup('base.group_system');
+    } catch (_) {
+      // A failed lookup (e.g. expired session) isn't a "no"; keep the flag.
+      return;
+    }
 
     isAdmin = admin;
     notifyListeners();
   }
 
+  /// Checks whether `sale` or `sale_management` is installed and updates
+  /// [isSaleInstalled] and [isSaleManagementInstalled].
+  ///
+  /// An access-denied answer counts as not installed; any other failure
+  /// (expired session, offline) is treated as inconclusive and leaves the
+  /// module marked as installed so the real error surfaces later. Notifies
+  /// listeners.
   Future<void> checkSaleModuleInstallation(OdooClient client) async {
     try {
       final checker = AppInstallCheck();
@@ -211,10 +386,14 @@ class QuotationFormProvider extends ChangeNotifier {
       bool isSaleModuleInstalled = await checker.isModuleInstalled('sale');
 
       isSaleInstalled = isSaleManagementInstalled || isSaleModuleInstalled;
-      notifyListeners();
-    } catch (e) {
+    } on ModuleAccessDeniedException {
       isSaleInstalled = false;
+    } catch (e) {
+      // Couldn't tell (expired session, offline) — don't report the module
+      // as missing; the next check or data fetch surfaces the real error.
+      isSaleInstalled = true;
     }
+    notifyListeners();
   }
 
   /// Safe conversion helpers (null/false/empty handling)
@@ -225,6 +404,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return value.toString();
   }
 
+  /// Converts [value] to an `int`, returning `null` for `null`, `false` or
+  /// unparseable input.
   int? _safeInt(dynamic value) {
     if (value == null || value == false) return null;
     if (value is int) return value;
@@ -233,6 +414,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Converts [value] to a `double`, returning `null` for `null`, `false` or
+  /// unparseable input.
   double? _safeDouble(dynamic value) {
     if (value == null || value == false) return null;
     if (value is double) return value;
@@ -241,6 +424,7 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Converts [value] to a `bool`; `null` and unrecognised types are `false`.
   bool _safeBool(dynamic value) {
     if (value == null) return false;
     if (value is bool) return value;
@@ -249,6 +433,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return false;
   }
 
+  /// Returns the entry at [index] of the list [value] as an `int`, or `null`
+  /// when [value] is not a list or is too short.
   int? _safeListInt(dynamic value, int index) {
     if (value is List && value.length > index) {
       return _safeInt(value[index]);
@@ -256,6 +442,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Returns the entry at [index] of the list [value] as a string, or `null`
+  /// when [value] is not a list or is too short.
   String? _safeListString(dynamic value, int index) {
     if (value is List && value.length > index) {
       return _safeString(value[index]);
@@ -263,6 +451,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Converts [value] to a list of `int`s, dropping entries that are not
+  /// integers; returns an empty list for non-lists.
   List<int> _safeIntList(dynamic value) {
     if (value is List) {
       return value
@@ -274,6 +464,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return [];
   }
 
+  /// Builds a [FiscalPosition] from an Odoo `[id, name]` many2one value, or
+  /// `null` when it is `false` or malformed.
   FiscalPosition? _createFiscalPosition(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -285,6 +477,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds an [AccountJournal] from an Odoo `[id, name]` many2one value, or
+  /// `null` when it is `false` or malformed.
   AccountJournal? _createAccountJournal(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -296,6 +490,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [Campaign] from an Odoo `[id, name]` many2one value, or `null`
+  /// when it is `false` or malformed.
   Campaign? _createCampaign(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -307,6 +503,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [Medium] from an Odoo `[id, name]` many2one value, or `null` when
+  /// it is `false` or malformed.
   Medium? _createMedium(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -318,6 +516,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [Source] from an Odoo `[id, name]` many2one value, or `null` when
+  /// it is `false` or malformed.
   Source? _createSource(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -329,6 +529,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [SaleOrderTemplate] (without mail templates) from an Odoo `[id,
+  /// name]` many2one value, or `null` when it is `false` or malformed.
   SaleOrderTemplate? _createSaleOrderTemplate(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -340,6 +542,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [PaymentTerm] from an Odoo `[id, name]` many2one value, or `null`
+  /// when it is `false` or malformed.
   PaymentTerm? _createPaymentTerm(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -351,6 +555,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Returns the display name for an order line: the product name for normal
+  /// lines, the line `name` for down payment, section and note lines.
   String? _getProductName(Map<String, dynamic> line) {
     try {
       if (_safeBool(line['is_downpayment']) == false &&
@@ -363,7 +569,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Clears almost all form-related state variables to prepare for a new quotation
+  /// Resets almost all form state (customer, dates, lines, template, UTM fields,
+  /// signature, flags) to the defaults of a new quotation and notifies listeners.
+  ///
+  /// Leaves [isLoading] set to `true` for the load that normally follows.
   void clearAll() {
     currentStatus = 'draft';
     quotationName = "New";
@@ -419,6 +628,11 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Checks that the `sale.order` [quotationId] still exists on the server.
+  ///
+  /// Returns `true` when it exists or when the check itself fails, so a network
+  /// error never reads as a deleted record. See the in-body note on why a
+  /// second, company-agnostic count is made.
   Future<bool> validateQuotationExists(
       int quotationId, OdooClient client) async {
     try {
@@ -440,7 +654,13 @@ class QuotationFormProvider extends ChangeNotifier {
         return true;
       }
 
-      final countResult = await CompanySessionManager.callKwWithCompany({
+      // The check above scopes to the app's currently-selected company,
+      // which can briefly lag the real value right after login while
+      // CompanyProvider is still resolving the user's companies. Before
+      // concluding the record was deleted, re-check without that scoping
+      // (Odoo's own record rules still apply, so this can't reveal a
+      // record the user isn't otherwise allowed to see).
+      final countResult = await CompanySessionManager.safeCallKwWithoutCompany({
         'model': 'sale.order',
         'method': 'search_count',
         'args': [
@@ -458,7 +678,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Resets error/loading flags
+  /// Clears the error state ([hasError], [errorMessage], [quoteError]) and [isLoading].
   void clearVariables() {
     hasError = false;
     errorMessage = null;
@@ -471,83 +691,58 @@ class QuotationFormProvider extends ChangeNotifier {
     signedByController.dispose();
     referenceController.dispose();
     documentController.dispose();
+    _optionalSyncTimer?.cancel();
     clearVariables();
     super.dispose();
   }
 
-  void setPaymenttermId(PaymentTerm payment) {
+  /// Picks the payment term; null clears it.
+  void setPaymenttermId(PaymentTerm? payment) {
     selectedPaymentTermId = payment;
     notifyListeners();
   }
 
+  /// Switches the form into edit mode: sets [isEdit], clears [isChanged] and
+  /// [isAbsorbed], and notifies listeners.
   void changeToEdit() {
     isEdit = true;
     isChanged = false;
+    isAbsorbed = false;
     notifyListeners();
   }
 
-  void setTemplateId(
-      QuoteBuilderProvider quotebuilderprovider,
-      int id,
-      OdooClient client,
-      SessionModel session,
-      int? leadid,
-      BuildContext context,
-      SaleOrderTemplate temp,
-      {bool isOdoo18 = true}) async {
+  /// Applies the picked template's lines. Like any other edit, it is saved
+  /// with the quotation rather than on its own.
+  Future<void> setTemplateId(int id, OdooClient client, SessionModel session,
+      BuildContext context, SaleOrderTemplate temp) async {
     await gettemplatedata(client, session, id, context, temp);
-    if (selectedIndex == 2 && isOdoo18) {
-      if (context.mounted) {
-        await updateQuotation(
-          quotebuilderprovider,
-          client,
-          saleId!,
-          context,
-          leadid,
-          selectedpartnerid,
-          session,
-          isQuote: true,
-        );
-      }
-    } else {
-      isChanged = true;
-    }
-
+    isChanged = true;
     notifyListeners();
   }
 
-  void clear(
-      QuoteBuilderProvider provider,
-      OdooClient client,
-      BuildContext context,
-      int? leadid,
-      SessionModel session,
-      bool isOodo18) async {
+  /// Unlinks the template; the lines it added stay, as in Odoo.
+  void clearTemplate() {
     selectedTemplate = null;
-    if (selectedIndex == 2 && isOodo18) {
-      await updateQuotation(provider, client, saleId!, context, leadid,
-          selectedpartnerid, session,
-          isQuote: true);
-      if (context.mounted && isOodo18) {
-        await provider.fetchPDFData(saleId!, client, context);
-      }
-    } else {
-      isChanged = true;
-    }
+    isChanged = true;
     notifyListeners();
   }
 
+  /// Selects tab [index] of the quotation form and notifies listeners.
   void indexSelection(int index) {
     selectedIndex = index;
     notifyListeners();
   }
 
+  /// Replaces the text of the section or note line at [index] and marks the
+  /// form as changed.
   void updateSectionText(int index, String newText) {
     productlinedata[index] = productlinedata[index].copyWith(product: newText);
     isChanged = true;
     notifyListeners();
   }
 
+  /// Sets [label] from [currentStatus] (`Quotation`, `Quotation Sent`, `Sale
+  /// Order` or `Cancelled`) and notifies listeners.
   void setupState() {
     switch (currentStatus) {
       case 'draft':
@@ -573,670 +768,182 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Opens bottom sheet to add or edit a product line
-  Future<void> showAddProductBottomSheet(int? index, bool isalreadyselected,
-      BuildContext context, OdooClient client, SessionModel session) async {
-    late TextEditingController qtycontroller;
-    late TextEditingController unitpricecontroller;
-    late TextEditingController descriptioncontroller;
-    late int? orderlineId;
 
-    taxList = await fetchTaxes(client, session);
-    final formKey = GlobalKey<FormState>();
-    bool isProductSelected = isalreadyselected;
-    if (isalreadyselected) {
-      final existingProduct = productlinedata[index!];
-      qtycontroller =
-          TextEditingController(text: existingProduct.quantity.toString());
-      unitpricecontroller =
-          TextEditingController(text: existingProduct.unitPrice.toString());
-      descriptioncontroller =
-          TextEditingController(text: existingProduct.description);
-      orderlineId = existingProduct.orderlineId;
-      selectedTaxIds = existingProduct.taxIds;
+  /// Adds [product] as a new order line (qty 1, list price incl. variant
+  /// extras), pulling its sales description and company taxes like the old
+  /// line sheet did on selection.
+  Future<void> addProductLineFromProduct(
+      dynamic product, OdooClient client, SessionModel session) async {
+    String description = product['name'] ?? '';
+    List<int> taxIds = [];
+    try {
+      if (taxList.isEmpty) taxList = await fetchTaxes(client, session);
+      final template = await CompanySessionManager.callKwWithCompany({
+        'model': 'product.template',
+        'method': 'search_read',
+        'args': [
+          [
+            ['id', '=', product['product_tmpl_id'][0]],
+          ]
+        ],
+        'kwargs': {
+          'fields': ['description_sale', 'taxes_id'],
+        },
+      });
+      if (template is List && template.isNotEmpty) {
+        if (template[0]['description_sale'] != false) {
+          description = template[0]['description_sale'];
+        }
+        if (template[0]['taxes_id'] != false) {
+          taxIds = List<int>.from(template[0]['taxes_id'])
+              .where((id) =>
+                  isTaxBelongsToCompany(id, session.companyId!, taxList))
+              .toList();
+        }
+      }
+    } catch (_) {}
 
-      notifyListeners();
+    final unitPrice = _productTotalPrice(product);
+    productlinedata.add(ProductLine(
+      taxIds: taxIds,
+      description: description,
+      id: product['id'],
+      product: product['name'],
+      quantity: 1.0,
+      unitPrice: unitPrice,
+      amount: unitPrice,
+    ));
+    isChanged = true;
+    notifyListeners();
+  }
 
-      selectedproductlinevalue = {
-        'id': existingProduct.id,
-        'name': existingProduct.product,
-      };
-    } else {
-      qtycontroller = TextEditingController(text: "1.0");
-      unitpricecontroller = TextEditingController(text: "0.0");
-      descriptioncontroller = TextEditingController();
-      selectedproductlinevalue = {};
-      orderlineId = null;
-      selectedTaxIds.clear();
+  /// Edits a line in place from the inline line card.
+  void updateProductLine(int index,
+      {double? quantity, double? unitPrice, List<int>? taxIds}) {
+    final line = productlinedata[index];
+    final qty = quantity ?? line.quantity ?? 0.0;
+    final price = unitPrice ?? line.unitPrice ?? 0.0;
+    productlinedata[index] = ProductLine(
+      taxIds: taxIds ?? line.taxIds,
+      orderlineId: line.orderlineId,
+      description: line.description,
+      id: line.id,
+      product: line.product,
+      quantity: qty,
+      unitPrice: price,
+      amount: qty * price,
+      discount: line.discount,
+      type: line.type,
+      isDownPayment: line.isDownPayment,
+      productDocumentIds: line.productDocumentIds,
+    );
+    isChanged = true;
+    notifyListeners();
+  }
+
+  /// In-flight tax load shared by concurrent [ensureTaxList] callers, `null` when idle.
+  Future<void>? _taxLoad;
+
+  /// Loads [taxList] once for the inline line cards' tax pickers.
+  Future<void> ensureTaxList(OdooClient client, SessionModel session) {
+    if (taxList.isNotEmpty) return Future.value();
+    return _taxLoad ??= () async {
+      try {
+        taxList = await fetchTaxes(client, session);
+        notifyListeners();
+      } catch (_) {
+      } finally {
+        _taxLoad = null;
+      }
+    }();
+  }
+
+  /// Removes the order line at [index] and marks the form as changed.
+  void removeProductLine(int index) {
+    productlinedata.removeAt(index);
+    isChanged = true;
+    notifyListeners();
+  }
+
+  /// Debounce timer of [_syncOptionalProducts]; cancelled on dispose.
+  Timer? _optionalSyncTimer;
+
+  /// Pushes optional products to a saved quotation. [debounce] batches the
+  /// per-keystroke edits from the inline cards into one call.
+  void _syncOptionalProducts(OdooClient client, {bool debounce = false}) {
+    _optionalSyncTimer?.cancel();
+    if (saleId == null) return;
+    void push() {
+      _hasOptionalProductsModel = true;
+      addOptionalProducts(client, saleId!);
     }
 
-    if (context.mounted) {
-      showModalBottomSheet(
-        backgroundColor: Colors.white,
-        context: context,
-        isScrollControlled: true,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
-        ),
-        builder: (context) {
-          return StatefulBuilder(builder: (context, setState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
-                left: 16,
-                right: 16,
-                top: 16,
-              ),
-              child: SingleChildScrollView(
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Text(
-                          "Open: Order Lines",
-                          style: TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      SizedBox(
-                        height: 20,
-                      ),
-                      RichText(
-                        text: const TextSpan(
-                          style: TextStyle(
-                              color: Colors.black54,
-                              fontSize: 16,
-                              fontWeight: FontWeight.normal),
-                          children: [
-                            TextSpan(text: "Product"),
-                            TextSpan(
-                              text: " *",
-                              style: TextStyle(
-                                color: Color(0xFFC03355),
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(
-                        height: 10,
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Consumer<OdooClientManager>(
-                              builder: (context, provider, child) {
-                                return CustomDropdown.search(
-                                  hintText: 'Add Product',
-                                  validateOnChange: true,
-                                  closedHeaderPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-                                  decoration: CustomDropdownDecoration(
-                                    closedFillColor: const Color(0xFFF2F4F6),
-                                    closedBorderRadius:
-                                        BorderRadius.circular(8),
-                                  ),
-                                  validator: (value) => value == null
-                                      ? "Please Select A Product"
-                                      : null,
-                                  headerBuilder:
-                                      (context, selectedItem, enabled) {
-                                    return Row(
-                                      children: [
-                                        OdooByteImage(
-                                          size: 28,
-                                          model: 'product.product',
-                                          recordId: selectedItem['id'],
-                                          imageQuality: 'image_128',
-                                          useNetworkImage: true,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Text(
-                                            selectedItem['name'] ?? "No Name",
-                                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                                            overflow: TextOverflow.ellipsis,
-                                            maxLines: 1,
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                  initialItem: isalreadyselected
-                                      ? provider.allproducts.firstWhere(
-                                          (product) =>
-                                              product['id'] ==
-                                              selectedproductlinevalue['id'],
-                                          orElse: () => <String, dynamic>{},
-                                        )
-                                      : null,
-                                  overlayHeight: 370,
-                                  listItemBuilder: (context, item, isSelected,
-                                      onItemSelect) {
-                                    double basePrice =
-                                        (item['list_price'] ?? 0.0) as double;
-                                    double extraPrice = item['attributes']
-                                            ?.fold(0.0, (sum, attr) {
-                                          return sum +
-                                              (attr['extra_price'] ?? 0.0);
-                                        }) ??
-                                        0.0;
-                                    double totalPrice = basePrice + extraPrice;
-
-                                    return ListTile(
-                                      leading: OdooByteImage(
-                                        size: 50,
-                                        model: 'product.product',
-                                        recordId: item['id'],
-                                        imageQuality: 'image_128',
-                                        useNetworkImage: true,
-                                      ),
-                                      title: Text(item['name'] ?? "No Name"),
-                                      trailing: Text(
-                                        "${currencySymbol ?? provider.currencySymbol} ${totalPrice.toStringAsFixed(2)}",
-                                        style: const TextStyle(
-                                            ),
-                                      ),
-                                      subtitle: (item['attributes'] != null &&
-                                              item['attributes'].isNotEmpty)
-                                          ? Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: item['attributes']
-                                                  .map<Widget>((attr) => Text(
-                                                        attr['attribute']
-                                                            .toString(),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: const TextStyle(
-                                                            fontSize: 14),
-                                                      ))
-                                                  .toList(),
-                                            )
-                                          : const SizedBox.shrink(),
-                                    );
-                                  },
-                                  items: provider.allproducts,
-                                  onChanged: (value) async {
-                                    setState(
-                                      () {
-                                        itemDataLoding = true;
-                                      },
-                                    );
-
-                                    double basePrice =
-                                        (value['list_price'] ?? 0.0) as double;
-                                    double extraPrice = value['attributes']
-                                            ?.fold(0.0, (sum, attr) {
-                                          return sum +
-                                              (attr['extra_price'] ?? 0.0);
-                                        }) ??
-                                        0.0;
-                                    double totalPrice = basePrice + extraPrice;
-
-                                    unitpricecontroller.text = "$totalPrice";
-
-                                    try {
-                                      final description =
-                                          await CompanySessionManager
-                                              .callKwWithCompany({
-                                        'model': 'product.template',
-                                        'method': 'search_read',
-                                        'args': [
-                                          [
-                                            [
-                                              'id',
-                                              '=',
-                                              value['product_tmpl_id'][0]
-                                            ],
-                                          ]
-                                        ],
-                                        'kwargs': {
-                                          'fields': [
-                                            'description_sale',
-                                            'taxes_id'
-                                          ],
-                                        },
-                                      });
-                                      if (description[0]['description_sale'] !=
-                                          false) {
-                                        descriptioncontroller.text =
-                                            description[0]['description_sale'];
-                                      } else {
-                                        descriptioncontroller.text =
-                                            value['name'];
-                                      }
-                                      if (description[0]['taxes_id'] != false) {
-                                        setState(
-                                          () {
-                                            selectedTaxIds.clear();
-                                            selectedTaxIds = List<int>.from(
-                                                description[0]['taxes_id']);
-                                          },
-                                        );
-                                      } else {
-                                        descriptioncontroller.text =
-                                            value['name'];
-                                      }
-                                    } catch (_) {}
-
-                                    selectedproductlinevalue = value;
-                                    setState(
-                                      () {
-                                        itemDataLoding = false;
-                                        isProductSelected = true;
-                                      },
-                                    );
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 15),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Quantity',
-                                  style: TextStyle(
-                                      color: Colors.black54,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.normal),
-                                ),
-                                const SizedBox(height: 10),
-                                TextFormField(
-                                  onTapOutside: (value) {
-                                    if (qtycontroller.text.isEmpty) {
-                                      qtycontroller.text = "0.0";
-                                      notifyListeners();
-                                    }
-                                  },
-                                  controller: qtycontroller,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xff000000),
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: "Quantity",
-                                    hintStyle: TextStyle(
-                                      fontWeight: FontWeight.w400,
-                                      color: Colors.grey[600],
-                                      fontStyle: FontStyle.italic,
-                                    ),
-                                    floatingLabelStyle:
-                                        const TextStyle(color: Colors.grey),
-                                    fillColor: Color(0xFFF2F4F6),
-                                    filled: true,
-                                    enabledBorder: OutlineInputBorder(
-                                        borderSide: BorderSide.none,
-                                        borderRadius:
-                                            BorderRadius.circular(10)),
-                                    focusedBorder: OutlineInputBorder(
-                                        borderSide: BorderSide(
-                                            color:
-                                                Theme.of(context).primaryColor,
-                                            width: 2),
-                                        borderRadius:
-                                            BorderRadius.circular(10)),
-                                  ),
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Unit Price',
-                                  style: TextStyle(
-                                      color: Colors.black54,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.normal),
-                                ),
-                                const SizedBox(height: 10),
-                                TextFormField(
-                                  onTapOutside: (value) {
-                                    if (unitpricecontroller.text.isEmpty) {
-                                      unitpricecontroller.text = "0.0";
-                                      notifyListeners();
-                                    }
-                                  },
-                                  controller: unitpricecontroller,
-                                  decoration: InputDecoration(
-                                    hintText: "Unit Price",
-                                    floatingLabelStyle:
-                                        const TextStyle(color: Colors.grey),
-                                    hintStyle:
-                                        const TextStyle(color: Colors.grey),
-                                    fillColor: Color(0xFFF2F4F6),
-                                    filled: true,
-                                    enabledBorder: OutlineInputBorder(
-                                        borderSide: BorderSide.none,
-                                        borderRadius:
-                                            BorderRadius.circular(10)),
-                                    focusedBorder: OutlineInputBorder(
-                                        borderSide: BorderSide(
-                                            color:
-                                                Theme.of(context).primaryColor,
-                                            width: 2),
-                                        borderRadius:
-                                            BorderRadius.circular(10)),
-                                  ),
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 15),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Select Tax',
-                            style: TextStyle(
-                                color: Colors.black54,
-                                fontSize: 16,
-                                fontWeight: FontWeight.normal),
-                          ),
-                          const SizedBox(height: 10),
-                          MultiSelectSearchableDropdown<Tax>(
-                            items: taxList,
-                            displayText: (tax) => tax.name,
-                            idSelector: (tax) => tax.id,
-                            hintText: 'Select Tax',
-                            initialValue: selectedTaxIds.isNotEmpty
-                                ? taxList
-                                    .where((tax) =>
-                                        selectedTaxIds.contains(tax.id))
-                                    .toList()
-                                : [],
-                            onSelectionChanged: (selectedTaxes) {
-                              selectedTaxIds = selectedTaxes
-                                  .map<int>((tax) => tax.id)
-                                  .toList();
-                              notifyListeners();
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 15),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Lead Time',
-                            style: TextStyle(
-                                color: Colors.black54,
-                                fontSize: 16,
-                                fontWeight: FontWeight.normal),
-                          ),
-                          const SizedBox(height: 10),
-                          TextFormField(
-                            decoration: InputDecoration(
-                              hintText: "Lead Time",
-                              floatingLabelStyle:
-                                  const TextStyle(color: Colors.grey),
-                              hintStyle: const TextStyle(color: Colors.grey),
-                              fillColor: const Color(0xFFF2F4F6),
-                              filled: true,
-                              enabledBorder: OutlineInputBorder(
-                                  borderSide: BorderSide.none,
-                                  borderRadius: BorderRadius.circular(10)),
-                              focusedBorder: OutlineInputBorder(
-                                  borderSide: BorderSide(
-                                      color: Theme.of(context).primaryColor,
-                                      width: 2),
-                                  borderRadius: BorderRadius.circular(10)),
-                              suffixText: "days",
-                            ),
-                            keyboardType: TextInputType.number,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 15),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Description',
-                            style: TextStyle(
-                                color: Colors.black54,
-                                fontSize: 16,
-                                fontWeight: FontWeight.normal),
-                          ),
-                          const SizedBox(height: 10),
-                          TextFormField(
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Description Cannot Be Empty';
-                              }
-                              return null;
-                            },
-                            controller: descriptioncontroller,
-                            decoration: InputDecoration(
-                              hintText: "Description",
-                              floatingLabelStyle:
-                                  const TextStyle(color: Colors.grey),
-                              hintStyle: const TextStyle(color: Colors.grey),
-                              fillColor: Color(0xFFF2F4F6),
-                              errorStyle: const TextStyle(
-                                  color: Colors.red, fontSize: 14),
-                              filled: true,
-                              errorBorder: OutlineInputBorder(
-                                  borderSide: const BorderSide(
-                                      color: Colors.red, width: 2),
-                                  borderRadius: BorderRadius.circular(10)),
-                              enabledBorder: OutlineInputBorder(
-                                  borderSide: BorderSide.none,
-                                  borderRadius: BorderRadius.circular(10)),
-                              focusedBorder: OutlineInputBorder(
-                                  borderSide: BorderSide(
-                                      color: Theme.of(context).primaryColor,
-                                      width: 2),
-                                  borderRadius: BorderRadius.circular(10)),
-                            ),
-                            maxLines: 2,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      const SizedBox(height: 20),
-                      itemDataLoding
-                          ? Row(
-                              children: [
-                                Spacer(),
-                                CircularProgressIndicator(
-                                  color: Theme.of(context).primaryColor,
-                                ),
-                                Spacer(),
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                if (isalreadyselected) ...[
-                                  Expanded(
-                                    child: OutlinedButton(
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppStyle.primaryColor,
-                                        side: BorderSide(
-                                          color: AppStyle.primaryColor,
-                                          width: 1.5,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 20, vertical: 12),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                      ),
-                                      onPressed: () {
-                                        productlinedata.removeAt(index!);
-                                        isChanged = true;
-                                        notifyListeners();
-                                        Navigator.pop(context);
-                                      },
-                                      child: Text(
-                                        'Delete',
-                                        style: TextStyle(
-                                          color: AppStyle.primaryColor,
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                if (!isalreadyselected) ...[
-                                  Expanded(
-                                    child: OutlinedButton(
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppStyle.primaryColor,
-                                        side: BorderSide(
-                                          color: AppStyle.primaryColor,
-                                          width: 1.5,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 20, vertical: 12),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                      ),
-                                      onPressed: () {
-                                        Navigator.pop(context);
-                                      },
-                                      child: Text(
-                                        'Cancel',
-                                        style: TextStyle(
-                                          color: AppStyle.primaryColor,
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: ElevatedButton(
-                                    onPressed: isProductSelected
-                                        ? () {
-                                      if (formKey.currentState!.validate()) {
-                                        if (isalreadyselected) {
-                                          productlinedata[index!] = ProductLine(
-                                            taxIds: selectedTaxIds,
-                                            orderlineId: orderlineId,
-                                            description:
-                                                descriptioncontroller.text,
-                                            id: selectedproductlinevalue['id'],
-                                            product: selectedproductlinevalue[
-                                                'name'],
-                                            quantity: qtycontroller.text.isEmpty
-                                                ? 0.0
-                                                : double.parse(
-                                                    qtycontroller.text),
-                                            unitPrice: unitpricecontroller
-                                                    .text.isEmpty
-                                                ? 0.0
-                                                : double.parse(
-                                                    unitpricecontroller.text),
-                                            amount: (qtycontroller.text.isEmpty
-                                                    ? 0.0
-                                                    : double.parse(
-                                                        qtycontroller.text)) *
-                                                (unitpricecontroller
-                                                        .text.isEmpty
-                                                    ? 0.0
-                                                    : double.parse(
-                                                        unitpricecontroller
-                                                            .text)),
-                                          );
-                                          isChanged = true;
-                                        } else {
-                                          productlinedata.add(ProductLine(
-                                            taxIds: selectedTaxIds,
-                                            description:
-                                                descriptioncontroller.text,
-                                            id: selectedproductlinevalue['id'],
-                                            product: selectedproductlinevalue[
-                                                'name'],
-                                            quantity: qtycontroller.text.isEmpty
-                                                ? 0.0
-                                                : double.parse(
-                                                    qtycontroller.text),
-                                            unitPrice: unitpricecontroller
-                                                    .text.isEmpty
-                                                ? 0.0
-                                                : double.parse(
-                                                    unitpricecontroller.text),
-                                            amount: (qtycontroller.text.isEmpty
-                                                    ? 0.0
-                                                    : double.parse(
-                                                        qtycontroller.text)) *
-                                                (unitpricecontroller
-                                                        .text.isEmpty
-                                                    ? 0.0
-                                                    : double.parse(
-                                                        unitpricecontroller
-                                                            .text)),
-                                          ));
-                                        }
-                                        isChanged = true;
-                                        notifyListeners();
-                                        Navigator.pop(context);
-                                      }
-                                    }
-                                        : null,
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor:
-                                          Theme.of(context).primaryColor,
-                                      disabledBackgroundColor: Colors.grey[300],
-                                      disabledForegroundColor: Colors.grey[500],
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 12),
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      isalreadyselected ? "Update" : "Save",
-                                      style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                      const SizedBox(height: 30),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          });
-        },
-      );
+    if (debounce) {
+      _optionalSyncTimer = Timer(const Duration(milliseconds: 800), push);
+    } else {
+      push();
     }
   }
 
+  /// Adds [product] as an optional product (qty 1, list price incl. variant
+  /// extras) with its sales description, like the old optional sheet did.
+  Future<void> addOptionalProductFromProduct(
+      dynamic product, OdooClient client) async {
+    String description = product['name'] ?? '';
+    try {
+      final template = await CompanySessionManager.callKwWithCompany({
+        'model': 'product.template',
+        'method': 'search_read',
+        'args': [
+          [
+            ['id', '=', product['product_tmpl_id'][0]],
+          ]
+        ],
+        'kwargs': {
+          'fields': ['description_sale'],
+        },
+      });
+      if (template is List &&
+          template.isNotEmpty &&
+          template[0]['description_sale'] != false) {
+        description = template[0]['description_sale'];
+      }
+    } catch (_) {}
+
+    optionalProductData.add({
+      'id': product['id'],
+      'product_id': product['id'],
+      'product_name': product['name'],
+      'quantity': 1.0,
+      'price': _productTotalPrice(product),
+      'description': description,
+      'taxes': <int>[],
+    });
+    notifyListeners();
+    _syncOptionalProducts(client);
+  }
+
+  /// Edits an optional product in place from its inline card.
+  void updateOptionalProduct(int index, OdooClient client,
+      {double? quantity, double? price}) {
+    final item = Map<String, dynamic>.from(optionalProductData[index]);
+    if (quantity != null) item['quantity'] = quantity;
+    if (price != null) item['price'] = price;
+    optionalProductData[index] = item;
+    notifyListeners();
+    _syncOptionalProducts(client, debounce: true);
+  }
+
+  /// Removes the optional product at [index] and syncs the change to a saved quotation.
+  void removeOptionalProduct(int index, OdooClient client) {
+    optionalProductData.removeAt(index);
+    notifyListeners();
+    _syncOptionalProducts(client);
+  }
+
+  /// Adds an optional product to the order lines as a normal line (unless a
+  /// line with the same product [id] exists), with the given [quantity] and
+  /// [unitPrice], and marks the form as changed.
   void addOptionalProductsToMain({
     required String productName,
     required int id,
@@ -1261,6 +968,8 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the product [id] is already present among the order lines or the
+  /// optional products.
   bool isIdPresentInEither(int id) {
     final inProductLines = productlinedata.any((line) => line.id == id);
     final inOptionalProducts =
@@ -1270,477 +979,10 @@ class QuotationFormProvider extends ChangeNotifier {
     return result;
   }
 
-  /// Opens bottom sheet to add/edit optional (suggested) product
-  Future<void> showAddOptionalProductBottomSheet(
-      int? index,
-      bool isAlreadySelected,
-      BuildContext context,
-      OdooClient client,
-      SessionModel session) async {
-    late TextEditingController qtyController;
-    late TextEditingController unitPriceController;
-    late TextEditingController descriptionController;
-
-    final formKey = GlobalKey<FormState>();
-    bool isProductSelected = isAlreadySelected;
-
-    if (isAlreadySelected) {
-      final existingProduct = optionalProductData[index!];
-      qtyController =
-          TextEditingController(text: existingProduct['quantity'].toString());
-      unitPriceController =
-          TextEditingController(text: existingProduct['price'].toString());
-      descriptionController =
-          TextEditingController(text: existingProduct['description'] ?? "");
-
-      notifyListeners();
-
-      selectedproductlinevalue = {
-        'id': existingProduct['product_id'],
-        'name': existingProduct['product_name'],
-      };
-    } else {
-      qtyController = TextEditingController(text: "1.0");
-      unitPriceController = TextEditingController(text: "0.0");
-      descriptionController = TextEditingController();
-      selectedproductlinevalue = {};
-      selectedTaxIds.clear();
-    }
-
-    if (context.mounted) {
-      showModalBottomSheet(
-        backgroundColor: AppColors().backGround,
-        context: context,
-        isScrollControlled: true,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
-        ),
-        builder: (context) {
-          return StatefulBuilder(builder: (context, setState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
-                left: 16,
-                right: 16,
-                top: 16,
-              ),
-              child: SingleChildScrollView(
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Text(
-                          "Open: Optional Products",
-                          style: TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      RichText(
-                        text: const TextSpan(
-                          style: TextStyle(
-                              color: Colors.black54,
-                              fontSize: 16,
-                              fontWeight: FontWeight.normal),
-                          children: [
-                            TextSpan(text: "Product"),
-                            TextSpan(
-                              text: " *",
-                              style: TextStyle(
-                                color: Color(0xFFC03355),
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Consumer<OdooClientManager>(
-                              builder: (context, provider, child) {
-                                return CustomDropdown.search(
-                                  validateOnChange: true,
-                                  hintText: 'Select value',
-                                  closedHeaderPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-                                  decoration: CustomDropdownDecoration(
-                                    closedFillColor: const Color(0xFFF2F4F6),
-                                    closedBorderRadius: BorderRadius.circular(8),
-                                  ),
-                                  validator: (value) => value == null
-                                      ? "Please Select A Product"
-                                      : null,
-                                  initialItem: isAlreadySelected
-                                      ? provider.allproducts.firstWhere(
-                                          (product) =>
-                                              product['id'] ==
-                                              selectedproductlinevalue['id'],
-                                          orElse: () => <String, dynamic>{},
-                                        )
-                                      : null,
-                                  overlayHeight: 370,
-                                  headerBuilder:
-                                      (context, selectedItem, enabled) {
-                                    return Row(
-                                      children: [
-                                        OdooByteImage(
-                                          size: 28,
-                                          model: 'product.product',
-                                          recordId: selectedItem['id'],
-                                          imageQuality: 'image_128',
-                                          useNetworkImage: true,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Text(
-                                            selectedItem['name'] ?? "No Name",
-                                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                                            overflow: TextOverflow.ellipsis,
-                                            maxLines: 1,
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                  listItemBuilder: (context, item, isSelected,
-                                      onItemSelect) {
-                                    double basePrice =
-                                        (item['list_price'] ?? 0.0) as double;
-                                    double extraPrice = item['attributes']
-                                            ?.fold(0.0, (sum, attr) {
-                                          return sum +
-                                              (attr['extra_price'] ?? 0.0);
-                                        }) ??
-                                        0.0;
-                                    double totalPrice = basePrice + extraPrice;
-
-                                    return ListTile(
-                                      leading: CachedNetworkImage(
-                                        imageUrl:
-                                            "${provider.url}/web/image/product.product/${item['id']}/image_128",
-                                        httpHeaders: {
-                                          "Cookie":
-                                              "session_id=${session.sessionId}",
-                                        },
-                                        width: 50,
-                                        height: 50,
-                                        fit: BoxFit.cover,
-                                        placeholder: (context, url) => SizedBox(
-                                          width: 50,
-                                          height: 50,
-                                          child: CircularProgressIndicator(
-                                            color:
-                                                Theme.of(context).primaryColor,
-                                          ),
-                                        ),
-                                        errorWidget: (context, url, error) =>
-                                            const Icon(
-                                          Icons.image_not_supported,
-                                          size: 50,
-                                        ),
-                                      ),
-                                      title: Text(item['name'] ?? "No Name"),
-                                      trailing: Text(
-                                        "${currencySymbol ?? provider.currencySymbol ?? '\$'}${totalPrice.toStringAsFixed(2)}",
-                                        style: const TextStyle(
-                                            color: Colors.black, fontSize: 14),
-                                      ),
-                                    );
-                                  },
-                                  items: provider.allproducts,
-                                  onChanged: (value) async {
-                                    double basePrice =
-                                        (value['list_price'] ?? 0.0) as double;
-                                    double extraPrice = value['attributes']
-                                            ?.fold(0.0, (sum, attr) {
-                                          return sum +
-                                              (attr['extra_price'] ?? 0.0);
-                                        }) ??
-                                        0.0;
-                                    double totalPrice = basePrice + extraPrice;
-
-                                    unitPriceController.text = "$totalPrice";
-
-                                    try {
-                                      final description =
-                                          await CompanySessionManager
-                                              .callKwWithCompany({
-                                        'model': 'product.template',
-                                        'method': 'search_read',
-                                        'args': [
-                                          [
-                                            [
-                                              'id',
-                                              '=',
-                                              value['product_tmpl_id'][0]
-                                            ],
-                                          ]
-                                        ],
-                                        'kwargs': {
-                                          'fields': [
-                                            'description_sale',
-                                            'taxes_id'
-                                          ],
-                                        },
-                                      });
-
-                                      if (description[0]['description_sale'] !=
-                                          false) {
-                                        descriptionController.text =
-                                            description[0]['description_sale'];
-                                      } else {
-                                        descriptionController.text =
-                                            value['name'];
-                                      }
-                                    } catch (_) {}
-
-                                    selectedproductlinevalue = value;
-                                    setState(() {
-                                      isProductSelected = true;
-                                    });
-                                    notifyListeners();
-                                  },
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 15),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Quantity',
-                                  style: TextStyle(
-                                      color: Colors.black54,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.normal),
-                                ),
-                                const SizedBox(height: 10),
-                                TextFormField(
-                                  controller: qtyController,
-                                  decoration: InputDecoration(
-                                    hintText: "1.0",
-                                    hintStyle: const TextStyle(color: Colors.grey),
-                                    fillColor: const Color(0xFFF2F4F6),
-                                    filled: true,
-                                    enabledBorder: OutlineInputBorder(
-                                        borderSide: BorderSide.none,
-                                        borderRadius: BorderRadius.circular(10)),
-                                    focusedBorder: OutlineInputBorder(
-                                        borderSide: BorderSide(
-                                            color: Theme.of(context).primaryColor,
-                                            width: 2),
-                                        borderRadius: BorderRadius.circular(10)),
-                                  ),
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Unit Price',
-                                  style: TextStyle(
-                                      color: Colors.black54,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.normal),
-                                ),
-                                const SizedBox(height: 10),
-                                TextFormField(
-                                  controller: unitPriceController,
-                                  decoration: InputDecoration(
-                                    hintText: "0.0",
-                                    hintStyle: const TextStyle(color: Colors.grey),
-                                    fillColor: const Color(0xFFF2F4F6),
-                                    filled: true,
-                                    enabledBorder: OutlineInputBorder(
-                                        borderSide: BorderSide.none,
-                                        borderRadius: BorderRadius.circular(10)),
-                                    focusedBorder: OutlineInputBorder(
-                                        borderSide: BorderSide(
-                                            color: Theme.of(context).primaryColor,
-                                            width: 2),
-                                        borderRadius: BorderRadius.circular(10)),
-                                  ),
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 48,
-                              child: OutlinedButton(
-                                onPressed: () => Navigator.pop(context),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor:
-                                      Theme.of(context).primaryColor,
-                                  side: BorderSide(
-                                    color: Theme.of(context).primaryColor,
-                                    width: 1,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                      vertical: 12),
-                                ),
-                                child: Text(
-                                  "Cancel",
-                                  style: TextStyle(
-                                    color: Theme.of(context).primaryColor,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: SizedBox(
-                              height: 48,
-                              child: ElevatedButton(
-                                onPressed: isProductSelected
-                                    ? () {
-                                  if (formKey.currentState!.validate()) {
-                                    if (isAlreadySelected) {
-                                      optionalProductData[index!] = {
-                                        'id': selectedproductlinevalue['id'],
-                                        'product_id':
-                                            selectedproductlinevalue['id'],
-                                        'product_name':
-                                            selectedproductlinevalue['name'],
-                                        'quantity':
-                                            double.parse(qtyController.text),
-                                        'price': double.parse(
-                                            unitPriceController.text),
-                                        'description':
-                                            descriptionController.text,
-                                        'taxes': selectedTaxIds,
-                                      };
-                                    } else {
-                                      optionalProductData.add({
-                                        'id': selectedproductlinevalue['id'],
-                                        'product_id':
-                                            selectedproductlinevalue['id'],
-                                        'product_name':
-                                            selectedproductlinevalue['name'],
-                                        'quantity':
-                                            double.parse(qtyController.text),
-                                        'price': double.parse(
-                                            unitPriceController.text),
-                                        'description':
-                                            descriptionController.text,
-                                        'taxes': selectedTaxIds,
-                                      });
-                                    }
-
-                                    notifyListeners();
-                                    Navigator.pop(context);
-                                    if (saleId != null) {
-                                      _hasOptionalProductsModel = true;
-                                      addOptionalProducts(client, saleId!);
-                                    }
-                                  }
-                                }
-                                    : null,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor:
-                                      Theme.of(context).primaryColor,
-                                  disabledBackgroundColor: Colors.grey[300],
-                                  disabledForegroundColor: Colors.grey[500],
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                      vertical: 12),
-                                ),
-                                child: Text(
-                                  isAlreadySelected ? "Update" : "Save",
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      if (isAlreadySelected) ...[
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: OutlinedButton(
-                            onPressed: () {
-                              optionalProductData.removeAt(index!);
-                              notifyListeners();
-                              Navigator.pop(context);
-                              if (saleId != null) {
-                                _hasOptionalProductsModel = true;
-                                addOptionalProducts(client, saleId!);
-                              }
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Theme.of(context).primaryColor,
-                              side: BorderSide(
-                                color: Theme.of(context).primaryColor,
-                                width: 1,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            child: Text(
-                              "Delete",
-                              style: TextStyle(
-                                color: Theme.of(context).primaryColor,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 30),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          });
-        },
-      );
-    }
-  }
-
-  /// Opens bottom sheet to add/edit section or note line
+  /// Opens the bottom sheet for naming a new section or note line, or editing
+  /// the one at [index] when [isAlreadyCreated].
+  ///
+  /// [type] is the line's `display_type` (`line_section` or `line_note`).
   Future<void> showEditSectionBottomSheet(String type, int? index,
       bool isAlreadyCreated, BuildContext context) async {
     late TextEditingController nameController;
@@ -1756,8 +998,9 @@ class QuotationFormProvider extends ChangeNotifier {
     }
 
     if (context.mounted) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       showModalBottomSheet(
-        backgroundColor: Colors.white,
+        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         context: context,
         isScrollControlled: true,
         shape: const RoundedRectangleBorder(
@@ -1775,11 +1018,14 @@ class QuotationFormProvider extends ChangeNotifier {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Text(
                     "Edit Section / Note",
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black),
                   ),
                 ),
                 SizedBox(
@@ -1790,8 +1036,8 @@ class QuotationFormProvider extends ChangeNotifier {
                   children: [
                     Text(
                       type == 'line_section' ? "Section" : "Note",
-                      style: const TextStyle(
-                          color: Colors.black54,
+                      style: TextStyle(
+                          color: isDark ? Colors.white60 : Colors.black54,
                           fontSize: 16,
                           fontWeight: FontWeight.normal),
                     ),
@@ -1807,7 +1053,7 @@ class QuotationFormProvider extends ChangeNotifier {
                             : "Add Note",
                         floatingLabelStyle: const TextStyle(color: Colors.grey),
                         labelStyle: const TextStyle(color: Colors.grey),
-                        fillColor: Color(0xFFF2F4F6),
+                        fillColor: isDark ? Colors.grey[850] : const Color(0xFFF2F4F6),
                         filled: true,
                         enabledBorder: OutlineInputBorder(
                             borderSide: BorderSide.none,
@@ -1841,6 +1087,7 @@ class QuotationFormProvider extends ChangeNotifier {
                           ),
                           onPressed: () {
                             productlinedata.removeAt(index!);
+                            isChanged = true;
                             notifyListeners();
                             Navigator.pop(context);
                           },
@@ -1908,6 +1155,7 @@ class QuotationFormProvider extends ChangeNotifier {
                               orderlineId: null,
                             ));
                           }
+                          isChanged = true;
                           notifyListeners();
                           Navigator.pop(context);
                         },
@@ -1939,14 +1187,21 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Shows the dialog that lets the user choose how a customer is linked to the
+  /// quotation created from opportunity [leadId]: create a new customer, pick
+  /// an existing one, or none.
+  ///
+  /// On Apply it runs [createQuotationPartner] and, when that succeeds, opens
+  /// [NewQuotationForm] for the lead.
   Future<void> showQuotationDialog(BuildContext context, OdooClient client,
       int leadId, SessionModel session) {
     int? selectedPartnerId;
 
     return showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.4),
+      barrierColor: Colors.black.withValues(alpha: 0.4),
       builder: (BuildContext context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         final odoomanagerprovider =
             Provider.of<OdooClientManager>(context, listen: false);
         final allcustomer = odoomanagerprovider.customerItems;
@@ -1954,7 +1209,7 @@ class QuotationFormProvider extends ChangeNotifier {
         return StatefulBuilder(
           builder: (context, setState) {
             return Dialog(
-              backgroundColor: Colors.white,
+              backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -1968,22 +1223,22 @@ class QuotationFormProvider extends ChangeNotifier {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      const Text(
+                      Text(
                         "Select Customer Action",
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 18,
-                          color: Color(0xFF101010),
+                          color: isDark ? Colors.white : const Color(0xFF101010),
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
+                      Text(
                         "Choose how to link a customer to this quotation.",
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13,
-                          color: Color(0xFF666666),
+                          color: isDark ? Colors.grey[400] : const Color(0xFF666666),
                           height: 1.5,
                         ),
                       ),
@@ -2006,8 +1261,8 @@ class QuotationFormProvider extends ChangeNotifier {
                         borderRadius: BorderRadius.circular(8),
                         selectedColor: Colors.white,
                         fillColor: const Color(0xFFC03355),
-                        color: const Color(0xFF101010),
-                        borderColor: const Color(0xFFE0E0E0),
+                        color: isDark ? Colors.white70 : const Color(0xFF101010),
+                        borderColor: isDark ? Colors.grey[700] : const Color(0xFFE0E0E0),
                         selectedBorderColor: const Color(0xFFC03355),
                         constraints: const BoxConstraints(
                           minHeight: 40,
@@ -2044,9 +1299,12 @@ class QuotationFormProvider extends ChangeNotifier {
                           validator: (value) =>
                               value == null ? "Please select a customer" : null,
                           hintBuilder: (context, hint, enabled) {
-                            return const Text(
+                            return Text(
                               "Select A Customer",
-                              style: TextStyle(color: Color(0xFF666666)),
+                              style: TextStyle(
+                                  color: isDark
+                                      ? Colors.grey[400]
+                                      : const Color(0xFF666666)),
                             );
                           },
                           items: allcustomer,
@@ -2180,25 +1438,31 @@ class QuotationFormProvider extends ChangeNotifier {
     );
   }
 
-  /// Opens dialog to choose invoice type (regular / down payment % / fixed)
-  /// and creates invoice via sale.advance.payment.inv wizard
+  /// Opens the dialog for choosing the invoice type (regular, down payment
+  /// percentage or fixed amount) and creates the invoice through the
+  /// `sale.advance.payment.inv` wizard.
+  ///
+  /// Resolves to the new invoice id, or `null` when the dialog is dismissed or
+  /// invoicing fails.
   Future<int?> createInvoiceDialog(
       BuildContext context, OdooClient client, SessionModel session) async {
     return showDialog<int?>(
       context: context,
       barrierDismissible: false,
       builder: (BuildContext dialogContext) {
+        final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
         final formKey = GlobalKey<FormState>();
         String? invoiceAction = "delivered";
         final TextEditingController amountController = TextEditingController();
         final TextEditingController fixedAmountController =
             TextEditingController();
-        bool _isSubmitting = false;
+        bool isSubmitting = false;
 
         return StatefulBuilder(
           builder: (dialogContext, setState) {
             return Dialog(
-              backgroundColor: AppColors().fillColor,
+              backgroundColor:
+                  isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -2218,22 +1482,23 @@ class QuotationFormProvider extends ChangeNotifier {
                         crossAxisAlignment: CrossAxisAlignment.center,
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             "Create Invoice",
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : Colors.black,
                             ),
                           ),
                           InkWell(
                             onTap: () => Navigator.pop(dialogContext, null),
                             borderRadius: BorderRadius.circular(20),
-                            child: const Padding(
-                              padding: EdgeInsets.all(4),
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
                               child: Icon(
                                 Icons.close,
                                 size: 22,
-                                color: Colors.black54,
+                                color: isDark ? Colors.white60 : Colors.black54,
                               ),
                             ),
                           ),
@@ -2244,7 +1509,7 @@ class QuotationFormProvider extends ChangeNotifier {
                         "Select the type of invoice you want to create",
                         style: TextStyle(
                           fontSize: 13,
-                          color: AppColors().subHeading.withOpacity(0.8),
+                          color: AppColors().subHeading.withValues(alpha: 0.8),
                         ),
                       ),
                       const SizedBox(height: 24),
@@ -2299,6 +1564,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                   invoiceAction: invoiceAction,
                                   amountController: amountController,
                                   fixedAmountController: fixedAmountController,
+                                  isDark: isDark,
                                 ),
                               ),
                             ],
@@ -2314,9 +1580,9 @@ class QuotationFormProvider extends ChangeNotifier {
                           borderRadius: 8,
                           height: 48,
                           fontSize: 16,
-                          isLoading: _isSubmitting,
+                          isLoading: isSubmitting,
                           onPressed: () async {
-                                  if (_isSubmitting) return;
+                                  if (isSubmitting) return;
                                   if (formKey.currentState!.validate()) {
                                     double orderTotal = 0.0;
                                     try {
@@ -2330,6 +1596,10 @@ class QuotationFormProvider extends ChangeNotifier {
                                       orderTotal = totals['total'] ?? 0.0;
                                     } catch (_) {
                                       orderTotal = 0.0;
+                                    }
+                                    if (!context.mounted ||
+                                        !dialogContext.mounted) {
+                                      return;
                                     }
                                     double? downPayment;
                                     bool isDownPayment = false;
@@ -2357,7 +1627,9 @@ class QuotationFormProvider extends ChangeNotifier {
                                       showDialog(
                                         context: dialogContext,
                                         builder: (context) => AlertDialog(
-                                          backgroundColor: Colors.white,
+                                          backgroundColor: isDark
+                                              ? const Color(0xFF1E1E1E)
+                                              : Colors.white,
                                           shape: RoundedRectangleBorder(
                                             borderRadius:
                                                 BorderRadius.circular(16),
@@ -2370,7 +1642,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                                 height: 72,
                                                 decoration: BoxDecoration(
                                                   color: AppStyle.primaryColor
-                                                      .withOpacity(0.08),
+                                                      .withValues(alpha: 0.08),
                                                   borderRadius:
                                                       BorderRadius.circular(20),
                                                 ),
@@ -2385,13 +1657,15 @@ class QuotationFormProvider extends ChangeNotifier {
                                                 ),
                                               ),
                                               const SizedBox(height: 12),
-                                              const Text(
+                                              Text(
                                                 'Invalid Down Payment',
                                                 textAlign: TextAlign.center,
                                                 style: TextStyle(
                                                   fontSize: 18,
                                                   fontWeight: FontWeight.bold,
-                                                  color: Colors.black,
+                                                  color: isDark
+                                                      ? Colors.white
+                                                      : Colors.black,
                                                 ),
                                               ),
                                             ],
@@ -2399,9 +1673,11 @@ class QuotationFormProvider extends ChangeNotifier {
                                           content: RichText(
                                             textAlign: TextAlign.center,
                                             text: TextSpan(
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 14,
-                                                color: Colors.black87,
+                                                color: isDark
+                                                    ? Colors.white70
+                                                    : Colors.black87,
                                               ),
                                               children: [
                                                 const TextSpan(
@@ -2451,8 +1727,10 @@ class QuotationFormProvider extends ChangeNotifier {
                                                           foregroundColor:
                                                               AppStyle
                                                                   .primaryColor,
-                                                          backgroundColor:
-                                                              Colors.white,
+                                                          backgroundColor: isDark
+                                                              ? const Color(
+                                                                  0xFF1E1E1E)
+                                                              : Colors.white,
                                                           side: BorderSide(
                                                               color: AppStyle
                                                                   .primaryColor,
@@ -2489,7 +1767,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                                         onPressed: () async {
                                                           Navigator.of(context)
                                                               .pop();
-                                                          setState(() => _isSubmitting = true);
+                                                          setState(() => isSubmitting = true);
                                                           try {
                                                             await _continueWithInvoiceCreation(
                                                               context,
@@ -2504,7 +1782,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                                             );
                                                           } finally {
                                                             if (dialogContext.mounted) {
-                                                              setState(() => _isSubmitting = false);
+                                                              setState(() => isSubmitting = false);
                                                             }
                                                           }
                                                         },
@@ -2547,7 +1825,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                       );
                                       return;
                                     }
-                                    setState(() => _isSubmitting = true);
+                                    setState(() => isSubmitting = true);
                                     try {
                                       await _continueWithInvoiceCreation(
                                         context,
@@ -2562,7 +1840,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                       );
                                     } finally {
                                       if (dialogContext.mounted) {
-                                        setState(() => _isSubmitting = false);
+                                        setState(() => isSubmitting = false);
                                       }
                                     }
                                   }
@@ -2580,6 +1858,8 @@ class QuotationFormProvider extends ChangeNotifier {
     );
   }
 
+  /// Builds one selectable row of the invoice-type dialog, highlighted when
+  /// [groupValue] equals [value].
   Widget _buildInvoiceOption({
     required BuildContext context,
     required String title,
@@ -2588,6 +1868,7 @@ class QuotationFormProvider extends ChangeNotifier {
     required Function(String?) onChanged,
   }) {
     final isSelected = groupValue == value;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return GestureDetector(
       onTap: () => onChanged(value),
@@ -2595,24 +1876,26 @@ class QuotationFormProvider extends ChangeNotifier {
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
         decoration: BoxDecoration(
           border: Border.all(
-            color: Colors.grey.shade200,
+            color: isDark ? Colors.grey[700]! : Colors.grey.shade200,
             width: 1,
           ),
           borderRadius: BorderRadius.circular(8),
-          color: Colors.white,
+          color: isDark ? Colors.grey[850] : Colors.white,
         ),
         child: Row(
           children: [
-            Radio<String>(
-              value: value,
+            RadioGroup<String>(
               groupValue: groupValue,
               onChanged: onChanged,
-              fillColor: WidgetStatePropertyAll(
-                isSelected
-                    ? Theme.of(context).primaryColor
-                    : Colors.grey.shade400,
+              child: Radio<String>(
+                value: value,
+                fillColor: WidgetStatePropertyAll(
+                  isSelected
+                      ? Theme.of(context).primaryColor
+                      : Colors.grey.shade400,
+                ),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -2624,7 +1907,7 @@ class QuotationFormProvider extends ChangeNotifier {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
-                      color: Colors.black,
+                      color: isDark ? Colors.white : Colors.black,
                     ),
                   ),
                 ],
@@ -2636,10 +1919,13 @@ class QuotationFormProvider extends ChangeNotifier {
     );
   }
 
+  /// Builds the amount field matching [invoiceAction]: a percentage field for
+  /// `percentage`, a fixed amount field for `fixed`, and nothing otherwise.
   Widget _buildInputFields({
     required String? invoiceAction,
     required TextEditingController amountController,
     required TextEditingController fixedAmountController,
+    bool isDark = false,
   }) {
     if (invoiceAction == 'percentage') {
       return Column(
@@ -2648,12 +1934,12 @@ class QuotationFormProvider extends ChangeNotifier {
         children: [
           const SizedBox(height: 24),
           RichText(
-            text: const TextSpan(
+            text: TextSpan(
               text: "Percentage %",
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.normal,
-                color: Colors.black,
+                color: isDark ? Colors.white : Colors.black,
               ),
               children: [
                 TextSpan(
@@ -2672,9 +1958,9 @@ class QuotationFormProvider extends ChangeNotifier {
                   controller: amountController,
                   keyboardType: TextInputType.number,
                   inputFormatters: [_PercentageSuffixFormatter()],
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
-                    color: Colors.black87,
+                    color: isDark ? Colors.white : Colors.black87,
                     fontWeight: FontWeight.w600,
                   ),
                   validator: (value) {
@@ -2702,7 +1988,7 @@ class QuotationFormProvider extends ChangeNotifier {
                       fontStyle: FontStyle.italic,
                     ),
                     filled: true,
-                    fillColor: Colors.grey[100],
+                    fillColor: isDark ? Colors.grey[800] : Colors.grey[100],
                     prefix: const SizedBox(width: 14),
                     contentPadding: const EdgeInsets.fromLTRB(0, 14, 14, 14),
                     border: OutlineInputBorder(
@@ -2739,12 +2025,12 @@ class QuotationFormProvider extends ChangeNotifier {
         children: [
           const SizedBox(height: 24),
           RichText(
-            text: const TextSpan(
+            text: TextSpan(
               text: "Fixed Amount",
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.normal,
-                color: Colors.black,
+                color: isDark ? Colors.white : Colors.black,
               ),
               children: [
                 TextSpan(
@@ -2763,9 +2049,9 @@ class QuotationFormProvider extends ChangeNotifier {
             controller: fixedAmountController,
             keyboardType: TextInputType.number,
             cursorColor: const Color(0xFFC03355),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
-              color: Colors.black87,
+              color: isDark ? Colors.white : Colors.black87,
               fontWeight: FontWeight.w600,
             ),
             validator: (value) {
@@ -2779,7 +2065,7 @@ class QuotationFormProvider extends ChangeNotifier {
             },
             decoration: InputDecoration(
               filled: true,
-              fillColor: Colors.grey[100],
+              fillColor: isDark ? Colors.grey[800] : Colors.grey[100],
               errorStyle: const TextStyle(
                 color: Colors.red,
                 fontSize: 12,
@@ -2822,6 +2108,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return const SizedBox.shrink(key: ValueKey('none'));
   }
 
+  /// Ticks or unticks the attachment [attachmentId] for the quotation PDF and
+  /// notifies listeners.
   void toggleAttachmentSelection(int attachmentId) {
     if (selectedDocumentids.contains(attachmentId)) {
       selectedDocumentids.remove(attachmentId);
@@ -2831,6 +2119,9 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ticks or unticks product document [productDocId] for order line
+  /// [orderLineId], mirrors the selection into that line's `productDocumentIds`
+  /// within [productLines], and notifies listeners.
   void toggleProductSelection(
       int orderLineId, int productDocId, List<ProductLine> productLines) {
     if (!selectedProductDocuments.containsKey(orderLineId)) {
@@ -2858,6 +2149,8 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Returns the `ir.attachment` records of the `product.template` ids in
+  /// [productIds], or an empty list on failure.
   Future<List<dynamic>> fetchProductDocuments(
       OdooClient client, List<int> productIds) async {
     try {
@@ -2880,6 +2173,12 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the optional products of quotation template [id]
+  /// (`sale.order.template.option`) merged with product price, description and
+  /// taxes.
+  ///
+  /// Stores the result in [optionalProductData], notifies listeners and returns
+  /// it; returns an empty list on failure.
   Future<List<dynamic>> fetchOptionalProductsWithDetails(
       OdooClient client, int id) async {
     try {
@@ -2987,7 +2286,37 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Sets selected partner and loads address
+  /// The picked customer as an item for the Customer dropdown.
+  ///
+  /// The customer list is loaded once per session, so it misses customers
+  /// made since — e.g. the one a lead conversion creates. Looking one up
+  /// without a fallback threw while building and left a blank screen; it
+  /// falls back to the customer's own name instead.
+  CustomerItem? selectedCustomerItem(List<CustomerItem> items) {
+    final id = selectedpartnerid;
+    if (id == null) return null;
+    for (final item in items) {
+      if (item.id == id) return item;
+    }
+    final name = selectedPartnerName ?? 'Unknown';
+    return CustomerItem(id: id, name: name, fullname: name, email: '');
+  }
+
+  /// Links the quotation to an opportunity, or unlinks it on `null`. Saved
+  /// with the quotation like any other edit; the Opportunity picker on the
+  /// form and the one under Other Info both read [currentopportunityId].
+  void setOpportunityId(int? id) {
+    currentopportunityId = id;
+    // isChanged only notifies on a false → true flip, and the two pickers
+    // have to follow each other on every pick.
+    isChanged = true;
+    notifyListeners();
+  }
+
+  /// Selects customer [id], loads its `res.partner` details and fills
+  /// [addressController] with the formatted address.
+  ///
+  /// Failures are swallowed, leaving the previous address in place.
   Future<void> setpartnerid(int id, OdooClient client) async {
     selectedpartnerid = id;
 
@@ -3002,7 +2331,15 @@ class QuotationFormProvider extends ChangeNotifier {
           ]
         ],
         'kwargs': {
-          'fields': ['street', 'vat', 'city', 'state_id', 'zip', 'country_id'],
+          'fields': [
+            'name',
+            'street',
+            'vat',
+            'city',
+            'state_id',
+            'zip',
+            'country_id'
+          ],
         },
       });
 
@@ -3019,6 +2356,9 @@ class QuotationFormProvider extends ChangeNotifier {
       partnerdetails = updatedList;
 
       final partnerDetails = updatedList.first;
+      if (selectedpartnerid == id && partnerDetails['name'] is String) {
+        selectedPartnerName = partnerDetails['name'];
+      }
       String street = partnerDetails['street'] ?? "";
       String city = partnerDetails['city'] ?? "";
       String state = (partnerDetails['state_id'] is List &&
@@ -3048,10 +2388,17 @@ class QuotationFormProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Prepares the form for a new quotation of opportunity [leadid] and reads
+  /// the opportunity's customer.
+  ///
+  /// Unless the customer dialog chose `nothing` or [path] is true, the lead's
+  /// customer and address are applied. Returns `false` when the lead cannot be
+  /// read.
   Future<bool> fetchSaleAndPartnerData(OdooClient client, SessionModel session,
       int leadid, bool path, BuildContext context) async {
     isLoading = true;
     selectedpartnerid = null;
+    selectedPartnerName = null;
 
     jsonData = null;
     currentopportunityId = leadid;
@@ -3086,6 +2433,8 @@ class QuotationFormProvider extends ChangeNotifier {
       if (selectedAction != "nothing") {
         if (!path) {
           selectedpartnerid = partnerdata[0]['partner_id'][0];
+          selectedPartnerName =
+              _safeListString(partnerdata[0]['partner_id'], 1);
           await setpartnerid(selectedpartnerid!, client);
           notifyListeners();
           return true;
@@ -3104,6 +2453,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the sale taxes (`account.tax`) of the session's company hierarchy
+  /// for [countryId].
+  ///
+  /// Returns an empty list on failure.
   Future<List<Tax>> fetchTaxes(
     OdooClient client,
     SessionModel session,
@@ -3139,7 +2492,11 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Loads and applies sale order template lines + optional products
+  /// Loads the lines of quotation template [id] into [productlinedata], then
+  /// loads its optional products.
+  ///
+  /// Product lines take their description and the company's taxes from the
+  /// product; section and note lines are kept. Failures are swallowed.
   Future<void> gettemplatedata(
     OdooClient client,
     SessionModel session,
@@ -3307,11 +2664,16 @@ class QuotationFormProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Whether [taxId] is one of the taxes in [taxesList]; [sessionCompanyId] is not used.
   bool isTaxBelongsToCompany(
       int taxId, int sessionCompanyId, List<Tax> taxesList) {
     return taxesList.any((tax) => tax.id == taxId);
   }
 
+  /// Returns the name of the tax field on `sale.order.line`: `tax_ids` when the
+  /// model has it, otherwise `tax_id`.
+  ///
+  /// Throws when neither exists or the lookup fails.
   Future<String> fetchTaxFieldName(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -3335,6 +2697,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Shows the "Send Quotation by Email" dialog for the loaded order; Send
+  /// calls [sendQuotationEmail].
+  ///
+  /// Shows a message and does nothing when no order id is available.
   void showSendByEmailDialog(BuildContext context, OdooClient client) {
     final quotationProvider =
         Provider.of<QuotationFormProvider>(context, listen: false);
@@ -3350,11 +2716,33 @@ class QuotationFormProvider extends ChangeNotifier {
     showDialog(
       context: context,
       builder: (BuildContext dialogContext) {
+        final isDark =
+            Theme.of(dialogContext).brightness == Brightness.dark;
         return AlertDialog(
-          backgroundColor: Colors.white,
-          title: const Text(
-            "Send Quotation by Email",
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+          // The × closes it, so the footer holds only Send.
+          titlePadding: const EdgeInsets.fromLTRB(24, 16, 12, 0),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  "Send Quotation by Email",
+                  style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                icon: Icon(
+                  HugeIcons.strokeRoundedCancel01,
+                  size: 20,
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+            ],
           ),
           content: SingleChildScrollView(
             child: Column(
@@ -3367,16 +2755,16 @@ class QuotationFormProvider extends ChangeNotifier {
                     Text(
                       "Quotation",
                       style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                           fontSize: 14),
                     ),
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        saleOrderData?.quotationName ?? 'N/A',
+                        saleOrderData.quotationName,
                         style: TextStyle(
-                          color: Colors.black,
+                          color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
                           fontSize: 16,
                         ),
@@ -3393,16 +2781,16 @@ class QuotationFormProvider extends ChangeNotifier {
                     Text(
                       "Customer",
                       style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                           fontSize: 14),
                     ),
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        saleOrderData?.customerName ?? 'N/A',
+                        saleOrderData.customerName,
                         style: TextStyle(
-                          color: Colors.black,
+                          color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
                           fontSize: 16,
                         ),
@@ -3419,16 +2807,16 @@ class QuotationFormProvider extends ChangeNotifier {
                     Text(
                       "Quotation Date",
                       style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                           fontSize: 14),
                     ),
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        saleOrderData?.orderDate ?? 'N/A',
+                        saleOrderData.orderDate ?? 'N/A',
                         style: TextStyle(
-                          color: Colors.black,
+                          color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
                           fontSize: 16,
                         ),
@@ -3445,16 +2833,16 @@ class QuotationFormProvider extends ChangeNotifier {
                     Text(
                       "Expiration Date",
                       style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                           fontSize: 14),
                     ),
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        saleOrderData?.validityDate ?? 'N/A',
+                        saleOrderData.validityDate ?? 'N/A',
                         style: TextStyle(
-                          color: Colors.black,
+                          color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
                           fontSize: 16,
                         ),
@@ -3471,16 +2859,16 @@ class QuotationFormProvider extends ChangeNotifier {
                     Text(
                       "Total Amount",
                       style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                           fontSize: 14),
                     ),
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        "${saleOrderData?.currencySymbol ?? '\$'}${saleOrderData?.totalAmount?.toStringAsFixed(2) ?? '0.00'}",
+                        "${saleOrderData.currencySymbol ?? '\$'}${saleOrderData.totalAmount.toStringAsFixed(2)}",
                         style: TextStyle(
-                          color: Colors.black,
+                          color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
                           fontSize: 16,
                         ),
@@ -3497,16 +2885,16 @@ class QuotationFormProvider extends ChangeNotifier {
                     Text(
                       "Subtotal",
                       style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                           fontSize: 14),
                     ),
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        "${saleOrderData?.currencySymbol ?? '\$'}${saleOrderData?.totaluntaxed?.toStringAsFixed(2) ?? '0.00'}",
+                        "${saleOrderData.currencySymbol ?? '\$'}${saleOrderData.totaluntaxed.toStringAsFixed(2)}",
                         style: TextStyle(
-                          color: Colors.black,
+                          color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
                           fontSize: 16,
                         ),
@@ -3522,16 +2910,16 @@ class QuotationFormProvider extends ChangeNotifier {
                     Text(
                       "Tax",
                       style: TextStyle(
-                          color: Colors.grey[600],
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           fontWeight: FontWeight.w500,
                           fontSize: 14),
                     ),
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        "${saleOrderData?.currencySymbol ?? '\$'}${saleOrderData?.taxedAmount?.toStringAsFixed(2) ?? '0.00'}",
+                        "${saleOrderData.currencySymbol ?? '\$'}${saleOrderData.taxedAmount.toStringAsFixed(2)}",
                         style: TextStyle(
-                          color: Colors.black,
+                          color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
                           fontSize: 16,
                         ),
@@ -3544,54 +2932,31 @@ class QuotationFormProvider extends ChangeNotifier {
               ],
             ),
           ),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
           actions: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                Expanded(
-                  child: ElevatedButton(
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      side:
-                          BorderSide(color: AppStyle.primaryColor, width: 1.5),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.of(dialogContext).pop();
-                    },
-                    child: Text(
-                      "Cancel",
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                        color: AppStyle.primaryColor,
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppStyle.primaryColor,
                       foregroundColor: Colors.white,
                       elevation: 0,
+                      minimumSize: const Size.fromHeight(48),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     onPressed: () async {
+                      final navigator = Navigator.of(dialogContext);
                       await quotationProvider.sendQuotationEmail(
                         client,
                         saleId,
                         dialogContext,
                         isOdoo18: true,
                       );
-                      Navigator.of(dialogContext).pop();
+                      navigator.pop();
                     },
                     child: const Text(
                       "Send",
@@ -3610,8 +2975,12 @@ class QuotationFormProvider extends ChangeNotifier {
     );
   }
 
-  /// Opens email composer and sends quotation to customer
-  /// Also marks as "sent" if still in draft
+  /// Sends quotation [saleId] to the customer by email.
+  ///
+  /// Runs `action_quotation_send` to get the default mail template, sends the
+  /// message through the mail composer wizard and, when the order is still a
+  /// draft, marks it as sent. A loading dialog is shown meanwhile; failures
+  /// are reported in a snackbar with the server's reason.
   Future<void> sendQuotationEmail(
       OdooClient client, int saleId, BuildContext context,
       {bool isOdoo18 = true}) async {
@@ -3621,7 +2990,16 @@ class QuotationFormProvider extends ChangeNotifier {
       builder: (context) =>
           const GlobalLoadingDialog(message: "Sending Email..."),
     );
+    // The dialog comes down exactly once; popping it again on a later
+    // failure closed the quotation screen itself.
+    var dialogOpen = true;
+    void closeDialog() {
+      if (!dialogOpen || !context.mounted) return;
+      dialogOpen = false;
+      Navigator.pop(context);
+    }
 
+    var sent = false;
     try {
       final quotationResponse = await CompanySessionManager.callKwWithCompany({
         'model': 'sale.order',
@@ -3634,7 +3012,11 @@ class QuotationFormProvider extends ChangeNotifier {
       int? templateId = contextData?['default_template_id'];
 
       if (templateId == null) {
-        if (context.mounted) Navigator.pop(context);
+        closeDialog();
+        if (context.mounted) {
+          CustomSnackbar.showError(
+              context, 'No email template is set up for quotations.');
+        }
         return;
       }
 
@@ -3649,8 +3031,11 @@ class QuotationFormProvider extends ChangeNotifier {
         'kwargs': {'fields': datalist},
       });
 
-      if (saleOrder.isEmpty || saleOrder[0]['partner_id'] == null) {
-        if (context.mounted) Navigator.pop(context);
+      if (saleOrder.isEmpty || saleOrder[0]['partner_id'] is! List) {
+        closeDialog();
+        if (context.mounted) {
+          CustomSnackbar.showError(context, 'This quotation has no customer.');
+        }
         return;
       }
 
@@ -3686,8 +3071,9 @@ class QuotationFormProvider extends ChangeNotifier {
         'kwargs': {},
       });
 
+      sent = true;
+      closeDialog();
       if (context.mounted) {
-        Navigator.pop(context);
         CustomSnackbar.showSuccess(context, 'Email Sent Successfully');
       }
 
@@ -3719,26 +3105,41 @@ class QuotationFormProvider extends ChangeNotifier {
       notifyListeners();
       setupState();
 
-      final quotationViewProvider =
-          Provider.of<QuotationViewProvider>(context, listen: false);
-      final clientManager =
-          Provider.of<OdooClientManager>(context, listen: false);
       if (context.mounted) {
+        final quotationViewProvider =
+            Provider.of<QuotationViewProvider>(context, listen: false);
+        final clientManager =
+            Provider.of<OdooClientManager>(context, listen: false);
         await quotationViewProvider.getQuotationsAndReport(
           context: context,
           session: clientManager.currentsession!,
         );
       }
     } catch (e) {
-      if (context.mounted) {
-        Navigator.pop(context);
-        CustomSnackbar.showError(context, 'Error sending email');
+      closeDialog();
+      // Past this point the email is out; only the follow-up refresh failed.
+      if (!sent && context.mounted) {
+        CustomSnackbar.showError(
+            context, 'Error sending email: ${_rpcErrorReason(e)}');
       }
     }
   }
 
-  /// Creates a new quotation (sale.order) record in Odoo
-  /// Returns `true` on success
+  /// The server's own message inside an RPC error, for showing to the user.
+  String _rpcErrorReason(Object error) {
+    final text = error.toString();
+    final match = RegExp(r'message: (.+?), arguments:', dotAll: true)
+        .firstMatch(text);
+    final reason = match?.group(1)?.trim();
+    if (reason != null && reason.isNotEmpty) return reason;
+    return 'Please try again.';
+  }
+
+  /// Creates a new `sale.order` from the form state.
+  ///
+  /// Validates the customer and the quotation date and requires at least one
+  /// order line, reporting problems through [customerError], [quotationDateError]
+  /// or a snackbar. Returns `true` on success and `false` otherwise.
   Future<bool> createQuotationOnly(
       QuoteBuilderProvider qoutebuilder,
       QuotationViewProvider viewprovider,
@@ -3765,6 +3166,14 @@ class QuotationFormProvider extends ChangeNotifier {
       return false;
     }
 
+    if (productlinedata.isEmpty) {
+      if (context.mounted) {
+        CustomSnackbar.showWarning(
+            context, 'Add at least one product before creating the quotation');
+      }
+      return false;
+    }
+
     try {
       formatDateQuotation.text =
           DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
@@ -3785,6 +3194,9 @@ class QuotationFormProvider extends ChangeNotifier {
         'require_signature': onlineSignature,
         'require_payment': onlinePayment,
         'client_order_ref': referenceController.text,
+        // Left out when empty, so Odoo derives it from the customer.
+        if (selectedFiscalId != null)
+          'fiscal_position_id': selectedFiscalId!.id,
         'journal_id': journalId?.id,
         'origin': documentController.text,
         'opportunity_id': currentopportunityId,
@@ -3818,8 +3230,10 @@ class QuotationFormProvider extends ChangeNotifier {
         }).toList(),
       };
 
-      if (isSaleManagementInstalled && selectedTemplate?.id != null) {
-        orderData['sale_order_template_id'] = selectedTemplate!.id;
+      // Sent even when empty: left out, Odoo falls back to the company's
+      // default template, undoing a template the user removed.
+      if (isSaleManagementInstalled) {
+        orderData['sale_order_template_id'] = selectedTemplate?.id;
       }
 
       response = await sessionService.callKwWithCompany({
@@ -3858,8 +3272,7 @@ class QuotationFormProvider extends ChangeNotifier {
         }
 
         if (context.mounted) {
-          CustomSnackbar.showSuccess(
-              context, 'Quotation Created Successfully ID: $saleId');
+          CustomSnackbar.showSuccess(context, 'Quotation Created Successfully');
         }
         isLoading = false;
 
@@ -3873,7 +3286,12 @@ class QuotationFormProvider extends ChangeNotifier {
       }
     } catch (e) {
       if (context.mounted) {
-        CustomSnackbar.showError(context, 'Error Occurred While Saving');
+        final detail = e.toString();
+        CustomSnackbar.showError(
+          context,
+          'Error Occurred While Saving'
+          '${detail.isNotEmpty ? ': ${detail.substring(0, detail.length > 200 ? 200 : detail.length)}' : ''}',
+        );
       }
       isLoading = false;
       notifyListeners();
@@ -3881,8 +3299,11 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Updates an existing quotation with current form data
-  /// Handles line create/update/delete commands intelligently
+  /// Writes the form state back to the existing `sale.order` [saleId].
+  ///
+  /// Order lines are sent as create, update and delete commands computed
+  /// against the lines currently on the server. Returns `true` on success and
+  /// `false` when validation or the write fails.
   Future<bool> updateQuotation(
     QuoteBuilderProvider qoutebuilder,
     OdooClient client,
@@ -3998,7 +3419,9 @@ class QuotationFormProvider extends ChangeNotifier {
         'require_signature': onlineSignature,
         'require_payment': onlinePayment,
         'client_order_ref': referenceController.text,
-        'fiscal_position_id': null,
+        // Was always null, which wiped the order's fiscal position on every
+        // save.
+        'fiscal_position_id': selectedFiscalId?.id,
         'journal_id': journalId?.id,
         'origin': documentController.text,
         'opportunity_id': currentopportunityId,
@@ -4012,8 +3435,9 @@ class QuotationFormProvider extends ChangeNotifier {
         'partner_id': partnerId,
         'team_id': selectedTeamId,
       };
-      if (isSaleManagementInstalled && selectedTemplate?.id != null) {
-        data['sale_order_template_id'] = selectedTemplate!.id;
+      // Sent even when empty, so removing the template is saved too.
+      if (isSaleManagementInstalled) {
+        data['sale_order_template_id'] = selectedTemplate?.id;
       }
       if (!isAbsorbed) {
         data['order_line'] = orderLineCommands;
@@ -4097,7 +3521,7 @@ class QuotationFormProvider extends ChangeNotifier {
         countryId = currentCountryId;
       }
 
-      if (saleOrderId == null || saleOrderId <= 0) {
+      if (saleOrderId <= 0) {
         throw Exception(
             'Invalid quotation ID provided. Please select a valid quotation.');
       }
@@ -4261,6 +3685,7 @@ class QuotationFormProvider extends ChangeNotifier {
 
         selectedPaymentTermId = _createPaymentTerm(order['payment_term_id']);
         selectedpartnerid = _safeListInt(order['partner_id'], 0);
+        selectedPartnerName = _safeListString(order['partner_id'], 1);
         selectedTeamId = _safeListInt(order['team_id'], 0);
 
         currencycode = _safeListInt(order['currency_id'], 0);
@@ -4434,9 +3859,10 @@ class QuotationFormProvider extends ChangeNotifier {
           originalError: e,
         );
 
-        if (context != null && context.mounted) {
+        if (context.mounted) {
           Future.microtask(() {
             try {
+              if (!context.mounted) return;
               final quotationProvider =
                   Provider.of<QuotationViewProvider>(context, listen: false);
               quotationProvider.getQuotationsAndReport(
@@ -4465,6 +3891,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the order [saleOrderId] from the Isar cache.
+  ///
+  /// On a hit it fills the form via [_loadFromCache], marks [isOffline] and
+  /// returns `true`; returns `false` when nothing is cached or reading fails.
   Future<bool> loadSaleOrderFromCache(int saleOrderId) async {
     try {
       final cachedData = await IsarService.getSaleOrderComplete(saleOrderId);
@@ -4483,6 +3913,8 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Fills the form state (header fields, address, dates, lines, totals) from a
+  /// cached order map holding the `saleOrder` and `orderLines` entries.
   Future<void> _loadFromCache(Map<String, dynamic> cachedData) async {
     try {
       isLoading = true;
@@ -4564,6 +3996,7 @@ class QuotationFormProvider extends ChangeNotifier {
               : null;
 
       selectedpartnerid = saleOrder.partnerId;
+      selectedPartnerName = saleOrder.partnerName;
       selectedTeamId = saleOrder.teamId;
 
       currencycode = saleOrder.currencyId ?? currencycode;
@@ -4605,6 +4038,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns all marketing campaigns (`utm.campaign`), or an empty list on failure.
   Future<List<Campaign>> fetchCampaigns(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -4624,6 +4058,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns all marketing mediums (`utm.medium`), or an empty list on failure.
   Future<List<Medium>> fetchMediums(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -4643,6 +4078,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns all marketing sources (`utm.source`), or an empty list on failure.
   Future<List<Source>> fetchSources(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -4662,7 +4098,9 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Confirms quotation → turns it into a sale order
+  /// Confirms the quotation (`action_confirm`), turning it into a sales order.
+  ///
+  /// Returns `true` on success.
   Future<bool> confirmSaleOrder(OdooClient client, BuildContext context) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -4775,27 +4213,15 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Cancels the sale order (with wizard + email)
+  /// Cancels the sale order directly (no mail wizard/status-change dialog)
   Future<void> handleCancelOnChange(
       OdooClient client, BuildContext context, int saleOrderId) async {
     try {
-      final cancelRecordResponse =
-          await CompanySessionManager.callKwWithCompany({
-        'model': 'sale.order.cancel',
-        'method': 'create',
-        'args': [
-          {
-            'order_id': saleOrderId,
-          }
-        ],
-        'kwargs': {},
-      });
-
       await CompanySessionManager.callKwWithCompany({
-        'model': 'sale.order.cancel',
-        'method': 'action_send_mail_and_cancel',
+        'model': 'sale.order',
+        'method': 'action_cancel',
         'args': [
-          [cancelRecordResponse]
+          [saleOrderId]
         ],
         'kwargs': {},
       });
@@ -4832,10 +4258,17 @@ class QuotationFormProvider extends ChangeNotifier {
           CustomSnackbar.showSuccess(context, 'Order Cancelled Successfully');
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      if (context.mounted) {
+        CustomSnackbar.showError(context, 'Failed to cancel order: $e');
+      }
+    }
   }
 
-  /// Syncs local optional products to Odoo sale.order.option model
+  /// Replaces the optional products (`sale.order.option`) of order [saleId]
+  /// with [optionalProductData].
+  ///
+  /// Does nothing once the server is known to lack that model.
   Future<void> addOptionalProducts(OdooClient client, int saleId) async {
     if (!_hasOptionalProductsModel) {
       return;
@@ -4900,7 +4333,11 @@ class QuotationFormProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Calculates current totals (untaxed / tax / total) locally
+  /// Computes the untaxed, tax and total amounts of [productlinedata].
+  ///
+  /// Each line is priced through the server's `account.tax` `compute_all` with
+  /// its discount applied; lines that fail are skipped. Returns a map with the
+  /// keys `total_untaxed`, `total_taxed` and `total`.
   Future<Map<String, double>> calculateQuotationTotals(
       OdooClient client) async {
     double totalUntaxed = 0.0;
@@ -4942,6 +4379,13 @@ class QuotationFormProvider extends ChangeNotifier {
     };
   }
 
+  /// Creates and runs the `sale.advance.payment.inv` wizard for the current
+  /// order using the chosen [invoiceAction] and amounts, then reloads the order
+  /// and opens the new invoice.
+  ///
+  /// Updates [loadingMessage] while it works; on success pops [dialogContext]
+  /// with the invoice id, on failure closes the dialog and reports the server's
+  /// message through [parentContext].
   Future<void> _continueWithInvoiceCreation(
     BuildContext parentContext,
     BuildContext dialogContext,
@@ -5015,6 +4459,7 @@ class QuotationFormProvider extends ChangeNotifier {
         loadingMessage = "Finalizing...";
       });
 
+      if (!dialogContext.mounted) return;
       CustomSnackbar.showSuccess(dialogContext, 'Invoice created successfully');
 
       await fetchAndReplaceOrderLines(
@@ -5025,6 +4470,7 @@ class QuotationFormProvider extends ChangeNotifier {
         dialogContext,
       );
 
+      if (!dialogContext.mounted) return;
       Navigator.pop(dialogContext, invoiceId);
       if (invoiceId != null) {
         final nonNullableInvoiceId = invoiceId;
@@ -5040,25 +4486,31 @@ class QuotationFormProvider extends ChangeNotifier {
     } catch (e) {
       setState(() => isLoading = false);
 
-      String errorMsg = 'Failed to create invoice';
-      if (e is OdooException) {
-        final match = RegExp(r'name: [^,]+, message: (.+?), arguments:')
-            .firstMatch(e.message);
-        if (match != null && match.group(1) != null) {
-          errorMsg = match.group(1)!.trim();
-        }
-      }
+      // Odoo's own wording, with its paragraphs and bullets, for a refusal such
+      // as "Cannot create an invoice. No items are available to invoice."
+      final serverMessage =
+          describeOdooFailure(e, action: 'create this invoice').fullMessage;
 
       if (dialogContext.mounted) Navigator.of(dialogContext).pop();
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (parentContext.mounted) {
-          CustomSnackbar.showError(parentContext, errorMsg);
+        if (!parentContext.mounted) return;
+        if (serverMessage != null) {
+          GlobalMethod.showErrorDialog(error: serverMessage, ctx: parentContext);
+        } else {
+          CustomSnackbar.showError(parentContext, 'Failed to create invoice');
         }
       });
     }
   }
 
+  /// Applies the customer choice [action] (`create`, `exist` or `nothing`, with
+  /// [partnerId] for `exist`) to opportunity [leadId] through the
+  /// `crm.quotation.partner` wizard.
+  ///
+  /// Refreshes the CRM leads and the form's customer data, then pops [context]
+  /// once (the customer dialog). Returns `false` and shows an error dialog on
+  /// failure.
   Future<bool> createQuotationPartner(
       OdooClient client,
       int leadId,
@@ -5121,7 +4573,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Initial partner/lead → quotation flow with possible "new/existing/none" choice
+  /// Starts a quotation from opportunity [lead]: asks which customer to use, or
+  /// skips the question when [forceNoPartner] is set.
+  ///
+  /// Callers show a loading dialog beforehand; this method closes it exactly once.
   Future<void> checkPartner(
     OdooClient client,
     dynamic lead,
@@ -5129,6 +4584,15 @@ class QuotationFormProvider extends ChangeNotifier {
     SessionModel session, {
     required bool forceNoPartner,
   }) async {
+    // Callers show a loading dialog first; it has to come down exactly once
+    // on every path, or it sits under the next screen or blocks the app.
+    var loadingClosed = false;
+    void closeLoading() {
+      if (loadingClosed || !context.mounted) return;
+      loadingClosed = true;
+      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+    }
+
     try {
       saleId = null;
       selectedIndex = 0;
@@ -5147,6 +4611,7 @@ class QuotationFormProvider extends ChangeNotifier {
           salenew['context'].containsKey('default_partner_id')) {
         defaultPartnerId = (salenew['context']['default_partner_id'] as int?);
         selectedpartnerid = defaultPartnerId;
+        selectedPartnerName = null;
 
         notifyListeners();
       }
@@ -5161,10 +4626,10 @@ class QuotationFormProvider extends ChangeNotifier {
             if (defaultTagIds is List && defaultTagIds.isNotEmpty) {
               if (defaultTagIds[0] is List && defaultTagIds[0].length > 2) {
                 selectedTagIds = List<int>.from(defaultTagIds[0][2]);
-              } else {}
-            } else {}
-          } else {}
-        } else {}
+              }
+            }
+          }
+        }
 
         notifyListeners();
 
@@ -5172,37 +4637,61 @@ class QuotationFormProvider extends ChangeNotifier {
           bool success = await fetchSaleAndPartnerData(
               client, session, lead['id'], false, context);
 
-          if (context.mounted && Navigator.of(context).canPop()) {
-            Navigator.of(context).pop();
+          // The form's Customer and Opportunity pickers read lists loaded
+          // once per session; a customer or lead made since (e.g. by a lead
+          // conversion) is fetched in before the form opens.
+          if (success && context.mounted) {
+            final clientManager =
+                Provider.of<OdooClientManager>(context, listen: false);
+            final hasCustomer = clientManager.customerItems
+                .any((item) => item.id == selectedpartnerid);
+            final hasLead =
+                clientManager.leadItems.any((item) => item.id == lead['id']);
+            if (!hasCustomer || !hasLead) {
+              await clientManager.getCrmLead();
+            }
           }
+
+          closeLoading();
           if (success && context.mounted) {
             Navigator.push(
               context,
               SlidingPageTransitionRL(
-                page: NewQuotationForm(),
+                page: NewQuotationForm(leadid: lead['id']),
               ),
             );
           }
         }
       } else {
+        closeLoading();
         if (context.mounted) {
           showQuotationDialog(context, client, lead['id'], session);
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      closeLoading();
+      if (context.mounted) {
+        CustomSnackbar.showError(context, 'Could not start the quotation.');
+      }
+    }
   }
 
-  /// Clears current signature
+  /// Removes the picked signature image and marks the form as changed.
   void cleanSignature() {
     pickedFile = null;
     imageBase64 = null;
     image = null;
+    isChanged = true;
     notifyListeners();
   }
 
+  /// Guards [pickImage] against re-entry while the gallery is open.
   bool _isPickingImage = false;
 
-  /// Picks signature image from gallery and converts to base64
+  /// Lets the user pick a signature image from the gallery and stores it,
+  /// base64 encoded, in [imageBase64].
+  ///
+  /// Ignored while a pick is already open; does nothing when the picker is cancelled.
   Future<void> pickImage() async {
     if (_isPickingImage) return;
     _isPickingImage = true;
@@ -5214,6 +4703,7 @@ class QuotationFormProvider extends ChangeNotifier {
         image = File(pickedFile!.path);
         final bytes = await image!.readAsBytes();
         imageBase64 = base64Encode(bytes);
+        isChanged = true;
         notifyListeners();
       }
     } finally {
@@ -5221,8 +4711,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Loads default values (template, payment term, dates, taxes country, etc.)
-  /// Usually called when creating a brand-new quotation
+  /// Loads Odoo's defaults for a new quotation: the company's default template,
+  /// payment term, order and validity dates, currency and tax country.
+  ///
+  /// Usually reached through [prepareNewQuotation]. Puts the form in edit mode.
   Future<void> setDefaultData({
     required OdooClient client,
     required BuildContext context,
@@ -5340,4 +4832,14 @@ class _PercentageSuffixFormatter extends TextInputFormatter {
       selection: TextSelection.collapsed(offset: clean.length),
     );
   }
+}
+
+/// List price plus the extra price of every selected variant attribute.
+double _productTotalPrice(dynamic item) {
+  final double basePrice = (item['list_price'] ?? 0.0) as double;
+  final double extraPrice = item['attributes']?.fold(0.0, (sum, attr) {
+        return sum + (attr['extra_price'] ?? 0.0);
+      }) ??
+      0.0;
+  return basePrice + extraPrice;
 }

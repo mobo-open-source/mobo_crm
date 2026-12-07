@@ -26,6 +26,7 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
+/// State of [SplashScreen]: owns the video controller and decides when to leave the splash.
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
   /// Tracks whether the splash video has already played this app session.
@@ -34,7 +35,9 @@ class _SplashScreenState extends State<SplashScreen>
   /// is not replayed — navigation happens immediately instead.
   static bool _hasPlayedOnce = false;
 
+  /// Controller of the splash video; `null` until [_initializeVideo] creates it.
   VideoPlayerController? _videoController;
+  /// Whether the video finished initializing and can be drawn.
   bool _isVideoInitialized = false;
 
   /// Guards against navigating more than once. Both the video-completion
@@ -116,8 +119,19 @@ class _SplashScreenState extends State<SplashScreen>
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
 
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _restoreSystemBars();
     Navigator.pushReplacementNamed(context, '/auth_check');
+  }
+
+  /// Leaves the full-screen splash mode with the status and navigation bars
+  /// visible again. Switching straight from immersiveSticky to edgeToEdge
+  /// keeps them hidden on Android 11+, which left the whole app full-screen
+  /// with the bottom tab labels under the screen's rounded corner; showing
+  /// every overlay first brings them back.
+  static void _restoreSystemBars() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+        overlays: SystemUiOverlay.values);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
   /// Disposes resources used by the splash screen.
@@ -131,7 +145,7 @@ class _SplashScreenState extends State<SplashScreen>
     _videoController?.removeListener(_videoListener);
     _videoController?.dispose();
 
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _restoreSystemBars();
 
     super.dispose();
   }

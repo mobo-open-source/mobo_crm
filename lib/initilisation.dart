@@ -7,6 +7,7 @@ import 'package:mobo_crm/models/isar/lead_tag_model_isar.dart';
 import 'package:mobo_crm/models/models.dart';
 import 'package:mobo_crm/global_methods/services/global_error_handler.dart';
 import 'package:mobo_crm/screens/login/server_setup_screen.dart';
+import 'package:mobo_crm/services/auth_service.dart';
 import 'package:mobo_crm/services/storage_service.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,62 +24,99 @@ import 'models/LoginPage/session_model.dart';
 /// * User profile picture
 /// * Local storage synchronization (SharedPreferences + Isar)
 ///
-/// This class is usually provided at app root via Provider / Riverpod / InheritedWidget.
+/// This class is provided at the app root through `Provider`.
 class OdooClientManager extends ChangeNotifier {
 
   /// Currently active and authenticated Odoo RPC client.
   /// Usually initialized via [initializeOdooClient] or [ensureClient].
   OdooClient? _client;
 
+  /// Base URL of the connected Odoo server, or `null` before a client exists.
   String? _url;
+  /// Error captured by the last failed [initializeOdooClient], or `null` when it succeeded.
   AppError? initialError;
+  /// Whether the last [initializeOdooClient] run failed; see [initialError].
   bool hasError = false;
+  /// Id of the company's currency (`res.company.currency_id`), or `null` until company data is loaded.
   int? currencycode;
+  /// `res.partner` id of the logged-in user, or `null` before initialization.
   int? currentPartnerId;
+  /// Symbol of the company currency (`res.currency.symbol`), or `null` until company data is loaded.
   String? currencySymbol;
+  /// Leads loaded for the lead pickers (from `crm.lead`, or the Isar cache when offline).
   final List<LeadItem> _leadItems = [];
+  /// Customers loaded for the customer pickers (from `res.partner`, or the Isar cache when offline).
   final List<CustomerItem> _customerItems = [];
+  /// Users with their sales team, loaded for the salesperson pickers.
   final List<SalesPersonItem> _salesPersonItems = [];
+  /// Active sales teams (`crm.team`) loaded for the team pickers.
   final List<SalesTeam> _salesTeams = [];
 
+  /// Active sales teams loaded by [getSalesTeamsAndSalesperson].
   List<SalesTeam> get salesTeams => _salesTeams;
+  /// Companies returned by [getCompany] (`name` and `id` per entry).
   List _companyDetails = [];
+  /// CRM tags (`crm.tag`), from the server or the Isar cache when offline.
   List<LeadTag> _crmTagDetails = [];
+  /// Id of the company's country (`res.company.country_id`), or `null` until company data is loaded.
   int? countryId;
+  /// Company logo as an image ready to display, or `null` when the company has none.
   MemoryImage? companyPicUrl;
+  /// Raw bytes of the company logo, or `null` when the company has none.
   Uint8List? logo;
+  /// Session of the logged-in user, or `null` when no session has been loaded.
   SessionModel? _currentsession;
 
+  /// The authenticated Odoo RPC client, or `null` until one has been created.
   OdooClient? get client => _client;
 
+  /// CRM tags loaded by [getTags].
   List<LeadTag> get crmTagDetails => _crmTagDetails;
+  /// Raw `search_read` result of the logged-in `res.users` record stored by [storeUserSession].
   dynamic _userdetails;
 
+  /// Session of the logged-in user, or `null` when no session has been loaded.
   SessionModel? get currentsession => _currentsession;
 
+  /// Companies loaded by [getCompany].
   List get companyDetails => _companyDetails;
 
+  /// Leads loaded by [getCrmLead].
   List<LeadItem> get leadItems => _leadItems;
 
+  /// Customers loaded by [getCrmLead].
   List<CustomerItem> get customerItems => _customerItems;
 
+  /// Salespeople (users with their sales team) loaded by [getSalesTeamsAndSalesperson].
   List<SalesPersonItem> get salesPersonItem => _salesPersonItems;
 
+  /// Raw `search_read` result of the logged-in `res.users` record stored by [storeUserSession].
   dynamic get userDetails => _userdetails;
+  /// Whether the server runs Odoo 18 or newer (so 19 and 20 are also `true`); defaults to `true` until detected.
   bool isOdoo18 = true;
 
+  /// Base URL of the connected Odoo server, or `null` before a client exists.
   String? get url => _url;
+  /// Whether [initializeOdooClient] is still running or has not run yet.
   bool? isLoading = true;
+  /// Client created while previewing another account during an account switch; separate from [client].
   OdooClient? _tempClient;
 
+  /// Temporary client of the account being switched to, or `null` when no switch is in progress.
   OdooClient? get tempClient => _tempClient;
+  /// Accounts saved in SharedPreferences (`accounts` key), shown in the account switcher.
   List<Map<String, dynamic>> storedaccounts = [];
+  /// Product variants (`product.product`) loaded by [getFullProductData], each with an `attributes` list.
   List allproducts = [];
+  /// Base64 image of the logged-in user's avatar, or `null` when there is none.
   String? _currentUserImageBase64;
 
+  /// Base64 avatar of the logged-in user, or `null` when there is none.
   String? get currentUserImage => _currentUserImageBase64;
 
-  /// Clears almost all in-memory state (used before dispose or reset)
+  /// Clears nearly all in-memory state (the RPC client is kept) and notifies listeners.
+  ///
+  /// Used before dispose or when the active account changes.
   void clearvariables() {
     _url = null;
     currencycode = null;
@@ -107,10 +145,15 @@ class OdooClientManager extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Loads the logged-in user's avatar; wrapper around [loadCurrentUserImage].
   Future<void> _initCurrentUserImage() async {
     await loadCurrentUserImage();
   }
 
+  /// Loads the logged-in user's avatar into [currentUserImage] and notifies listeners.
+  ///
+  /// Uses the image saved with the stored account when present, otherwise reads
+  /// `image_1920` of the user from Odoo. Silently does nothing on failure.
   Future<void> loadCurrentUserImage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -158,6 +201,9 @@ class OdooClientManager extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Re-reads the user's `image_1920` from Odoo into [currentUserImage], for example after the profile photo changed.
+  ///
+  /// Notifies listeners. Silently does nothing on failure.
   Future<void> updateUserImage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -183,7 +229,7 @@ class OdooClientManager extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Ensures that a valid authenticated [SessionModel] exists.
+  /// Returns the current [SessionModel], loading it from [CompanySessionManager] if needed.
   Future<SessionModel> ensureSession() async {
     if (_currentsession != null) return _currentsession!;
 
@@ -209,7 +255,9 @@ class OdooClientManager extends ChangeNotifier {
     return _client!;
   }
 
-  /// Initializes client with a new URL (usually during first setup or server change).
+  /// Resets the cached session and creates a client for a new server.
+  ///
+  /// Used during first setup or when the server changes; the given `url` is kept as the server URL.
   Future<void> initializeOdooClientWithUrl(String url) async {
     await CompanySessionManager.clearSessionCache();
     final client = await CompanySessionManager.getClientEnsured();
@@ -219,13 +267,17 @@ class OdooClientManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Prepares temporary client when switching accounts (preview mode).
+  /// Creates [tempClient] for an account being switched to.
+  ///
+  /// [url] is not used; the client comes from [CompanySessionManager].
   Future<void> initializeOdooClientSwitchAccount(String url) async {
     _tempClient = await CompanySessionManager.getClientEnsured();
     notifyListeners();
   }
 
-  /// Force update current session object and client.
+  /// Replaces the current session with [session] and rebuilds the client from stored preferences.
+  ///
+  /// Always returns `true`.
   Future<bool> updateSession(SessionModel session) async {
     await CompanySessionManager.forceRefreshFromPrefs();
     _client = await CompanySessionManager.getClientEnsured();
@@ -239,7 +291,7 @@ class OdooClientManager extends ChangeNotifier {
   ///
   /// Sequence:
   /// 1. Loads session & client
-  /// 2. Detects server version (18/19 flag)
+  /// 2. Detects the server version ([isOdoo18] means 18 or newer)
   /// 3. Loads user profile picture
   /// 4. Loads company data (logo, currency, country)
   /// 5. Loads CRM leads, customers, tags, sales teams & persons
@@ -267,12 +319,18 @@ class OdooClientManager extends ChangeNotifier {
       _currentsession = session;
       _url = _client!.baseURL;
       currentPartnerId = session.partnerId;
+      // Odoo 19+ rotates the session id; image/cookie headers built from
+      // [currentsession] must follow it or they start failing.
+      CompanySessionManager.registerSessionListener((updated) {
+        _currentsession = updated;
+        notifyListeners();
+      });
 
       final versionInfo = await CompanySessionManager.callVersion();
 
       final serverVersion = versionInfo['server_version']?.toString() ?? '';
-      isOdoo18 =
-          serverVersion.startsWith('18.0') || serverVersion.startsWith('19.0');
+      // "18 or newer": the 18+ code paths also apply to 19, 20 and later.
+      isOdoo18 = AuthService().parseMajorVersion(serverVersion) >= 18;
       await _initCurrentUserImage();
       await getCompanyData(_client!);
       await getCrmLead();
@@ -296,6 +354,11 @@ class OdooClientManager extends ChangeNotifier {
     }
   }
 
+  /// Saves the logged-in account to the `stored_accounts` list in SharedPreferences.
+  ///
+  /// Marks it as the current account (clearing the flag on the others) and
+  /// replaces an existing entry with the same user id, server URL and database;
+  /// otherwise inserts it first. Failures are ignored.
   Future<void> _addToNewStoredAccountsFormat(
     OdooSession session,
     String url,
@@ -353,6 +416,10 @@ class OdooClientManager extends ChangeNotifier {
   /// Saves to two formats:
   /// * legacy 'accounts' list
   /// * new normalized 'stored_accounts' list
+  ///
+  /// Also remembers the server URL, last username and password in
+  /// SharedPreferences. When [login] is `true` and [context] is still mounted,
+  /// navigates to `/init` and clears the back stack. Failures are ignored.
   Future<void> storeUserSession(
     OdooSession session,
     String url,
@@ -400,7 +467,6 @@ class OdooClientManager extends ChangeNotifier {
         'dbName': session.dbName,
         'imageurl':
             imageBase64.isNotEmpty && imageBase64 != 'false' ? imageBase64 : '',
-        'password': password,
         'userName': userName,
         'user': username,
         'userId': session.userId,
@@ -431,16 +497,6 @@ class OdooClientManager extends ChangeNotifier {
       await prefs.setString('lastUsername', username);
       await prefs.setString('lastUrl', url.trim());
 
-      await prefs.setString('password', password);
-      await prefs.setString(
-          'password_${session.userId}_${session.dbName}', password);
-      await prefs.setString('password_${username}_${session.dbName}', password);
-
-      if (username.contains('@')) {
-        await prefs.setString(
-            'password_${username}_${session.dbName}', password);
-      }
-
       notifyListeners();
 
       if (login && context.mounted) {
@@ -450,7 +506,7 @@ class OdooClientManager extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Returns all stored accounts from SharedPreferences ('accounts' key)
+  /// Returns all accounts saved in SharedPreferences (`accounts` key).
   Future<List<Map<String, dynamic>>> getStoredAccounts() async {
     final prefs = await SharedPreferences.getInstance();
     List<String> accounts = prefs.getStringList('accounts') ?? [];
@@ -460,14 +516,14 @@ class OdooClientManager extends ChangeNotifier {
     return result;
   }
 
-  /// Returns list of known server URLs
+  /// Returns the server URLs saved in SharedPreferences (`servers` key).
   Future<List<String>> getStoredServers() async {
     final prefs = await SharedPreferences.getInstance();
     List<String> servers = prefs.getStringList('servers') ?? [];
     return servers;
   }
 
-  /// Filters stored accounts that belong to given server URL
+  /// Returns the accounts in [storedaccounts] whose URL equals [serverUrl] (trimmed).
   List<Map<String, dynamic>> getAccountsForServer(String serverUrl) {
     final accounts = storedaccounts
         .where((account) => account['url'] == serverUrl.trim())
@@ -503,7 +559,9 @@ class OdooClientManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Loads CRM tags (crm.tag) → falls back to Isar cache on failure
+  /// Loads CRM tags (`crm.tag`) and caches them in Isar.
+  ///
+  /// Falls back to the Isar cache when the request fails.
   Future<void> getTags() async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -532,13 +590,16 @@ class OdooClientManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reloads [storedaccounts] from SharedPreferences and notifies listeners.
   Future<void> setstoreddata() async {
     storedaccounts = await getStoredAccounts();
     notifyListeners();
   }
 
-  /// Loads company information (logo, currency, country)
-  /// and prepares [companyPicUrl], [currencySymbol], etc.
+  /// Loads the company logo, currency and country from `res.company` (id 1).
+  ///
+  /// Fills [companyPicUrl], [logo], [currencycode], [currencySymbol] and
+  /// [countryId]. Failures are ignored. [client] is not used.
   Future<void> getCompanyData(OdooClient client) async {
     await SharedPreferences.getInstance();
     try {
@@ -579,9 +640,11 @@ class OdooClientManager extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Creates a new CRM opportunity/lead from voice command parameters.
+  /// Creates a `crm.lead` of type `lead` from voice command [parameters].
   ///
-  /// Returns `true` if creation was successful.
+  /// Reads `name`, `phone`, `email`, `company`, `description`, `probability`
+  /// and `expected_revenue`, using defaults for missing keys. Returns `true`
+  /// when Odoo returns the new record id, `false` otherwise.
   Future<bool> createOpportunityFromVoice(
       Map<String, dynamic> parameters) async {
     try {
@@ -617,8 +680,11 @@ class OdooClientManager extends ChangeNotifier {
     }
   }
 
-  /// Loads CRM leads (crm.lead) and res.partner (customers)
-  /// → falls back to Isar cache on failure
+  /// Loads all leads (`crm.lead`) and customers (`res.partner`) and caches
+  /// them in Isar.
+  ///
+  /// Falls back to the Isar cache when the request fails. Both lists are
+  /// fetched without a limit.
   Future<void> getCrmLead() async {
     _leadItems.clear();
     _customerItems.clear();
@@ -713,8 +779,11 @@ class OdooClientManager extends ChangeNotifier {
     }
   }
 
-  /// Loads complete product catalog including variant attributes and prices.
-  /// Stores result in [allproducts].
+  /// Loads the complete product catalog (`product.product`) including variant
+  /// attributes and extra prices, and stores it in [allproducts].
+  ///
+  /// The list is left unchanged when the request fails or no products exist.
+  /// [client] and [context] are not used.
   Future<void> getFullProductData(
       OdooClient client, SessionModel session, BuildContext context) async {
     try {
@@ -806,12 +875,14 @@ class OdooClientManager extends ChangeNotifier {
 
       allproducts = allproductsraw;
       notifyListeners();
-    } catch (e) {
-      if (context.mounted) {}
+    } catch (_) {
+      // The product list simply stays as it was if the refresh fails.
     }
   }
 
-  /// Loads sales teams (crm.team) and salespersons (res.users)
+  /// Loads active sales teams (`crm.team`) and users with their team (`res.users`).
+  ///
+  /// Failures are ignored and leave the lists as they were.
   Future<void> getSalesTeamsAndSalesperson() async {
     try {
       _salesPersonItems.clear();
@@ -871,6 +942,9 @@ class OdooClientManager extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Loads the names and ids of all companies (`res.company`) into [companyDetails] and notifies listeners.
+  ///
+  /// Silently does nothing on failure.
   Future<void> getCompany() async {
     try {
       _companyDetails.clear();
@@ -927,6 +1001,7 @@ class OdooClientManager extends ChangeNotifier {
       isLoading = true;
       notifyListeners();
 
+      if (!context.mounted) return false;
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(
@@ -944,7 +1019,11 @@ class OdooClientManager extends ChangeNotifier {
     }
   }
 
-  /// Checks whether 'crm' module is installed on the server.
+  /// Whether the `crm` module is installed on the server.
+  ///
+  /// Reads the first 100 installed `ir.module.module` records, so on a server
+  /// with more installed modules `crm` may be missed. Despite the name, `sale`
+  /// is not checked. Returns `false` when the request fails.
   Future<bool> areCrmAndSaleInstalled() async {
     try {
       final result = await CompanySessionManager.callKwWithCompany({

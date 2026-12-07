@@ -11,66 +11,112 @@ part 'sale_order_models.g.dart';
 class SaleOrderIsarCache {
   SaleOrderIsarCache();
 
+  /// Local Isar auto-increment primary key.
   Id id = Isar.autoIncrement;
+  /// Odoo `sale.order` record id.
   int? serverId;
+  /// Order reference (`name`).
   String? name;
+  /// Order state (`draft`, `sent`, `sale`, `done`, `cancel`).
   String? state;
+  /// Ids of the linked invoices (`invoice_ids`).
   List<int>? invoiceIds;
+  /// Customer signature image (`signature`), typically base64 encoded.
   String? signature;
+  /// Name of the person who signed (`signed_by`).
   String? signedBy;
+  /// Date and time the order was signed online (`signed_on`).
   String? signedOn;
+  /// Promised delivery date (`commitment_date`).
   String? commitmentDate;
+  /// Formatted customer address, read from the `customerAddress` key supplied
+  /// by the caller (not an Odoo field).
   String? customerAddress;
+  /// Salesperson id taken from `user_id`.
   int? userId;
+  /// Salesperson display name taken from `user_id`.
   String? userName;
 
+  /// Company id taken from `company_id`.
   int? companyId;
+  /// Company display name taken from `company_id`.
   String? companyName;
 
+  /// Whether the customer must sign online to confirm (`require_signature`).
   bool? requireSignature;
+  /// Whether the customer must pay online to confirm (`require_payment`).
   bool? requirePayment;
+  /// Customer reference (`client_order_ref`).
   String? clientOrderRef;
 
+  /// Fiscal position id taken from `fiscal_position_id`.
   int? fiscalPositionId;
+  /// Fiscal position display name.
   String? fiscalPositionName;
 
+  /// Invoicing journal id taken from `journal_id`.
   int? journalId;
+  /// Invoicing journal display name.
   String? journalName;
 
+  /// Source document (`origin`).
   String? origin;
+  /// Untaxed amount (`amount_untaxed`).
   double? amountUntaxed;
 
+  /// Linked CRM opportunity id (`opportunity_id`).
   int? opportunityId;
 
+  /// Marketing campaign id taken from `campaign_id`.
   int? campaignId;
+  /// Marketing campaign display name.
   String? campaignName;
 
+  /// Marketing medium id taken from `medium_id`.
   int? mediumId;
+  /// Marketing medium display name.
   String? mediumName;
 
+  /// Marketing source id taken from `source_id`.
   int? sourceId;
+  /// Marketing source display name.
   String? sourceName;
 
+  /// Sales team id taken from `team_id`.
   int? teamId;
+  /// Invoicing status (`invoice_status`).
   String? invoiceStatus;
+  /// Ids of the order's tags (`tag_ids`).
   List<int>? tagIds;
 
+  /// Quotation template id taken from `sale_order_template_id`.
   int? saleOrderTemplateId;
+  /// Quotation template display name.
   String? saleOrderTemplateName;
 
+  /// Quotation expiration date (`validity_date`).
   String? validityDate;
+  /// Order date (`date_order`).
   String? dateOrder;
 
+  /// Payment terms id taken from `payment_term_id`.
   int? paymentTermId;
+  /// Payment terms display name.
   String? paymentTermName;
 
+  /// Customer id taken from `partner_id`.
   int? partnerId;
+  /// Customer display name taken from `partner_id`.
   String? partnerName;
 
+  /// Order total including tax (`amount_total`).
   double? amountTotal;
+  /// Tax amount (`amount_tax`).
   double? amountTax;
 
+  /// Currency id taken from `currency_id`.
   int? currencyId;
+  /// Currency symbol; not populated by `fromJson`, so callers set it separately.
   String? currencySymbol;
 
   /// Indexed server ID for search queries.
@@ -126,31 +172,32 @@ class SaleOrderIsarCache {
       ..searchServerId = _asInt(json['id']);
   }
 
-  /// Helper to safely parse a string from dynamic value.
+  /// Returns [val] when it is a non-empty string, otherwise `null`.
   static String? _asString(dynamic val) {
     if (val is String && val.isNotEmpty) return val;
     return null;
   }
 
-  /// Helper to safely parse an int from dynamic value.
+  /// Returns [val] when it is an `int`, otherwise `null`.
   static int? _asInt(dynamic val) {
     if (val is int) return val;
     return null;
   }
 
-  /// Helper to safely parse a double from dynamic value.
+  /// Returns [val] as a `double` when it is numeric, otherwise `null`.
   static double? _asDouble(dynamic val) {
     if (val is num) return val.toDouble();
     return null;
   }
 
-  /// Helper to convert a dynamic list to a list of int IDs.
+  /// Returns the integer entries of [val] when it is a list, otherwise an empty list.
   static List<int> _getIdList(dynamic val) {
     if (val is List) return val.whereType<int>().toList();
     return [];
   }
 
-  /// Helper to get the ID from a JSON [val] in `[id, name]` format.
+  /// Returns the id from an Odoo `[id, name]` many2one value, or `null` for
+  /// `false` or empty values.
   static int? _getId(dynamic val) {
     if (val is List && val.isNotEmpty && val[0] is int) {
       return val[0];
@@ -158,7 +205,8 @@ class SaleOrderIsarCache {
     return null;
   }
 
-  /// Helper to get the Name from a JSON [val] in `[id, name]` format.
+  /// Returns the display name from an Odoo `[id, name]` many2one value, or
+  /// `null` for `false` or empty values.
   static String? _getName(dynamic val) {
     if (val is List && val.length > 1 && val[1] is String) {
       return val[1];
@@ -175,18 +223,33 @@ class SaleOrderIsarCache {
 class SaleOrderLineIsarCache {
   SaleOrderLineIsarCache();
 
+  /// Local Isar auto-increment primary key.
   Id id = Isar.autoIncrement;
+  /// Odoo `sale.order` id of the order this line belongs to.
   int? saleOrderId;
+  /// Odoo `sale.order.line` record id.
   int? orderLineId;
+  /// Product id taken from `product_id`.
   int? productId;
+  /// Product display name; for down payment or note lines this is the line
+  /// `name` instead.
   String? productName;
+  /// Line description (`name`).
   String? name;
+  /// Ordered quantity (`product_uom_qty`).
   double? productUomQty;
+  /// Unit price (`price_unit`).
   double? priceUnit;
+  /// Line type (`display_type`): `line_section`, `line_note`, or `null` for a
+  /// normal product line.
   String? displayType;
+  /// Ids of the taxes applied to the line.
   List<int>? taxIds;
+  /// Discount percentage (`discount`).
   double? discount;
+  /// Whether the line is a down payment line (`is_downpayment`).
   bool? isDownPayment;
+  /// Line subtotal computed locally as quantity times discounted unit price, before tax.
   double? amount;
 
   /// Indexed sale order ID for search queries.
@@ -224,21 +287,26 @@ class SaleOrderLineIsarCache {
       ..searchSaleOrderId = saleOrderId;
   }
 
+  /// Returns [val] when it is a non-empty string, otherwise `null`.
   static String? _asString(dynamic val) {
     if (val is String && val.isNotEmpty) return val;
     return null;
   }
 
+  /// Returns [val] when it is an `int`, otherwise `null`.
   static int? _asInt(dynamic val) {
     if (val is int) return val;
     return null;
   }
 
+  /// Returns the integer entries of [val] when it is a list, otherwise an empty list.
   static List<int> _getIdList(dynamic val) {
     if (val is List) return val.whereType<int>().toList();
     return [];
   }
 
+  /// Returns the id from an Odoo `[id, name]` many2one value, or `null` for
+  /// `false` or empty values.
   static int? _getId(dynamic val) {
     if (val is List && val.isNotEmpty && val[0] is int) {
       return val[0];
@@ -246,6 +314,8 @@ class SaleOrderLineIsarCache {
     return null;
   }
 
+  /// Returns the display name from an Odoo `[id, name]` many2one value, or
+  /// `null` for `false` or empty values.
   static String? _getName(dynamic val) {
     if (val is List && val.length > 1 && val[1] is String) {
       return val[1];
@@ -261,13 +331,21 @@ class SaleOrderLineIsarCache {
 class SaleOrderOptionIsarCache {
   SaleOrderOptionIsarCache();
 
+  /// Local Isar auto-increment primary key.
   Id id = Isar.autoIncrement;
+  /// Odoo `sale.order` id of the order this option belongs to.
   int? saleOrderId;
+  /// Odoo `sale.order.option` record id.
   int? optionId;
+  /// Product id taken from `product_id`.
   int? productId;
+  /// Option display name (copied from the option `name`).
   String? productName;
+  /// Option description (`name`).
   String? name;
+  /// Unit price (`price_unit`).
   double? priceUnit;
+  /// Suggested quantity (`quantity`).
   double? quantity;
 
   /// Indexed sale order ID for search queries.
@@ -288,21 +366,26 @@ class SaleOrderOptionIsarCache {
       ..searchSaleOrderId = saleOrderId;
   }
 
+  /// Returns [val] when it is a non-empty string, otherwise `null`.
   static String? _asString(dynamic val) {
     if (val is String && val.isNotEmpty) return val;
     return null;
   }
 
+  /// Returns [val] when it is an `int`, otherwise `null`.
   static int? _asInt(dynamic val) {
     if (val is int) return val;
     return null;
   }
 
+  /// Returns [val] as a `double` when it is numeric, otherwise `null`.
   static double? _asDouble(dynamic val) {
     if (val is num) return val.toDouble();
     return null;
   }
 
+  /// Returns the id from an Odoo `[id, name]` many2one value, or `null` for
+  /// `false` or empty values.
   static int? _getId(dynamic val) {
     if (val is List && val.isNotEmpty && val[0] is int) {
       return val[0];

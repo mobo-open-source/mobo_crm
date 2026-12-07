@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobo_crm/core/company/services/company_session_service.dart';
 
 import 'package:mobo_crm/models/LoginPage/session_model.dart';
@@ -22,7 +23,7 @@ void main() {
   late MockCompanySessionService mockCompanySessionService;
 
   /// Fake session data returned by the mock session service
-  final FakeSession = SessionModel(
+  final fakeSession = SessionModel(
     sessionId: 'session_123',
     userId: 1,
     userLogin: 'admin',
@@ -40,11 +41,13 @@ void main() {
 
   /// Register fallback value for mocking session model
   setUpAll(() {
-    registerFallbackValue(FakeSession);
+    registerFallbackValue(fakeSession);
   });
 
   /// Initialize mocks and the service before each test
   setUp(() {
+    // No stored user id, so the portal-user check short-circuits to false.
+    SharedPreferences.setMockInitialValues({});
     storageService = MockStorageService();
     appInstallCheck = MockAppInstallCheck();
     mockCompanySessionService = MockCompanySessionService();
@@ -68,7 +71,7 @@ void main() {
           )).thenAnswer((_) async => true);
 
       when(() => mockCompanySessionService.getCurrentSession())
-          .thenAnswer((_) async => FakeSession);
+          .thenAnswer((_) async => fakeSession);
 
       when(() => storageService.saveSession(any())).thenAnswer((_) async {});
       when(() => storageService.saveLoginState(
@@ -79,8 +82,8 @@ void main() {
       when(
         () => storageService.saveAccount(any()),
       ).thenAnswer((_) async => {});
-      when(() => appInstallCheck.checkRequiredModules())
-          .thenAnswer((_) async => true);
+      when(() => appInstallCheck.requiredModulesBlock())
+          .thenAnswer((_) async => null);
 
       final result = await loginService.login(
         serverUrl: 'https://demo.odoo.com',
@@ -93,7 +96,7 @@ void main() {
 
       verify(() => storageService.saveSession(any())).called(1);
       verify(() => storageService.saveAccount(any())).called(1);
-      verify(() => appInstallCheck.checkRequiredModules()).called(1);
+      verify(() => appInstallCheck.requiredModulesBlock()).called(1);
     });
 
     /// Test login fails due to invalid credentials
@@ -144,7 +147,7 @@ void main() {
           )).thenAnswer((_) async => true);
 
       when(() => mockCompanySessionService.getCurrentSession())
-          .thenAnswer((_) async => FakeSession);
+          .thenAnswer((_) async => fakeSession);
 
       when(() => storageService.saveSession(any())).thenAnswer((_) async {});
       when(() => storageService.saveLoginState(
@@ -155,8 +158,15 @@ void main() {
       when(
         () => storageService.saveAccount(any()),
       ).thenAnswer((_) async => {});
-      when(() => appInstallCheck.checkRequiredModules())
-          .thenAnswer((_) async => false);
+      when(() => appInstallCheck.requiredModulesBlock())
+          .thenAnswer((_) async => RequiredModulesBlock.generic);
+      when(() => storageService.removeAccount(
+            userLogin: any(named: 'userLogin'),
+            userName: any(named: 'userName'),
+            userId: any(named: 'userId'),
+            url: any(named: 'url'),
+            database: any(named: 'database'),
+          )).thenAnswer((_) async {});
 
       final result = await loginService.login(
         serverUrl: 'x',
@@ -166,6 +176,14 @@ void main() {
       );
 
       expect(result.status, LoginStatus.moduleMissing);
+      expect(result.error, RequiredModulesBlock.generic);
+      verify(() => storageService.removeAccount(
+            userLogin: 'admin',
+            userName: 'Administrator',
+            userId: 1,
+            url: 'x',
+            database: 'x',
+          )).called(1);
     });
   });
 }

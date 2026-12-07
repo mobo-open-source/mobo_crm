@@ -15,7 +15,10 @@ import 'dart:async';
 ///   - Odoo web fallback flows
 /// while keeping a consistent app look and smooth navigation experience.
 class WebViewScreen extends StatefulWidget {
+  /// Address of the page to display.
   final String url;
+
+  /// Title shown in the app bar.
   final String title;
 
   const WebViewScreen({super.key, required this.url, required this.title});
@@ -34,10 +37,19 @@ class WebViewScreen extends StatefulWidget {
 ///   - Displays user-friendly error screen with retry option
 ///   - Adapts UI for light/dark theme
 class _WebViewScreenState extends State<WebViewScreen> {
+  /// Controller of the embedded web view, configured in [_initializeWebView].
   late final WebViewController _controller;
+
+  /// Whether a page load is in progress.
   bool isLoading = true;
+
+  /// Description of the last load failure, or null when there is none.
   String? _errorMessage;
+
+  /// Load progress from 0 to 100 as reported by the web view.
   int _loadingProgress = 0;
+
+  /// Completed when the page finishes loading after a pull-to-refresh, or failed on a load error; null when no refresh is pending.
   Completer<void>? _refreshCompleter;
 
   @override
@@ -100,6 +112,7 @@ class _WebViewScreenState extends State<WebViewScreen> {
     if (await _controller.canGoBack()) {
       _controller.goBack();
     } else {
+      if (!mounted) return;
       Navigator.pop(context);
     }
   }
@@ -113,20 +126,23 @@ class _WebViewScreenState extends State<WebViewScreen> {
 
   /// System back-button handler: prefers browser history navigation;
   /// only allows popping the route when there is no more history left.
-  Future<bool> _handleWillPop() async {
+  Future<void> _handleBackPressed(bool didPop, Object? result) async {
+    if (didPop) return;
     if (await _controller.canGoBack()) {
       _controller.goBack();
-      return false;
+      return;
     }
-    return true;
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return WillPopScope(
-      onWillPop: _handleWillPop,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: _handleBackPressed,
       child: Scaffold(
         backgroundColor: isDark ? Colors.grey[900] : Colors.grey[50],
         appBar: AppBar(
@@ -141,7 +157,7 @@ class _WebViewScreenState extends State<WebViewScreen> {
               if (await _controller.canGoBack()) {
                 _controller.goBack();
               } else {
-                if (mounted) Navigator.pop(context);
+                if (context.mounted) Navigator.pop(context);
               }
             },
             icon: const Icon(HugeIcons.strokeRoundedArrowLeft01, size: 20),
@@ -226,9 +242,9 @@ class _WebViewScreenState extends State<WebViewScreen> {
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
+                color: Colors.red.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.red.withOpacity(0.3)),
+                border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
               ),
               child: const Icon(
                 HugeIcons.strokeRoundedAlertCircle,

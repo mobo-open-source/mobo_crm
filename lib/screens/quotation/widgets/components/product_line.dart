@@ -4,6 +4,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart';
 import 'package:mobo_crm/screens/quotation/widgets/components/custom_components.dart';
+import 'package:mobo_crm/screens/quotation/widgets/components/quotation_line_card.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
 
 import 'package:provider/provider.dart';
@@ -37,6 +38,7 @@ class OrderLinesTabState extends State<OrderLinesTab> {
   Widget build(BuildContext context) {
     return Consumer2<QuotationFormProvider, OdooClientManager>(
         builder: (context, provider, clientprovider, child) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       if (provider.productlinedata.isEmpty) {
         final screenHeight = MediaQuery.of(context).size.height;
         final isSmall = screenHeight < 700;
@@ -47,9 +49,10 @@ class OrderLinesTabState extends State<OrderLinesTab> {
             width: double.infinity,
             constraints: BoxConstraints(minHeight: minBoxHeight),
             decoration: BoxDecoration(
-              color: Colors.grey[100],
+              color: isDark ? Colors.grey[850] : Colors.grey[100],
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey[200]!),
+              border: Border.all(
+                  color: isDark ? Colors.grey[700]! : Colors.grey[200]!),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -66,7 +69,7 @@ class OrderLinesTabState extends State<OrderLinesTab> {
                   style: TextStyle(
                     fontSize: isSmall ? 14.0 : 16.0,
                     fontWeight: FontWeight.w500,
-                    color: Colors.grey[600],
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
                   ),
                 ),
               ],
@@ -93,28 +96,24 @@ class OrderLinesTabState extends State<OrderLinesTab> {
                 ' 24';
 
             if ((data.type == null)) {
-              return ProductListTile(
+              final isEditable = provider.isEdit &&
+                  provider.isAbsorbed == false &&
+                  data.isDownPayment != true;
+              if (isEditable) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: QuotationLineCard(
+                    index: index,
+                    line: data,
+                    currencySymbol: currencySymbol,
+                  ),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: ProductListTile(
                 onOptionalTap: () {},
-                onTap: () async {
-                  if (provider.isEdit && provider.isAbsorbed == false) {
-                    if (clientprovider.allproducts.isEmpty) {
-                      await clientprovider.getFullProductData(
-                          clientprovider.client!,
-                          clientprovider.currentsession!,
-                          context);
-                    }
-                    if (data.isDownPayment != true) {
-                      if (context.mounted) {
-                        provider.showAddProductBottomSheet(
-                            index,
-                            true,
-                            context,
-                            clientprovider.client!,
-                            clientprovider.currentsession!);
-                      }
-                    }
-                  }
-                },
+                onTap: null,
                 discount: data.discount!,
                 type: data.type ?? "invoice",
                 index: index,
@@ -124,6 +123,7 @@ class OrderLinesTabState extends State<OrderLinesTab> {
                 totalPrice: data.amount!,
                 id: data.id,
                 currencySymbol: currencySymbol,
+              ),
               );
             } else {
               return Padding(
@@ -143,7 +143,7 @@ class OrderLinesTabState extends State<OrderLinesTab> {
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            color: Colors.grey[800],
+                            color: isDark ? Colors.grey[300] : Colors.grey[800],
                             letterSpacing: -0.2,
                           ),
                         ),
@@ -173,7 +173,6 @@ class OrderLinesTabState extends State<OrderLinesTab> {
 /// OptionalProductsList()
 /// ```
 class OptionalProductsList extends StatefulWidget {
-  /// Creates a widget for displaying optional products in a quotation.
   const OptionalProductsList({super.key});
 
   @override
@@ -186,6 +185,7 @@ class _OptionalProductsListState extends State<OptionalProductsList> {
   Widget build(BuildContext context) {
     return Consumer2<QuotationFormProvider, OdooClientManager>(
       builder: (context, provider, clientprovider, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         if (provider.optionalProductData.isEmpty) {
           final screenHeight = MediaQuery.of(context).size.height;
           final isSmall = screenHeight < 700;
@@ -196,9 +196,10 @@ class _OptionalProductsListState extends State<OptionalProductsList> {
               width: double.infinity,
               constraints: BoxConstraints(minHeight: minBoxHeight),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
+                color: isDark ? Colors.grey[850] : Colors.grey[100],
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey[200]!),
+                border: Border.all(
+                    color: isDark ? Colors.grey[700]! : Colors.grey[200]!),
               ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -215,7 +216,7 @@ class _OptionalProductsListState extends State<OptionalProductsList> {
                     style: TextStyle(
                       fontSize: isSmall ? 14.0 : 16.0,
                       fontWeight: FontWeight.w500,
-                      color: Colors.grey[600],
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                     ),
                   ),
                 ],
@@ -244,6 +245,14 @@ class _OptionalProductsListState extends State<OptionalProductsList> {
                   clientprovider.currencySymbol ??
                   ' 24';
 
+              if (provider.isEdit) {
+                return OptionalProductCard(
+                  index: index,
+                  item: product,
+                  currencySymbol: currencySymbol,
+                );
+              }
+
               return ProductListTile(
                 onOptionalTap: () {
                   setState(() {
@@ -256,26 +265,7 @@ class _OptionalProductsListState extends State<OptionalProductsList> {
                   });
                 },
                 isOptional: provider.isIdPresentInEither(product['id']),
-                onTap: () async {
-                  if (provider.isEdit) {
-                    if (clientprovider.allproducts.isEmpty) {
-                      await clientprovider.getFullProductData(
-                          clientprovider.client!,
-                          clientprovider.currentsession!,
-                          context);
-                    }
-
-                    if (context.mounted) {
-                      provider.showAddOptionalProductBottomSheet(
-                        index,
-                        true,
-                        context,
-                        clientprovider.client!,
-                        clientprovider.currentsession!,
-                      );
-                    }
-                  }
-                },
+                onTap: null,
                 type: "optional",
                 index: index,
                 productName: product['product_name'] ?? "Unknown Product",

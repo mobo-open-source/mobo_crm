@@ -20,8 +20,10 @@ Future<void> showContactInputDialog(BuildContext context) async {
     context: context,
     barrierDismissible: true,
     builder: (BuildContext dialogContext) {
+      final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
       return Dialog(
-        backgroundColor: AppColors().fillColor,
+        backgroundColor:
+            isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
@@ -55,7 +57,7 @@ Future<void> showContactInputDialog(BuildContext context) async {
                 "Choose how you want to add the contact.",
                 style: TextStyle(
                   fontSize: 14,
-                  color: AppColors().subHeading.withOpacity(0.8),
+                  color: AppColors().subHeading.withValues(alpha: 0.8),
                 ),
               ),
               const SizedBox(height: 24),

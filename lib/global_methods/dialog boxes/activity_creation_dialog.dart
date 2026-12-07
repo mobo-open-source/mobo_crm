@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:mobo_crm/global_methods/const.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/global_methods/widgets/date_picker/custom_date_picker.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/mobo_submit_button.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/future_single_selection_textfield.dart';
 import 'package:mobo_crm/initilisation.dart';
@@ -8,13 +10,13 @@ import 'package:mobo_crm/models/activity_model/activity_model.dart';
 import 'package:mobo_crm/screens/lead/providers/activity_create_provider.dart';
 import 'package:mobo_crm/models/models.dart';
 import 'package:mobo_crm/screens/myActivities/activities_main/activity_main_provider.dart';
-import 'package:mobo_crm/utils/snackbar.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
+import 'package:mobo_crm/utils/odoo_failure.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/company/session/company_session_manager.dart';
 import '../../core/navigation/data_loss_warning_dialog.dart';
-import '../../utils/globals.dart';
 
 /// A modal bottom-sheet style dialog that allows users to create a new
 /// `mail.activity` record in Odoo, associated with a specific record
@@ -48,23 +50,42 @@ class AddActivityDialog extends StatefulWidget {
   State<AddActivityDialog> createState() => _AddActivityDialogState();
 }
 
+/// State for [AddActivityDialog]: holds the form inputs and validation errors, and creates the `mail.activity` record.
 class _AddActivityDialogState extends State<AddActivityDialog> {
+  /// Key of the form that wraps the dialog's fields.
   final _formKey = GlobalKey<FormState>();
+  /// Text of the optional activity summary.
   final TextEditingController summaryController = TextEditingController();
+  /// Text of the optional internal note.
   final TextEditingController noteController = TextEditingController();
+  /// Validation message shown under the activity type picker, or null when valid.
   String? activityTypeError;
+  /// Validation message shown under the assignee picker, or null when valid.
   String? assigneeError;
+  /// Validation message shown under the due date field, or null when valid.
   String? dateError;
 
+  /// Whether the create request is in flight; disables the button and shows its spinner.
   bool _isCreating = false;
 
+  /// Why the last attempt to create the activity failed, shown inside the
+  /// dialog. A SnackBar cannot be used for this: it is drawn behind a dialog.
+  OdooFailure? _createFailure;
+
+  /// Chosen due date as the string sent to Odoo as `date_deadline`, or null before one is picked.
   String? selectedDate;
+  /// Chosen activity type (`mail.activity.type`), or null before one is picked.
   ActivityType? selectedActivity;
+  /// User the activity is assigned to (`res.users`), or null before one is picked.
   SalesPersonItem? selectedAssignee;
 
+  /// Id of the record the activity is attached to: [AddActivityDialog.resId] when given, otherwise the record picked in the dialog.
   int? _globalResId;
+  /// Odoo model of the target record; defaults to `crm.lead` when [AddActivityDialog.model] is empty.
   String? _globalModel;
+  /// Validation message shown under the related-record picker, or null when valid.
   String? recordError;
+  /// Controller created and disposed for a related-record search; the picker shown when no record is given does not use it.
   final TextEditingController _recordSearchController = TextEditingController();
 
   @override
@@ -82,6 +103,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
     super.dispose();
   }
 
+  /// Whether the user has entered anything, used to decide if closing needs a discard confirmation.
   bool _hasChanges() {
     return summaryController.text.isNotEmpty ||
         noteController.text.isNotEmpty ||
@@ -90,6 +112,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
         selectedDate != null;
   }
 
+  /// Closes the dialog, first asking for confirmation through [DataLossWarningDialog] when there are unsaved changes.
   Future<void> _handleClose() async {
     if (!_hasChanges()) {
       if (mounted) Navigator.pop(context);
@@ -113,71 +136,74 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
   @override
   Widget build(BuildContext context) {
     final odooClient = Provider.of<OdooClientManager>(context, listen: false);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Dialog(
-      backgroundColor: AppColors().fillColor,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Consumer<OdooClientManager>(
         builder: (context, clientprovider, _) {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
+              Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(15),
-                    topRight: Radius.circular(15),
-                  ),
-                ),
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 child: Row(
                   children: [
-                    const Text(
-                      "Add Activity",
-                      style: TextStyle(
-                          color: Colors.black,
+                    Expanded(
+                      child: Text(
+                        'Add Activity',
+                        style: TextStyle(
+                          color: isDark ? Colors.white : Colors.black,
                           fontSize: 18,
-                          fontWeight: FontWeight.bold),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
-                    const Spacer(),
-                    IconButton(
-                      onPressed: _handleClose,
-                      icon:
-                          const Icon(Icons.close, color: Colors.grey, size: 24),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    )
+                    InkWell(
+                      onTap: _handleClose,
+                      customBorder: const CircleBorder(),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          HugeIcons.strokeRoundedCancel01,
+                          size: 18,
+                          color: isDark ? Colors.white : Colors.black,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
+              Divider(
+                height: 1,
+                color: isDark ? Colors.grey.shade700 : Colors.grey.shade200,
+              ),
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
                   child: Form(
                     key: _formKey,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const SizedBox(height: 10),
-
                         if (widget.resId == 0) ...[
-                          Text(
-                            "Related Record (Lead/Opportunity)",
-                            style: TextStyle(
-                              color: AppColors().subHeading,
-                              fontSize: 16,
-                            ),
-                          ),
+                          const FieldLabel("Related Record (Lead/Opportunity)"),
                           const SizedBox(height: 10),
                           SingleSelectSearchableFuture<Map<String, dynamic>>(
                             items: const [],
+                            idSelector: (item) => item['id'],
                             displayText: (item) => item['name'] ?? 'Unknown',
                             onSelectionChanged: (item) {
                               setState(() {
                                 recordError = null;
+                                _createFailure = null;
                                 _globalResId = item?['id'];
                               });
                             },
@@ -208,27 +234,11 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                                     color: Colors.red, fontSize: 13),
                               ),
                             ),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 10),
                         ] else ...[
                         ],
 
-                        Text.rich(
-                          TextSpan(
-                            text: "Activity Type",
-                            style: TextStyle(
-                              color: AppColors().subHeading,
-                              fontSize: 16,
-                            ),
-                            children: const [
-                              TextSpan(
-                                text: ' *',
-                                style: TextStyle(
-                                    color: Colors.red,
-                                    fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                        ),
+                        const FieldLabel("Activity Type", isRequired: true),
                         const SizedBox(height: 10),
                         SingleSelectSearchableFuture<ActivityType>(
                           items: const [],
@@ -237,6 +247,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                           onSelectionChanged: (activity) {
                             setState(() {
                               activityTypeError = null;
+                              _createFailure = null;
                               selectedActivity = activity;
                             });
                           },
@@ -274,39 +285,26 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                                   color: Colors.red, fontSize: 13),
                             ),
                           ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 10),
 
                         CustomEditingFields(
                           controller: summaryController,
                           isEditable: true,
+                          bottomPadding: 10,
                           title: "Summary",
                           hintText: "Enter summary",
                         ),
 
-                        Text.rich(
-                          TextSpan(
-                            text: "Assigned To",
-                            style: TextStyle(
-                              color: AppColors().subHeading,
-                              fontSize: 16,
-                            ),
-                            children: const [
-                              TextSpan(
-                                text: ' *',
-                                style: TextStyle(
-                                    color: Colors.red,
-                                    fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                        ),
+                        const FieldLabel("Assigned To", isRequired: true),
                         const SizedBox(height: 10),
                         SingleSelectSearchableFuture<SalesPersonItem>(
                           items: const [],
+                          idSelector: (person) => person.id,
                           displayText: (person) => person.name,
                           onSelectionChanged: (person) {
                             setState(() {
                               assigneeError = null;
+                              _createFailure = null;
                               selectedAssignee = person;
                             });
                           },
@@ -339,37 +337,23 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                             ),
                           ),
 
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 10),
                         CustomEditingFields(
                           controller: noteController,
                           isEditable: true,
+                          bottomPadding: 10,
                           title: "Note",
                           hintText: "Enter internal note",
                         ),
 
-                        Text.rich(
-                          TextSpan(
-                            text: "Date",
-                            style: TextStyle(
-                              color: AppColors().subHeading,
-                              fontSize: 16,
-                            ),
-                            children: const [
-                              TextSpan(
-                                text: ' *',
-                                style: TextStyle(
-                                    color: Colors.red,
-                                    fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                        ),
+                        const FieldLabel("Date", isRequired: true),
                         const SizedBox(height: 10),
                         CustomDatePickerField(
                           isEditable: true,
                           onDateChanged: (date) {
                             setState(() {
                               dateError = null;
+                              _createFailure = null;
                               selectedDate = date;
                             });
                           },
@@ -389,8 +373,18 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                   ),
                 ),
               ),
+              // Outside the scrolling form, so it is in view whatever the
+              // dialog's height and wherever the form is scrolled to.
+              if (_createFailure != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: _ActivityErrorBanner(
+                    failure: _createFailure!,
+                    isDark: isDark,
+                  ),
+                ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
                 child: Consumer<ActivityCreateProvider>(
                   builder: (context, activity, child) {
                     final bool hasRequiredData = !_isCreating &&
@@ -398,10 +392,11 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                         (_globalResId != null) &&
                         (isMeeting ||
                             (selectedAssignee != null && selectedDate != null));
-                    return SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
+                    return MoboSubmitButton(
+                        label: "Create Activity",
+                        loadingLabel: "Creating...",
+                        isLoading: _isCreating,
+                        isReady: hasRequiredData,
                         onPressed: hasRequiredData
                             ? () async {
                                 setState(() {
@@ -429,7 +424,10 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                                   return;
                                 }
 
-                                setState(() => _isCreating = true);
+                                setState(() {
+                                  _isCreating = true;
+                                  _createFailure = null;
+                                });
                                 try {
                                   final success = await _createActivity(
                                     client: odooClient.client!,
@@ -456,33 +454,6 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                                 }
                               }
                             : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppStyle.primaryColor,
-                          disabledBackgroundColor: Colors.grey[300],
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.all(13),
-                          elevation: 0,
-                        ),
-                        child: _isCreating
-                            ? SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Text(
-                                "Create Activity",
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                      ),
                     );
                   },
                 ),
@@ -502,12 +473,15 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
   /// 2. Verifies that the target model actually exists in Odoo
   /// 3. Builds the activity payload
   /// 4. Calls `mail.activity.create(...)`
-  /// 5. Shows error snackbar on failure
+  /// 5. On failure, shows the reason inside the dialog ([_createFailure])
   ///
-  /// Returns `true` if the activity was created successfully,
-  /// `false` otherwise (also shows error message when appropriate).
+  /// Returns `true` if the activity was created successfully, `false`
+  /// otherwise.
   ///
-  /// Throws exceptions internally for invalid states (caught and shown as snackbar).
+  /// The reason is read from Odoo's own error, so a user who lacks the access
+  /// rights is told that (and which groups may do it) instead of a generic
+  /// "Error creating activity". It is shown inline because a SnackBar would be
+  /// drawn behind this dialog.
   Future<bool> _createActivity({
     required OdooClient client,
     required BuildContext context,
@@ -549,6 +523,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
 
       final modelId = (modelCheck[0] as Map<String, dynamic>)['id'] as int;
 
+      if (!context.mounted) return false;
       final odooManager =
           Provider.of<OdooClientManager>(context, listen: false);
       final fallbackUserId = odooManager.currentsession?.userId;
@@ -567,21 +542,95 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
         'user_id': selectedAssignee?.id ?? fallbackUserId,
         'date_deadline': selectedDate ?? fallbackDate,
       };
-      final response = await CompanySessionManager.callKwWithCompany({
+      await CompanySessionManager.callKwWithCompany({
         'model': 'mail.activity',
         'method': 'create',
         'args': [activityData],
         'kwargs': {},
       });
 
-      if (response is int) {}
-
       return true;
     } catch (e) {
-      if (context.mounted) {
-        CustomSnackbar.showError(context, 'Error creating activity');
+      if (mounted) {
+        setState(() {
+          _createFailure = describeOdooFailure(
+            e,
+            action: 'schedule an activity on this record',
+          );
+        });
       }
       return false;
     }
+  }
+}
+
+/// Explains inside the dialog why an activity could not be created.
+///
+/// Orange for something the user can do nothing about here (missing access
+/// rights, data Odoo refused), red for a failure of the request itself.
+class _ActivityErrorBanner extends StatelessWidget {
+  const _ActivityErrorBanner({required this.failure, required this.isDark});
+
+  final OdooFailure failure;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isAccess = failure.isAccessDenied;
+    final bool isValidation = failure.kind == OdooFailureKind.validation;
+    final Color color = (isAccess || isValidation)
+        ? StatusColors.statusOrange
+        : StatusColors.statusRed;
+    final IconData icon = isAccess
+        ? Icons.lock_outline_rounded
+        : isValidation
+            ? Icons.info_outline_rounded
+            : Icons.error_outline_rounded;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  failure.headline,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.valueColor(isDark),
+                  ),
+                ),
+                if (failure.detail != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    failure.detail!,
+                    maxLines: 6,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: AppTheme.secondaryLabelColor(isDark),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

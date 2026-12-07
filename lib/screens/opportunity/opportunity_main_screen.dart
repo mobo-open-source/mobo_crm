@@ -1,3 +1,4 @@
+import 'package:mobo_crm/global_methods/widgets/active_filters_badge.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -16,6 +17,7 @@ import 'package:mobo_crm/global_methods/bottom_sheets/filter_design_bottomsheet.
 import 'package:mobo_crm/global_methods/widgets/textfields/searchfield_widget.dart';
 import 'package:mobo_crm/global_methods/services/global_error_handler.dart';
 import 'package:mobo_crm/global_methods/widgets/group_by_dropdown.dart';
+import 'package:mobo_crm/global_methods/widgets/pagination_controls.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,6 +25,7 @@ import '../../core/company/infrastructure/company_refresh_bus.dart';
 import '../../core/company/providers/company_provider.dart';
 import '../../core/company/widgets/company_selector_widget.dart';
 import '../../services/storage_service.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import '../../utils/snackbar.dart';
 
@@ -87,6 +90,7 @@ class OpportunityMainScreen extends StatefulWidget {
 /// - Refreshing data for different views.
 /// - Floating action button for creating new opportunities.
 class OpportunityMainScreenState extends State<OpportunityMainScreen> {
+  /// Subscription to [CompanyRefreshBus] that reloads the opportunities after a company switch; assigned in [initialize].
   late final StreamSubscription _companySub;
 
   /// Resets all local filter flags to their default values.
@@ -123,6 +127,9 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => initialize());
   }
 
+  /// Loads the screen's data once the first frame is drawn.
+  ///
+  /// Initialises the company provider, checks admin rights and the Partner Assignment module, fetches the opportunities (when `isCustom` is set) and the mail activity groups, subscribes to company switches and preselects the `Pipeline` filter.
   Future<void> initialize() async {
     final clientManager =
         Provider.of<OdooClientManager>(context, listen: false);
@@ -131,6 +138,8 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
 
     Provider.of<OpportunityDataProvider>(context, listen: false)
         .canManageSkills();
+    Provider.of<OpportunityDataProvider>(context, listen: false)
+        .checkPartnerAssignment();
     if (widget.isCustom) {
       final opportunityProvider =
           Provider.of<OpportunityDataProvider>(context, listen: false);
@@ -154,7 +163,9 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
           context: context,
           isOpportunity: true,
           isLead: false,
-          disablePagination: true);
+          disablePagination: true,
+          loading: true,
+          forceRefresh: true);
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -165,6 +176,7 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
     });
   }
 
+  /// Debounce timer for the search field.
   Timer? _debounce;
 
   @override
@@ -174,26 +186,45 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
     super.dispose();
   }
 
+  /// Filter option: only opportunities in a pipeline stage; on by default.
   bool filterByPipeline = true;
+  /// Whether a pipeline filter is applied.
   bool hasPipelineFilters = false;
+  /// Whether a stage filter (won, lost or ongoing) is applied.
   bool hasStageFilters = false;
+  /// Filter option: only opportunities without a salesperson.
   bool filterUnassigned = false;
+  /// Filter option: only opportunities with an assigned partner (needs the Partner Assignment module).
   bool filterPartnerAssigned = false;
+  /// Filter option: only open opportunities.
   bool filterOpenOpportunities = false;
+  /// Filter option: only won opportunities.
   bool filterWon = false;
 
+  /// Filter option: only lost opportunities.
   bool filterLost = false;
+  /// Filter option: only ongoing opportunities.
   bool filterOngoing = false;
+  /// Filter option: created in the current month.
   bool filterCurrentMonth = false;
+  /// Filter option: created in the previous month.
   bool filterPreviousMonth = false;
+  /// Filter option: created two months ago.
   bool filterTwoMonthsAgo = false;
+  /// Whether a creation-date month filter is applied.
   bool hasCreationDateFilters = false;
+  /// Filter option: closed in the previous month.
   bool filterPreviousMonthClose = false;
+  /// Filter option: closed two months ago.
   bool filterTwoMonthsAgoClose = false;
+  /// Whether a closing-date month filter is applied.
   bool hasClosingDateFilters = false;
+  /// Filter option: closed in the current month.
   bool filterCurrentMonthClose = false;
 
+  /// Custom filter rules chosen in the filter sheet; converted to an Odoo domain when applied.
   List<dynamic> customFilters = [];
+  /// Whether [customFilters] is non-empty and applied.
   bool hasCustomFilters = false;
 
   /// Displays the bottom sheet for filtering and grouping opportunities.
@@ -223,10 +254,16 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
             title: "Unassigned",
             value: filterUnassigned,
           ),
-          FilterOption(
-            title: "Partner Assigned",
-            value: filterPartnerAssigned,
-          ),
+          // Only offered where the server can search it (see
+          // hasPartnerAssignment); elsewhere the query failed and the list
+          // silently stayed as it was. Kept while selected so it can be
+          // cleared.
+          if (opportunityProvider.hasPartnerAssignment == true ||
+              filterPartnerAssigned)
+            FilterOption(
+              title: "Partner Assigned",
+              value: filterPartnerAssigned,
+            ),
           FilterOption(
             title: "Open Opportunities",
             value: filterOpenOpportunities,
@@ -325,12 +362,12 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
       ),
     ];
 
-    List<String> _buildActiveFilterLabels() {
+    List<String> buildActiveFilterLabels() {
       final labels = <String>[];
 
       if (filterByPipeline) labels.add("Pipeline");
       if (filterUnassigned) labels.add("Unassigned");
-      if (filterPartnerAssigned) labels.add("With Partner");
+      if (filterPartnerAssigned) labels.add("Partner Assigned");
       if (filterOpenOpportunities) labels.add("Open");
       if (filterWon) labels.add("Won");
       if (filterLost) labels.add("Lost");
@@ -456,8 +493,6 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
                 filterPreviousMonthClose ||
                 filterTwoMonthsAgoClose;
           });
-          final activeLabels = _buildActiveFilterLabels();
-          opportunityProvider.setSelectedFilters(activeLabels);
           if (values.containsKey('custom_filters')) {
             final customFilterRules =
                 values['custom_filters'] as Map<String, dynamic>;
@@ -469,6 +504,9 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
             customFilters = [];
             hasCustomFilters = false;
           }
+          // After the custom filters are settled, so their label reflects
+          // this apply rather than the previous one.
+          opportunityProvider.setSelectedFilters(buildActiveFilterLabels());
 
           final dataProvider =
               Provider.of<OpportunityDataProvider>(context, listen: false);
@@ -615,6 +653,7 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
     ];
   }
 
+  /// Icons of the view selector, in the order of [viewWidgets].
   final List<IconData> tabIconsOpportunity = [
     Icons.view_kanban,
     Icons.menu,
@@ -632,8 +671,6 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
 
     final currentUserId = userId;
 
-    if (currentUserId == null) return null;
-
     final currentAccount = accounts.firstWhere(
       (acc) => acc['userId'] == currentUserId,
       orElse: () => {},
@@ -642,6 +679,7 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
     return currentAccount['image'];
   }
 
+  /// Whether the base64-encoded image [base64String] decodes to SVG markup rather than a raster image.
   bool isSvgBytes(String base64String) {
     final bytes = base64Decode(base64String);
     final content = String.fromCharCodes(bytes);
@@ -654,17 +692,33 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
         builder: (context, provider, clientprovider, child) {
       return Scaffold(
           floatingActionButton: FloatingActionButton(
-            backgroundColor: Theme.of(context).primaryColor,
+            backgroundColor: AppTheme.primaryColor,
+            foregroundColor: Colors.white,
+            elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
             onPressed: () async {
-              showDialog(
-                context: context,
-                builder: (context) => OpportunityLeadDialog(
-                  stageId: 1,
-                ),
-              );
+              final stages = provider.crmStages.isNotEmpty
+                  ? provider.crmStages
+                  : await provider.getCrmStages(context);
+
+              if (stages.isEmpty) {
+                if (context.mounted) {
+                  CustomSnackbar.showError(
+                      context, 'No pipeline stages found');
+                }
+                return;
+              }
+
+              if (context.mounted) {
+                showDialog(
+                  context: context,
+                  builder: (context) => OpportunityLeadDialog(
+                    stageId: stages.first['id'] as int,
+                  ),
+                );
+              }
             },
             child: const Icon(
               Icons.add,
@@ -672,17 +726,23 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
               size: 28,
             ),
           ),
-          backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF181A20) : const Color(0xFFFAFAFA),
+          backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF212121) : const Color(0xFFFAFAFA),
           appBar: AppBar(
-            backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF181A20) : const Color(0xFFFAFAFA),
-            iconTheme: const IconThemeData(color: Colors.white),
+            backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF212121) : const Color(0xFFFAFAFA),
+            iconTheme: IconThemeData(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? Colors.white
+                  : Colors.black,
+            ),
             centerTitle: false,
             title: Text(
               'Opportunity',
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 22,
-                color: Colors.black,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white
+                    : Colors.black,
               ),
             ),
             automaticallyImplyLeading: false,
@@ -715,9 +775,7 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
                           builder: (context) => const ConfigurationScreen(),
                         ),
                       ).then((_) async {
-                        await Provider.of<OdooClientManager>(context,
-                                listen: false)
-                            .updateUserImage();
+                        await provider.updateUserImage();
 
                         if (!mounted) return;
 
@@ -772,10 +830,14 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
                   onFilterTap: () => showOpportunityFilterBottomSheet(
                       context, clientprovider),
                   onChanged: (query) {
+                    // Flags the list as busy on the keystroke itself, so the
+                    // debounce window shows the skeleton instead of an empty
+                    // list that reads as "nothing found".
+                    provider.markSearchPending();
                     if (query.isNotEmpty) {
                       if (_debounce?.isActive ?? false) _debounce!.cancel();
                       _debounce =
-                          Timer(const Duration(milliseconds: 500), () {
+                          Timer(const Duration(milliseconds: 300), () {
                         provider.getOpportunities(
                           isOpportunity: true,
                           searchText: provider.searchController.text,
@@ -859,201 +921,33 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
     });
   }
 
+  /// Builds the bar above the views: filter status pills, the view selector and the pagination controls.
   Widget _buildTopPaginationBar(
       OpportunityDataProvider provider, OdooClientManager odooInitProvider) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isSmall = screenWidth < 400;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         children: [
           Expanded(
-            child: Builder(
-              builder: (context) {
-                final groupBy = provider.currentGroupBy;
-                final filters = provider.selectedFilters;
-
-                final hasActiveFilters = filters.isNotEmpty;
-                final hasGrouping = groupBy != GroupByOption.none;
-
-                if (!hasActiveFilters && !hasGrouping) {
-                  return Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: Text(
-                      "No filters applied",
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Colors.grey[700],
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  );
-                }
-
-                List<Widget> chips = [];
-
-                if (hasActiveFilters) {
-                  final isDark =
-                      Theme.of(context).brightness == Brightness.dark;
-                  chips.add(
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: Colors.transparent,
-                        border: Border.all(
-                          color: isDark ? Colors.grey[400]! : Colors.black,
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            filters.length.toString(),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Active',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isDark ? Colors.white : Colors.black,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                if (hasGrouping) {
-                  String groupName = groupBy.toString().split('.').last;
-                  groupName =
-                      groupName[0].toUpperCase() + groupName.substring(1);
-
-                  final displayNames = {
-                    'stage': 'Stage',
-                    'salesperson': 'Salesperson',
-                    'team': 'Team',
-                    'priority': 'Priority',
-                    'partner': 'Customer',
-                    'country': 'Country',
-                    'createDate': 'Creation Date',
-                    'expectedRevenue': 'Expected Revenue',
-                    'probability': 'Probability',
-                  };
-
-                  groupName =
-                      displayNames[groupName.toLowerCase()] ?? groupName;
-
-                  chips.add(
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: HugeIcons.strokeRoundedLayer,
-                            size: 14,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 5),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 50),
-                            child: Text(
-                              groupName,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: chips
-                        .expand((c) => [c, const SizedBox(width: 8)])
-                        .toList()
-                      ..removeLast(),
-                  ),
-                );
-              },
+            child: FilterStatusPills(
+              filterCount: provider.selectedFilters.length,
+              groupByLabel: _groupByLabel(provider.currentGroupBy),
             ),
           ),
-
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               buildViewSelector(context, provider),
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isSmall ? 6 : 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.grey[300]!, width: 1),
-                ),
-                child: Text(
-                  "${provider.startRecord}-${provider.endRecord} / ${provider.totalCount}",
-                  style: TextStyle(fontSize: isSmall ? 11 : 13, color: Colors.black87),
-                ),
+              PaginationControls(
+                rangeText:
+                    "${provider.startRecord}-${provider.endRecord} / ${provider.totalCount}",
+                totalCount: provider.totalCount,
+                hasPrevious: provider.hasPreviousPage,
+                hasNext: provider.hasNextPage,
+                onPrevious: () => _goToPreviousPage(provider, odooInitProvider),
+                onNext: () => _goToNextPage(provider, odooInitProvider),
+                showArrows: provider.totalPages > 1,
               ),
-              if (provider.totalPages > 1) ...[
-                InkWell(
-                  onTap: provider.hasPreviousPage
-                      ? () => _goToPreviousPage(provider, odooInitProvider)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8.0, horizontal: 4.0),
-                    child: Icon(
-                      HugeIcons.strokeRoundedArrowLeft01,
-                      size: 20,
-                      color: provider.hasPreviousPage
-                          ? Colors.grey[700]
-                          : Colors.grey[400],
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: provider.hasNextPage
-                      ? () => _goToNextPage(provider, odooInitProvider)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8.0, horizontal: 4.0),
-                    child: Icon(
-                      HugeIcons.strokeRoundedArrowRight01,
-                      size: 20,
-                      color: provider.hasNextPage
-                          ? Colors.grey[700]
-                          : Colors.grey[400],
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ],
@@ -1061,6 +955,28 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
     );
   }
 
+  /// The group-by field's name for the filter bar, or null when the list
+  /// isn't grouped.
+  String? _groupByLabel(GroupByOption groupBy) {
+    if (groupBy == GroupByOption.none) return null;
+
+    const displayNames = {
+      'stage': 'Stage',
+      'salesperson': 'Salesperson',
+      'team': 'Team',
+      'priority': 'Priority',
+      'partner': 'Customer',
+      'country': 'Country',
+      'createDate': 'Creation Date',
+      'expectedRevenue': 'Expected Revenue',
+      'probability': 'Probability',
+    };
+
+    final name = groupBy.name;
+    return displayNames[name] ?? name[0].toUpperCase() + name.substring(1);
+  }
+
+  /// Loads the previous page for the current search text.
   void _goToPreviousPage(
       OpportunityDataProvider provider, OdooClientManager odooInitProvider) {
     provider.goToPreviousPage(
@@ -1071,6 +987,7 @@ class OpportunityMainScreenState extends State<OpportunityMainScreen> {
     );
   }
 
+  /// Loads the next page for the current search text.
   void _goToNextPage(
       OpportunityDataProvider provider, OdooClientManager odooInitProvider) {
     provider.goToNextPage(

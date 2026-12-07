@@ -1,8 +1,9 @@
 import 'package:custom_rating_bar/custom_rating_bar.dart';
 import 'package:flutter/material.dart';
-import 'package:mobo_crm/global_methods/const.dart';
 
 import 'package:mobo_crm/global_methods/widgets/drop_downs/custom_dropdown.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
+import 'package:mobo_crm/global_methods/widgets/forms/mobo_submit_button.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/initilisation.dart';
@@ -18,7 +19,6 @@ import 'package:provider/provider.dart';
 import '../../Rating/review_service.dart';
 import '../../core/company/session/company_session_manager.dart';
 import '../../core/navigation/data_loss_warning_dialog.dart';
-import '../../utils/globals.dart';
 
 /// A modal dialog for quickly creating a new CRM Opportunity (or sometimes Lead)
 /// directly in a specific pipeline stage.
@@ -46,23 +46,41 @@ class OpportunityLeadDialog extends StatefulWidget {
   State<OpportunityLeadDialog> createState() => _OpportunityLeadDialogState();
 }
 
+/// State for [OpportunityLeadDialog]: holds the form inputs and builds the `crm.lead` values on save.
 class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
+  /// Text of the customer search field; it must be non-empty before the Add button is enabled.
   final TextEditingController customerNamecontroller = TextEditingController();
+  /// Text of the opportunity name field.
   final TextEditingController opportunityNameController =
       TextEditingController();
+  /// Text of the customer phone field.
   final TextEditingController phoneController = TextEditingController();
-  final TextEditingController emailController = TextEditingController();
+  /// Text of the expected revenue field, parsed to a double on save (`expected_revenue`).
   final TextEditingController expectedRevenueController =
       TextEditingController();
+  /// Text of the internal notes field, saved as the lead `description`.
   final TextEditingController internalNotesController = TextEditingController();
+  /// Key of the form that wraps the dialog's fields.
   final _formKey = GlobalKey<FormState>();
 
+  /// `res.partner` id of the chosen customer, or null before one is picked.
   int? selectedCustomerId;
 
+  /// Star rating from 0 to 3 chosen by the user, saved as the lead `priority`.
   double priority = 0;
+  /// Priority labels; not read elsewhere in this class (the star rating is used instead).
   final List<String> priorityList = ["Low", "Medium", "High"];
+  /// Selected entry of [priorityList]; not read elsewhere in this class.
   String? selectedPriority;
+  /// Whether name, customer and expected revenue are all filled, which enables the Add button.
   bool _hasRequiredData = false;
+
+  /// True from the tap until the opportunity is created or refused. The
+  /// button follows this, not the pipeline's own loading flag: that one is
+  /// also set by unrelated board reloads, which left the button stuck on
+  /// "Adding...", and it is not set during the create call itself, which let
+  /// a second tap create a duplicate.
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -72,6 +90,7 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
     expectedRevenueController.addListener(_checkRequiredData);
   }
 
+  /// Recomputes [_hasRequiredData] from the name, customer and revenue fields and rebuilds only when it changes.
   void _checkRequiredData() {
     final hasData = opportunityNameController.text.trim().isNotEmpty &&
         customerNamecontroller.text.trim().isNotEmpty &&
@@ -83,15 +102,16 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
     }
   }
 
+  /// Whether any field has been filled in, used to decide if closing needs a discard confirmation.
   bool _hasChanges() {
     return opportunityNameController.text.trim().isNotEmpty ||
         customerNamecontroller.text.trim().isNotEmpty ||
         phoneController.text.trim().isNotEmpty ||
-        emailController.text.trim().isNotEmpty ||
         expectedRevenueController.text.trim().isNotEmpty ||
         internalNotesController.text.trim().isNotEmpty;
   }
 
+  /// Closes the dialog, first asking for confirmation through [DataLossWarningDialog] when there are unsaved changes.
   Future<void> _handleClose() async {
     if (!_hasChanges()) {
       if (mounted) Navigator.pop(context);
@@ -112,7 +132,6 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
     opportunityNameController.removeListener(_checkRequiredData);
     customerNamecontroller.removeListener(_checkRequiredData);
     expectedRevenueController.removeListener(_checkRequiredData);
-    emailController.dispose();
     opportunityNameController.dispose();
     phoneController.dispose();
     expectedRevenueController.dispose();
@@ -125,31 +144,29 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
     final odoomanagerprovider =
         Provider.of<OdooClientManager>(context, listen: false);
     final allcustomer = odoomanagerprovider.customerItems;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Dialog(
-      backgroundColor: AppColors().fillColor,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
         constraints: BoxConstraints(
             maxHeight: MediaQuery.of(context).size.height * 0.8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(15),
-                  topRight: Radius.circular(15),
-                ),
-              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
               child: Row(
                 children: [
                   Text(
                     "Add Pipeline",
                     style: TextStyle(
-                        color: Colors.black,
+                        color: isDark ? Colors.white : Colors.black,
                         fontSize: 18,
                         fontWeight: FontWeight.bold),
                   ),
@@ -164,38 +181,24 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
                 ],
               ),
             ),
+            Divider(
+              height: 1,
+              color: isDark ? Colors.grey[700] : Colors.grey[200],
+            ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                 child: Form(
                   key: _formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      const FieldLabel("Contact", isRequired: true),
                       const SizedBox(height: 10),
-                      Text.rich(
-                        TextSpan(
-                          text: "Contact",
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: AppColors().subHeading,
-                          ),
-                          children: const [
-                            TextSpan(
-                              text: ' *',
-                              style: TextStyle(
-                                  color: Colors.red,
-                                  fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 5),
                       SearchableDropdown<CustomerItem>(
                         items: allcustomer,
-                        displayText: (item) =>
-                            "${item.name} - ${item.name}",
+                        displayText: (item) => item.name,
                         onItemSelected: (selectedItem) {
                           setState(() {
                             selectedCustomerId = selectedItem.id;
@@ -210,7 +213,7 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
                           return null;
                         },
                       ),
-                      const SizedBox(height: 15),
+                      const SizedBox(height: 10),
 
                       CustomEditingFields(
                         isRequired: true,
@@ -227,16 +230,6 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
                         hintText: "Enter opportunity name",
                       ),
 
-                      CustomEditingFields(
-                        bottomPadding: 10,
-                        controller: emailController,
-                        isEditable: true,
-                        validator: (value) {
-                          return null;
-                        },
-                        title: "Email",
-                        hintText: "Email",
-                      ),
                       CustomEditingFields(
                         bottomPadding: 10,
                         controller: phoneController,
@@ -268,20 +261,27 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
                         hintText: "Expected Revenue",
                       ),
 
+                      CustomEditingFields(
+                        bottomPadding: 10,
+                        controller: internalNotesController,
+                        isEditable: true,
+                        isExpanable: true,
+                        validator: (value) {
+                          return null;
+                        },
+                        title: "Description",
+                        hintText: "Description",
+                      ),
+
                       Row(
                         children: [
-                          Text(
-                            "Priority",
-                            style: TextStyle(
-                                color: AppColors().subHeading,
-                                fontSize: 16),
-                          ),
+                          const FieldLabel("Priority"),
                           const SizedBox(width: 8),
                           RatingBar(
                             size: 20,
-                            filledIcon: Icons.star,
-                            emptyColor: AppColors().hintLight,
-                            emptyIcon: Icons.star,
+                            filledIcon: Icons.star_rounded,
+                            emptyColor: Colors.grey[400]!,
+                            emptyIcon: Icons.star_outline_rounded,
                             onRatingChanged: (value) {
                               setState(() {
                                 priority = value;
@@ -292,85 +292,74 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
                           )
                         ],
                       ),
-                      const SizedBox(height: 10),
-
-                      const SizedBox(height: 16),
-                      const Divider(),
-                      const SizedBox(height: 16),
-                      Consumer3<OdooClientManager, OpportunityDataProvider,
-                              ActivityDataProvider>(
-                          builder: (context, provider, opportunityprovider,
-                              activitydataprovider, child) {
-                        if (opportunityprovider.isLoading) {
-                          return Center(
-                            child: CircularProgressIndicator(
-                              color: AppStyle.primaryColor,
-                            ),
-                          );
-                        } else {
-                          return SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton(
-                              onPressed: _hasRequiredData
-                                  ? () async {
-                                      if (_formKey.currentState!.validate()) {
-                                        bool success = await _saveOpportunity(
-                                            provider.client!, context, false);
-
-                                        if (success) {
-                                          if (context.mounted) {
-                                            await opportunityprovider
-                                                .getOpportunities(
-                                                    isPop: true,
-                                                    customFilter:
-                                                        opportunityprovider
-                                                            .lastFilter,
-                                                    loading: true,
-                                                    context: context,
-                                                    isOpportunity: true,
-                                                    isLead: false);
-                                          }
-                                          await ReviewService()
-                                              .trackSignificantEvent();
-                                          WidgetsBinding.instance
-                                              .addPostFrameCallback((_) async {
-                                            if (mounted) {
-                                              await ReviewService()
-                                                  .checkAndShowRating(context);
-                                            }
-                                          });
-                                        }
-                                      }
-                                    }
-                                  : null,
-                              style: TextButton.styleFrom(
-                                backgroundColor: AppStyle.primaryColor,
-                                disabledBackgroundColor: Colors.grey,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10)),
-                                padding: const EdgeInsets.all(13),
-                              ),
-                              child: const Text(
-                                "Add Pipeline",
-                                style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                          );
-                        }
-                      }),
                     ],
                   ),
                 ),
               ),
             ),
+            // Outside the scrolling form, so it stays in view however far
+            // the fields are scrolled.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+              child: Consumer3<OdooClientManager, OpportunityDataProvider,
+                      ActivityDataProvider>(
+                  builder: (context, provider, opportunityprovider,
+                      activitydataprovider, child) {
+                return MoboSubmitButton(
+                  label: "Add Pipeline",
+                  loadingLabel: "Adding...",
+                  isLoading: _isSaving,
+                  isReady: _hasRequiredData,
+                  onPressed: _hasRequiredData && !_isSaving
+                      ? () => _submit(provider, opportunityprovider)
+                      : null,
+                );
+              }),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  /// Validates, creates the opportunity and refreshes the pipeline, which
+  /// closes the dialog.
+  Future<void> _submit(
+    OdooClientManager clientManager,
+    OpportunityDataProvider opportunityProvider,
+  ) async {
+    if (!_formKey.currentState!.validate()) return;
+
+    final route = ModalRoute.of(context);
+    setState(() => _isSaving = true);
+    final success = await _saveOpportunity(clientManager.client!, context, false);
+    if (!success) {
+      if (mounted) setState(() => _isSaving = false);
+      return;
+    }
+
+    if (mounted) {
+      await opportunityProvider.getOpportunities(
+        isPop: true,
+        customFilter: opportunityProvider.lastFilter,
+        loading: true,
+        context: context,
+        isOpportunity: true,
+        isLead: false,
+      );
+    }
+    // The refresh closes the dialog only when it succeeds. The opportunity
+    // exists either way, so close it if it is still showing.
+    if (mounted && (route?.isCurrent ?? false)) {
+      Navigator.of(context).pop();
+    }
+
+    await ReviewService().trackSignificantEvent();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (mounted) {
+        await ReviewService().checkAndShowRating(context);
+      }
+    });
   }
 
   /// Creates a new `crm.lead` record of type 'opportunity' in Odoo.
@@ -396,9 +385,11 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
       "partner_id": selectedCustomerId,
       "type": "opportunity",
       'stage_id': widget.stageId,
-      "expected_revenue": expectedRevenueController.text,
+      "expected_revenue":
+          double.tryParse(expectedRevenueController.text) ?? 0.0,
       "description": internalNotesController.text,
-      'priority': priority.toInt().clamp(0, 2).toString(),
+      // Odoo's priorities run 0 (none) to 3 (very high), one per star.
+      'priority': priority.toInt().clamp(0, 3).toString(),
     };
 
     try {
@@ -408,6 +399,13 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
         'args': [newOpportunity],
         'kwargs': {},
       });
+
+      // Odoo returns the new record's id on success. Anything else (null,
+      // an error payload, etc.) means nothing was actually persisted, even
+      // though no exception was thrown.
+      if (opportunityId is! int) {
+        throw Exception('Unexpected response from server: $opportunityId');
+      }
 
       if (isEdit) {
         if (context.mounted) {
@@ -421,9 +419,11 @@ class _OpportunityLeadDialogState extends State<OpportunityLeadDialog> {
 
       return true;
     } catch (e) {
+      // Leave the dialog open on failure so the entered data isn't lost and
+      // the user doesn't mistake the dialog closing for a successful save.
       if (context.mounted) {
-        Navigator.pop(context);
-        CustomSnackbar.showError(context, 'Error creating opportunity');
+        final detail = e is OdooException ? e.message : e.toString();
+        CustomSnackbar.showError(context, 'Error creating opportunity: $detail');
       }
 
       return false;

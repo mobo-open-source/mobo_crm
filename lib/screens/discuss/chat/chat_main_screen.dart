@@ -386,8 +386,9 @@ class OdooChatScreen extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: TextField(
+                    textInputAction: TextInputAction.send,
                     onSubmitted: (value) {
-                      if (value.isNotEmpty &&
+                      if (value.trim().isNotEmpty &&
                           provider.messageSending == false) {
                         provider.sendChannelMessage(
                             messageBody: value,
@@ -432,8 +433,9 @@ class OdooChatScreen extends StatelessWidget {
                                           Theme.of(context).primaryColor),
                                   onPressed: () {
                                     if (provider.textController.text
-                                        .trim()
-                                        .isNotEmpty) {
+                                            .trim()
+                                            .isNotEmpty &&
+                                        !provider.messageSending) {
                                       provider.sendChannelMessage(
                                           messageBody: provider
                                               .textController.text,

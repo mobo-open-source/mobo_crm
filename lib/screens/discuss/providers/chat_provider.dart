@@ -8,6 +8,7 @@ import 'package:html/parser.dart' show parse;
 import 'package:intl/intl.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../utils/snackbar.dart';
 import '../../../global_methods/services/isar_caching_service.dart';
 import '../Isar/chat_model_isar.dart';
 
@@ -31,25 +32,45 @@ import '../Isar/chat_model_isar.dart';
 /// This provider acts as the business logic layer
 /// between UI and Odoo backend.
 class OdooChatProvider extends ChangeNotifier {
+  /// Id of the `discuss.channel` whose messages this provider manages.
   final int channelId;
+  /// Odoo client of the current session, used for the base URL and session id when posting.
   final OdooClient client;
+  /// Scroll controller of the message list, used to jump to the bottom and to load older messages near the top.
   final ScrollController _scrollController = ScrollController();
+  /// Controller of the message input field.
   final TextEditingController _textController = TextEditingController();
+  /// Whether a message is being posted; the send button shows progress while true.
   bool messageSending = false;
+  /// Loaded `mail.message` maps, oldest first.
   List<dynamic> _messages = [];
+  /// Number of messages fetched per request.
   final int _limit = 10;
+  /// Number of messages already loaded, counted from the newest; the `offset` of the next older page.
   int _offset = 0;
+  /// Whether an older page is being fetched.
   bool _isLoadingMore = false;
+  /// Whether older messages remain on the server.
   bool _hasMoreMessages = true;
+  /// Whether the first load is still running; true while the cached messages are read when offline.
   bool _initialLoading = true;
+  /// Timer that checks for new messages every 10 seconds.
   Timer? _pollingTimer;
+  /// Copy of [client] used by the loading methods; null until [_initializeClient] runs.
   OdooClient? _client;
+  /// Id of the newest message seen by the last poll, so an unchanged channel is not re-read.
   int? _lastKnownMessageId;
+  /// Id of the logged-in `res.users` record, or null when the lookup failed.
   int? _currentUserId;
+  /// Throttles [_scrollListener] to one check per 300 ms.
   Timer? _debounceTimer;
+  /// The channel list provider, told when this channel is read so its unread badge clears.
   DiscussProvider? discussprovider;
+  /// Ids of messages already in [_messages], used to skip duplicates.
   final Set<int> _loadedMessageIds = {};
+  /// Whether the server is Odoo 18 or later, which changes how a channel is marked as read.
   final bool isOdoo18;
+  /// Whether the device has no connection; while true the provider uses the cached messages and does not poll or send.
   bool _isOffline = false;
 
   OdooChatProvider({
@@ -63,18 +84,25 @@ class OdooChatProvider extends ChangeNotifier {
     _checkConnectivity();
   }
 
+  /// The message list controller to attach to the chat `ListView`.
   ScrollController get scrollController => _scrollController;
 
+  /// The controller of the message input field.
   TextEditingController get textController => _textController;
 
+  /// The loaded messages, oldest first.
   List<dynamic> get messages => _messages;
 
+  /// Whether an older page of messages is being loaded.
   bool get isLoadingMore => _isLoadingMore;
 
+  /// Whether older messages remain to be loaded.
   bool get hasMoreMessages => _hasMoreMessages;
 
+  /// Whether the first load of messages is still running.
   bool get initialLoading => _initialLoading;
 
+  /// Id of the logged-in user, used to tell own messages from others'.
   int? get currentUserId => _currentUserId;
 
   /// Checks network connectivity using connectivity_plus.
@@ -99,6 +127,7 @@ class OdooChatProvider extends ChangeNotifier {
     });
   }
 
+  /// Loads an older page when the list is scrolled within 50 pixels of the top; checked at most every 300 ms.
   void _scrollListener() {
     if (_debounceTimer?.isActive ?? false) return;
 
@@ -450,13 +479,12 @@ class OdooChatProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Fetches latest messages to detect new updates.
+  /// Reads one page of the channel's `comment` messages from `mail.message`, newest first.
   ///
-  /// - Avoids re-fetch if message ID unchanged
-  /// - Merges new messages into list
-  /// - Updates local cache
-  /// - Auto-scrolls if user is at bottom
-  /// - Replaces temporary user message if needed
+  /// With [isCheck] only the ids are read, which is enough to learn whether a
+  /// message exists. A full read also marks the channel as read through
+  /// [DiscussProvider] and updates its chat entry. Returns an empty list on any
+  /// failure.
   Future<List<dynamic>> _fetchMessages({
     required int limit,
     required int offset,
@@ -520,8 +548,9 @@ class OdooChatProvider extends ChangeNotifier {
   /// Sends a message to the Odoo channel.
   ///
   /// - Performs HTTP JSON-RPC request
-  /// - Clears input field on success
+  /// - Clears input field on success only, so a failed send keeps the text
   /// - Fetches latest messages after sending
+  /// - Reports why a send failed instead of dropping it silently
   /// - Prevents sending when offline
   ///
   /// Returns:
@@ -539,8 +568,15 @@ class OdooChatProvider extends ChangeNotifier {
     int subtypeId = 1,
   }) async {
     if (_isOffline) {
+      if (ctx.mounted) {
+        CustomSnackbar.showWarning(
+            ctx, 'You are offline — the message was not sent');
+      }
       return {};
     }
+
+    final trimmedBody = messageBody.trim();
+    if (trimmedBody.isEmpty) return {};
 
     messageSending = true;
     notifyListeners();
@@ -548,6 +584,7 @@ class OdooChatProvider extends ChangeNotifier {
     final url = Uri.parse('$odooServerUrl/mail/message/post');
     final headers = {
       'Content-Type': 'application/json',
+      ...CompanySessionManager.skipSessionRotationHeader,
       'Cookie': 'session_id=$sessionId',
     };
 
@@ -558,7 +595,7 @@ class OdooChatProvider extends ChangeNotifier {
         'thread_model': 'discuss.channel',
         'thread_id': channelId,
         'post_data': {
-          'body': messageBody,
+          'body': trimmedBody,
           'email_add_signature': true,
           'message_type': 'comment',
           'subtype_xmlid': 'mail.mt_comment',
@@ -582,26 +619,43 @@ class OdooChatProvider extends ChangeNotifier {
 
       final responseBody = jsonDecode(response.body);
 
-      if (response.statusCode == 200) {
-        if (responseBody['error'] != null) {
-          final error = responseBody['error'];
-          throw Exception('Failed to send message: ${error['message']}');
-        } else {
-          if (ctx.mounted) {
-            await _fetchLatestMessages(true, userMessageBody: messageBody);
-          }
-          textController.clear();
-          return responseBody['result'] as Map<String, dynamic>;
-        }
-      } else {
+      if (response.statusCode != 200) {
         throw Exception('HTTP Error: ${response.statusCode}');
       }
+      if (responseBody['error'] != null) {
+        final error = responseBody['error'];
+        // Odoo puts the readable reason (access rights, closed channel, …) in
+        // data.message; message alone is just "Odoo Server Error".
+        final data = error['data'];
+        final detail = (data is Map && data['message'] is String &&
+                (data['message'] as String).trim().isNotEmpty)
+            ? data['message']
+            : error['message'];
+        throw Exception(detail);
+      }
+
+      await _fetchLatestMessages(true, userMessageBody: trimmedBody);
+      textController.clear();
+      final result = responseBody['result'];
+      return result is Map<String, dynamic> ? result : <String, dynamic>{};
     } catch (e) {
+      if (ctx.mounted) {
+        CustomSnackbar.showError(
+            ctx, 'Failed to send message: ${_readableError(e)}');
+      }
       return {};
     } finally {
       messageSending = false;
       notifyListeners();
     }
+  }
+
+  /// Strips Dart's `Exception: ` prefix so the snackbar shows the server text.
+  String _readableError(Object error) {
+    final text = error.toString();
+    return text.startsWith('Exception: ')
+        ? text.substring('Exception: '.length)
+        : text;
   }
 
   /// Converts HTML message body to plain text.

@@ -19,6 +19,7 @@ class GetStartedScreen extends StatefulWidget {
   State<GetStartedScreen> createState() => _GetStartedScreenState();
 }
 
+/// State for [GetStartedScreen]: holds the slide data and the visible slide index.
 class _GetStartedScreenState extends State<GetStartedScreen> {
 
   /// Returns the appropriate image path based on platform.
@@ -318,7 +319,7 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
           child: ElevatedButton(
             onPressed: () async {
               await _markGetStartedSeen();
-              if (context.mounted) {
+              if (mounted) {
                 Navigator.pushReplacementNamed(
                     context, '/server_setup');
               }

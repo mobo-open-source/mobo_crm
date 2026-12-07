@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobo_crm/models/activity_model/activity_model.dart';
 import 'package:mobo_crm/services/activity_service.dart';
+import 'package:mobo_crm/utils/odoo_failure.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 
 /// Provider class responsible for managing Activity state
@@ -14,6 +15,7 @@ import 'package:odoo_rpc/odoo_rpc.dart';
 ///
 /// Designed to be used with Flutter's Provider state management.
 class ActivityProvider extends ChangeNotifier {
+  /// Service that performs the `mail.activity` RPC calls for this provider.
   final ActivityService _activityService;
 
   /// Creates an instance of [ActivityProvider].
@@ -23,26 +25,39 @@ class ActivityProvider extends ChangeNotifier {
   ActivityProvider({required OdooClient client})
       : _activityService = ActivityService(client: client);
 
+  /// Whether [fetchActivities] is currently running.
   bool _isLoading = false;
+  /// Whether [createActivity] is currently running.
   bool _isCreating = false;
+  /// Whether an update, completion or deletion is currently running.
   bool _isUpdating = false;
+  /// User-facing message of the last failed operation, or `null` when none failed.
   String? _error;
 
+  /// Activities of the record last passed to [fetchActivities].
   List<ActivityModel> _activities = [];
+  /// Activity counts (`total`, `overdue`, `today`, `planned`) of the record last fetched.
   Map<String, int> _activitySummary = {};
 
+  /// Per-record activity counts, keyed by `resModel_resId` (for example `crm.lead_42`).
   final Map<String, Map<String, int>> _activityCountCache = {};
 
+  /// Whether activities are being fetched; the screen shows a loader while `true`.
   bool get isLoading => _isLoading;
 
+  /// Whether a new activity is being created; used to disable the save button.
   bool get isCreating => _isCreating;
 
+  /// Whether an activity is being updated, completed or deleted.
   bool get isUpdating => _isUpdating;
 
+  /// Message describing the last failure, or `null` if the last operation succeeded.
   String? get error => _error;
 
+  /// Activities loaded by the last [fetchActivities] call; empty before the first call.
   List<ActivityModel> get activities => _activities;
 
+  /// Activity counts of the last fetched record, keyed `total`, `overdue`, `today` and `planned`.
   Map<String, int> get activitySummary => _activitySummary;
 
   /// Clears the current error message
@@ -91,7 +106,7 @@ class ActivityProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     } catch (e) {
-      _error = 'Failed to load activities: ${e.toString()}';
+      _error = describeOdooFailure(e, action: 'view these activities').headline;
       _isLoading = false;
       notifyListeners();
     }
@@ -136,7 +151,7 @@ class ActivityProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _error = 'Failed to create activity: ${e.toString()}';
+      _error = describeOdooFailure(e, action: 'create this activity').headline;
       _isCreating = false;
       notifyListeners();
       return false;
@@ -167,7 +182,8 @@ class ActivityProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _error = 'Failed to mark activity as done: ${e.toString()}';
+      _error =
+          describeOdooFailure(e, action: 'mark this activity as done').headline;
       _isUpdating = false;
       notifyListeners();
       return false;
@@ -203,7 +219,7 @@ class ActivityProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _error = 'Failed to update activity: ${e.toString()}';
+      _error = describeOdooFailure(e, action: 'update this activity').headline;
       _isUpdating = false;
       notifyListeners();
       return false;
@@ -235,7 +251,7 @@ class ActivityProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _error = 'Failed to delete activity: ${e.toString()}';
+      _error = describeOdooFailure(e, action: 'delete this activity').headline;
       _isUpdating = false;
       notifyListeners();
       return false;
@@ -314,6 +330,7 @@ class ActivityProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Cached `mail.activity.type` records; `null` until first loaded.
   List<Map<String, dynamic>>? _activityTypes;
 
   /// Fetches available activity types.
@@ -334,6 +351,7 @@ class ActivityProvider extends ChangeNotifier {
     }
   }
 
+  /// Cached user list used for the assignee picker; `null` until first loaded.
   List<Map<String, dynamic>>? _users;
 
   /// Fetches all users.
