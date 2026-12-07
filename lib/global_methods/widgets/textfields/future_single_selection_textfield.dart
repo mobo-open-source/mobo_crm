@@ -9,25 +9,60 @@ import '../../../utils/snackbar.dart';
 import '../forms/mobo_dropdown_option_tile.dart';
 import '../forms/mobo_dropdown_styles.dart';
 
-/// Single-select searchable dropdown with async item loading support
-/// using the `dropdown_search` package for better reliability and features.
+/// Single-select searchable dropdown built on `dropdown_search`, with optional
+/// on-demand loading of its options, option images and a clear button.
+///
+/// Used for many2one-style fields in forms.
 class SingleSelectSearchableFuture<T> extends StatefulWidget {
+  /// Items offered when no async fetch is configured; also the filter source for local search.
   final List<T> items;
+
+  /// Returns the text shown for an item; used for display and search.
   final String Function(T) displayText;
+
+  /// Called with the chosen item, or null when the clear button is pressed or [clear] resets the field.
   final void Function(T?) onSelectionChanged;
+
+  /// Placeholder shown while nothing is selected.
   final String hintText;
+
+  /// Accepted but not read; the field always fills the available width.
   final double width;
+
+  /// Whether the user may open the dropdown; when false a warning is shown on tap.
   final bool isEditable;
+
+  /// Whether option rows show a 32px image from [imageUrl].
   final bool hasImage;
+
+  /// Item selected initially; later changes by the parent replace the selection.
   final T? initialValue;
+
+  /// Returns the image URL of an item when [hasImage] is true; an empty string shows a blank box.
   final String Function(T)? imageUrl;
+
+  /// Returns HTTP headers (e.g. the session cookie) for loading an item's image.
   final Map<String, String>? Function(T)? httpHeaders;
+
+  /// Loads options on demand (e.g. from Odoo) when [items] is empty or [refresh] is true; errors yield an empty list.
   final Future<List<T>> Function()? onEmptyItemsFetch;
+
+  /// Whether the parent is still loading data; the field is disabled meanwhile.
   final bool isLoading;
+
+  /// Forces [onEmptyItemsFetch] to run every time the list opens, even when [items] is non-empty.
   final bool refresh;
+
+  /// When true the next parent rebuild clears the selection and reports null through [onSelectionChanged].
   final bool clear;
+
+  /// Warning shown on tap while the field is disabled and [showMessage] is true.
   final String message;
+
+  /// Whether to show [message] instead of the default `Please enable edit mode` text.
   final bool showMessage;
+
+  /// Returns a stable id for an item so selection is compared by id rather than by identity.
   final dynamic Function(T)? idSelector;
 
   /// Shows a clear (x) button once a value is picked and the field is
@@ -63,9 +98,13 @@ class SingleSelectSearchableFuture<T> extends StatefulWidget {
       _SingleSelectSearchableFutureState<T>();
 }
 
+/// State for [SingleSelectSearchableFuture]: keeps the selected item and the dropdown key.
 class _SingleSelectSearchableFutureState<T>
     extends State<SingleSelectSearchableFuture<T>> {
+  /// The item currently shown as selected, or null.
   T? _selectedItem;
+
+  /// Key of the inner `DropdownSearch`.
   final _dropdownKey = GlobalKey<DropdownSearchState<T>>();
 
   @override
@@ -94,6 +133,7 @@ class _SingleSelectSearchableFutureState<T>
     }
   }
 
+  /// Returns the options matching [filter]: the local [SingleSelectSearchableFuture.items] when no fetch callback exists, otherwise the result of `onEmptyItemsFetch` (when refreshing or [SingleSelectSearchableFuture.items] is empty), filtered by display text.
   Future<List<T>> _fetchItems(String? filter) async {
     if (widget.items.isNotEmpty && widget.onEmptyItemsFetch == null) {
       return widget.items
@@ -171,6 +211,7 @@ class _SingleSelectSearchableFutureState<T>
             dropdownDecoratorProps:
                 MoboDropdownStyles.decorator(isDark, hintText: widget.hintText),
             popupProps: PopupProps.menu(
+              containerBuilder: MoboDropdownStyles.popupContainer,
               showSearchBox: true,
               showSelectedItems: widget.idSelector != null,
               searchFieldProps: MoboDropdownStyles.searchField(isDark),

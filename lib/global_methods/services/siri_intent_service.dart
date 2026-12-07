@@ -19,9 +19,11 @@ import 'package:mobo_crm/global_methods/services/crm_lead_voice_creation.dart';
 ///   - Only active on iOS (channel is ignored on Android)
 ///   - Requires matching native iOS setup (Intents, Siri Shortcuts, App Intents)
 class SiriIntentService {
+  /// Channel over which the native iOS layer sends Siri intent calls.
   static const MethodChannel _channel =
       MethodChannel('com.cybrosys.mobo_crm.siri_intents');
 
+  /// CRM service used to create leads from Siri input; assigned by [initialize].
   static late CrmService _crmService;
 
   /// Initializes the Siri intent handler with the CRM service instance.

@@ -1,8 +1,10 @@
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
+import 'package:table_calendar/table_calendar.dart';
 
-import '../../utils/globals.dart';
+import '../../utils/app_theme.dart';
 
 /// A customizable calendar view widget that displays activities by date.
 ///
@@ -41,10 +43,13 @@ class MyCalendarView extends StatefulWidget {
 /// - Selected date
 /// - Month/year picker dialog
 /// - Activity grouping logic
-/// - Calendar grid generation
+/// - Month grid (TableCalendar) styling
 class _MyCalendarViewState extends State<MyCalendarView> {
+  /// First day of the month currently shown in the grid.
   late DateTime _displayMonth;
+  /// Day the user tapped, or null when no day is selected (cleared on every month change).
   DateTime? _selectedDate;
+  /// English month names shown in the month/year picker.
   final List<String> months = [
     "January",
     "February",
@@ -75,34 +80,13 @@ class _MyCalendarViewState extends State<MyCalendarView> {
     _displayMonth = DateTime.now();
   }
 
-  /// Returns a list of [DateTime] objects representing
-  /// all visible days for a given month.
-  ///
-  /// Includes placeholder entries (DateTime(0)) at the beginning
-  /// to align the first weekday correctly in the grid.
-  List<DateTime> _getDaysInMonth(DateTime month) {
-    final firstDay = DateTime(month.year, month.month, 1);
-    final lastDay = DateTime(month.year, month.month + 1, 0);
-    final days = <DateTime>[];
-
-    for (int i = 0; i < firstDay.weekday % 7; i++) {
-      days.add(DateTime(0));
-    }
-
-    for (int d = 1; d <= lastDay.day; d++) {
-      days.add(DateTime(month.year, month.month, d));
-    }
-
-    return days;
-  }
-
   /// Groups events by their exact calendar day.
   ///
   /// Converts `activity_date_deadline` strings into DateTime
   /// and normalizes them to year-month-day (without time).
   ///
   /// Returns:
-  /// Map<DateTime, List<Map<dynamic, dynamic>>>
+  /// `Map<DateTime, List<Map<dynamic, dynamic>>>`
   ///
   /// Each key represents a single day.
   Map<DateTime, List<Map<dynamic, dynamic>>> get _eventsByDay {
@@ -310,314 +294,324 @@ class _MyCalendarViewState extends State<MyCalendarView> {
     );
   }
 
-  /// Builds the calendar UI.
-  ///
-  /// Layout includes:
-  /// - Month navigation header
-  /// - Weekday row (Sun–Sat)
-  /// - Calendar grid
-  /// - Selected date activity panel
-  ///
-  /// If no date is selected, a helper message is displayed.
-  BoxDecoration _cardDecoration(bool isDark) => BoxDecoration(
-        color: isDark ? const Color(0xFF2A2A2A) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.25)
-                : Colors.black.withValues(alpha: 0.07),
-            blurRadius: 14,
-            spreadRadius: 0,
-            offset: const Offset(0, 4),
+  /// Events of [day], for the grid's dots.
+  List<Map<dynamic, dynamic>> _eventsFor(
+    Map<DateTime, List<Map<dynamic, dynamic>>> eventsByDay,
+    DateTime day,
+  ) =>
+      eventsByDay[DateTime(day.year, day.month, day.day)] ?? const [];
+
+  /// Previous / month / next row at the top of the card, as in mobo Events:
+  /// the arrows and the month are one family of Mobo-filled buttons. Tapping
+  /// the month opens the month & year picker.
+  Widget _monthNav(bool isDark) {
+    Widget arrow(IconData icon, String tooltip, VoidCallback onTap) => Material(
+          color: AppTheme.primaryColor,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          clipBehavior: Clip.antiAlias,
+          child: IconButton(
+            tooltip: tooltip,
+            color: Colors.white,
+            icon: Icon(icon),
+            onPressed: onTap,
+          ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          arrow(Icons.chevron_left, 'Previous month', _previousMonth),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Material(
+              color: AppTheme.primaryColor,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _showMonthYearPicker,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  child: Center(
+                    child: Text(
+                      DateFormat('MMMM yyyy').format(_displayMonth),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          arrow(Icons.chevron_right, 'Next month', _nextMonth),
+        ],
+      ),
+    );
+  }
+
+  /// The day-name strip above the grid: a pale Mobo band with the names in
+  /// Mobo (white on a faint wash in dark mode).
+  Widget _weekdayStrip(bool isDark) {
+    final style = TextStyle(
+      color: isDark ? Colors.white : AppTheme.primaryColor,
+      fontSize: 12,
+      fontWeight: FontWeight.w500,
+    );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      color: isDark
+          ? Colors.white.withValues(alpha: 0.12)
+          : AppTheme.primaryTint,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          for (final day in const [
+            'SUN',
+            'MON',
+            'TUE',
+            'WED',
+            'THU',
+            'FRI',
+            'SAT',
+          ])
+            Text(day, style: style),
+        ],
+      ),
+    );
+  }
+
+  /// The grid card: month row, day-name strip and the month itself.
+  Widget _calendarCard(
+    bool isDark,
+    Map<DateTime, List<Map<dynamic, dynamic>>> eventsByDay,
+  ) {
+    final dayColor = isDark ? Colors.white : Colors.black;
+    final dayStyle = TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      color: dayColor,
+    );
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppTheme.surface(isDark),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        boxShadow: AppShadows.card,
+      ),
+      child: Column(
+        children: [
+          _monthNav(isDark),
+          _weekdayStrip(isDark),
+          TableCalendar<Map<dynamic, dynamic>>(
+            headerVisible: false,
+            daysOfWeekVisible: false,
+            rowHeight: 52,
+            // Month swipes only, so a vertical drag on the grid still scrolls
+            // the page (and pulls to refresh).
+            availableGestures: AvailableGestures.horizontalSwipe,
+            firstDay: DateTime(2000),
+            lastDay: DateTime(2100, 12, 31),
+            focusedDay: _displayMonth,
+            selectedDayPredicate: (day) =>
+                _selectedDate != null && isSameDay(_selectedDate, day),
+            eventLoader: (day) => _eventsFor(eventsByDay, day),
+            onDaySelected: (selectedDay, focusedDay) {
+              setState(() {
+                _selectedDate = DateTime(
+                    selectedDay.year, selectedDay.month, selectedDay.day);
+                _displayMonth = focusedDay;
+              });
+            },
+            onPageChanged: (focusedDay) {
+              setState(() {
+                _displayMonth = focusedDay;
+                _selectedDate = null;
+              });
+            },
+            calendarStyle: CalendarStyle(
+              outsideDaysVisible: false,
+              cellMargin: const EdgeInsets.all(6),
+              defaultTextStyle: dayStyle,
+              weekendTextStyle: dayStyle,
+              markerDecoration: const BoxDecoration(
+                color: StatusColors.statusGreen,
+                shape: BoxShape.circle,
+              ),
+              markerSize: 6,
+            ),
+            calendarBuilders: CalendarBuilders(
+              todayBuilder: (context, day, focusedDay) => Container(
+                margin: const EdgeInsets.all(6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppTheme.primaryColor.withValues(alpha: 0.18)
+                      : const Color(0xFFF6DCDC),
+                  shape: BoxShape.circle,
+                ),
+                child: Text('${day.day}', style: dayStyle),
+              ),
+              selectedBuilder: (context, day, focusedDay) => Center(
+                child: Container(
+                  height: 40,
+                  width: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppTheme.primaryColor, width: 2),
+                  ),
+                  child: Text('${day.day}', style: dayStyle),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  /// One record due on the selected day, as mobo Events lists a day's slots.
+  Widget _dayTile(Map<dynamic, dynamic> event, bool isDark) {
+    final title = event['name']?.toString() ?? 'Activity';
+    String? detail;
+    final summary = event['activity_summary'];
+    final type = event['activity_type_id'];
+    final stage = event['stage_id'];
+    if (summary is String && summary.isNotEmpty) {
+      detail = summary;
+    } else if (type is List && type.length > 1) {
+      detail = type[1]?.toString();
+    } else if (stage is List && stage.length > 1) {
+      detail = stage[1]?.toString();
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: AppSpacing.cardGap),
+      decoration: AppTheme.flatCardDecoration(isDark),
+      child: Row(
+        children: [
+          Icon(
+            HugeIcons.strokeRoundedCalendar03,
+            size: 24,
+            color: AppTheme.valueColor(isDark),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.valueColor(isDark),
+                  ),
+                ),
+                if (detail != null && detail.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.secondaryLabelColor(isDark),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
-      );
+      ),
+    );
+  }
+
+  /// The selected day's heading and its records, or a hint to pick a day.
+  List<Widget> _dayList(
+    bool isDark,
+    List<Map<dynamic, dynamic>> selectedEvents,
+  ) {
+    final hintStyle = TextStyle(
+      fontSize: 14,
+      color: AppTheme.secondaryLabelColor(isDark),
+    );
+    if (_selectedDate == null) {
+      return [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Center(
+            child: Text('Tap a date to view activities', style: hintStyle),
+          ),
+        ),
+      ];
+    }
+    final count = selectedEvents.length;
+    return [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                DateFormat('MMM d, yyyy – EEEE').format(_selectedDate!),
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.valueColor(isDark),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            StatusColors.buildStatusBadge(
+              '$count ${count == 1 ? 'activity' : 'activities'}',
+              StatusColors.statusBlue,
+              isDark: isDark,
+            ),
+          ],
+        ),
+      ),
+      if (selectedEvents.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Center(
+            child: Text('No activities on this day', style: hintStyle),
+          ),
+        )
+      else
+        for (final event in selectedEvents) _dayTile(event, isDark),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).primaryColor;
     final eventsByDay = _eventsByDay;
-    final days = _getDaysInMonth(_displayMonth);
+    final selectedEvents = _selectedDate != null
+        ? eventsByDay[_selectedDate!] ?? <Map<dynamic, dynamic>>[]
+        : <Map<dynamic, dynamic>>[];
 
-    final selectedEvents =
-        _selectedDate != null ? eventsByDay[_selectedDate!] ?? [] : <Map>[];
-
-    final sw = MediaQuery.of(context).size.width;
-
-    final hPadding = sw * 0.042;
-    final cardInnerH = sw * 0.04;
-    final cardInnerV = sw * 0.05;
-    final monthFontSize = sw * 0.048;
-    final weekdayFontSize = sw * 0.034;
-    final dateFontSize = sw * 0.041;
-    final chevronSize = sw * 0.08;
-    final selectedDateFontSize = sw * 0.044;
-    final activityBadgeFontSize = sw * 0.033;
-    final activityFontSize = sw * 0.039;
-    final dotSize = sw * 0.011;
-    final gridAspectRatio = sw < 360 ? 1.0 : 1.1;
-
-    return SingleChildScrollView(
+    // The bottom clears the floating add button.
+    return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(hPadding, 4, hPadding, hPadding),
-        child: Column(
-          children: [
-            Container(
-              decoration: _cardDecoration(isDark),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                    cardInnerH, cardInnerV, cardInnerH, cardInnerV * 1.2),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        IconButton(
-                          icon: Icon(Icons.chevron_left, size: chevronSize),
-                          onPressed: _previousMonth,
-                        ),
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: _showMonthYearPicker,
-                            child: Center(
-                              child: Text(
-                                DateFormat('MMMM yyyy').format(_displayMonth),
-                                style: TextStyle(
-                                  fontSize: monthFontSize,
-                                  fontWeight: FontWeight.w600,
-                                  color:
-                                      isDark ? Colors.white : Colors.black87,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(Icons.chevron_right, size: chevronSize),
-                          onPressed: _nextMonth,
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: sw * 0.05),
-                    Row(
-                      children:
-                          ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-                              .map((day) => Expanded(
-                                    child: Center(
-                                      child: Text(
-                                        day,
-                                        style: TextStyle(
-                                          fontSize: weekdayFontSize,
-                                          fontWeight: FontWeight.w600,
-                                          color: isDark
-                                              ? Colors.white70
-                                              : Colors.black54,
-                                        ),
-                                      ),
-                                    ),
-                                  ))
-                              .toList(),
-                    ),
-                    SizedBox(height: sw * 0.04),
-                    GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 7,
-                        childAspectRatio: gridAspectRatio,
-                      ),
-                      itemCount: days.length,
-                      itemBuilder: (context, index) {
-                        final date = days[index];
-                        final isPlaceholder = date.year == 0;
-                        if (isPlaceholder) return const SizedBox.shrink();
-
-                        final now = DateTime.now();
-                        final isToday = now.year == date.year &&
-                            now.month == date.month &&
-                            now.day == date.day;
-
-                        final isSelected = _selectedDate != null &&
-                            _selectedDate!.year == date.year &&
-                            _selectedDate!.month == date.month &&
-                            _selectedDate!.day == date.day;
-
-                        final bool isSunday =
-                            date.weekday == DateTime.sunday;
-
-                        final dayEvents = eventsByDay[date] ?? [];
-                        final hasEvents = dayEvents.isNotEmpty;
-
-                        return GestureDetector(
-                          onTap: () =>
-                              setState(() => _selectedDate = date),
-                          child: Container(
-                            margin: EdgeInsets.all(sw * 0.01),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isSelected
-                                  ? primary.withValues(alpha: 0.15)
-                                  : Colors.transparent,
-                              border: isToday && !isSelected
-                                  ? Border.all(
-                                      color: Colors.blue[200]!,
-                                      width: 2,
-                                    )
-                                  : null,
-                            ),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Text(
-                                  '${date.day}',
-                                  style: TextStyle(
-                                    fontSize: dateFontSize,
-                                    fontWeight: isSelected || isToday
-                                        ? FontWeight.bold
-                                        : FontWeight.w600,
-                                    color: isSunday
-                                        ? Colors.black54
-                                        : (isSelected
-                                            ? AppStyle.primaryColor
-                                            : Colors.black),
-                                  ),
-                                ),
-                                if (hasEvents)
-                                  Positioned(
-                                    bottom: sw * 0.008,
-                                    left: 0,
-                                    right: 0,
-                                    child: Center(
-                                      child: Container(
-                                        width: dotSize,
-                                        height: dotSize,
-                                        decoration: BoxDecoration(
-                                          color: primary,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(height: sw * 0.05),
-            if (_selectedDate != null)
-              Container(
-                decoration: _cardDecoration(isDark),
-                child: Padding(
-                  padding: EdgeInsets.all(sw * 0.042),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              DateFormat('MMM d, yyyy – EEEE')
-                                  .format(_selectedDate!),
-                              style: TextStyle(
-                                fontSize: selectedDateFontSize,
-                                fontWeight: FontWeight.w600,
-                                color:
-                                    isDark ? Colors.white : Colors.black87,
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: sw * 0.02),
-                          Container(
-                            padding: EdgeInsets.symmetric(
-                                horizontal: sw * 0.032,
-                                vertical: sw * 0.016),
-                            decoration: BoxDecoration(
-                              color: Colors.blue.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              '${selectedEvents.length} '
-                              '${selectedEvents.length == 1 ? "activity" : "activities"}',
-                              style: TextStyle(
-                                fontSize: activityBadgeFontSize,
-                                color: Colors.blue,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: sw * 0.04),
-                      if (selectedEvents.isEmpty)
-                        Center(
-                          child: Padding(
-                            padding:
-                                EdgeInsets.symmetric(vertical: sw * 0.05),
-                            child: Text(
-                              'No activities on this day',
-                              style: TextStyle(
-                                fontSize: activityFontSize,
-                                color: Colors.grey,
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        ...selectedEvents.map((e) {
-                          final title =
-                              e['name']?.toString() ?? 'Activity';
-                          return Padding(
-                            padding: EdgeInsets.symmetric(
-                                vertical: sw * 0.016),
-                            child: Row(
-                              children: [
-                                Icon(Icons.circle,
-                                    size: sw * 0.026, color: primary),
-                                SizedBox(width: sw * 0.03),
-                                Expanded(
-                                  child: Text(
-                                    title,
-                                    style: TextStyle(
-                                        fontSize: activityFontSize),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
-                    ],
-                  ),
-                ),
-              )
-            else
-              Container(
-                decoration: _cardDecoration(isDark),
-                child: Center(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: sw * 0.05),
-                    child: Text(
-                      'Tap a date to view activities',
-                      style: TextStyle(
-                        fontSize: activityFontSize,
-                        color: isDark ? Colors.white70 : Colors.grey[700],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            SizedBox(height: sw * 0.08),
-          ],
-        ),
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, AppSpacing.fabClearance),
+      children: [
+        _calendarCard(isDark, eventsByDay),
+        const SizedBox(height: 20),
+        ..._dayList(isDark, selectedEvents),
+      ],
     );
   }
 }

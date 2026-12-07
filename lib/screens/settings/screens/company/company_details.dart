@@ -20,6 +20,7 @@ import '../../../../core/company/session/company_session_manager.dart';
 /// - Shows loading, error, or no data states appropriately.
 /// - Displays company logo, name, VAT, contact info, and address in a modern card/grid layout.
 class CompanyProfile extends StatefulWidget {
+  /// Whether to load data on open; accepted for call-site compatibility and not read by this widget.
   final bool loadData;
 
   const CompanyProfile({super.key, this.loadData = false});
@@ -30,9 +31,16 @@ class CompanyProfile extends StatefulWidget {
 
 /// State for [CompanyProfile].
 class _CompanyProfileState extends State<CompanyProfile> {
+  /// Company record read from `res.company`, keyed by field name; empty before a load or when none is returned.
   Map<String, dynamic> companyData = {};
+
+  /// Classified error from the last failed load, or null when there was none.
   AppError? companyError;
+
+  /// Whether the last load failed, which makes the screen show its error state.
   bool hasError = false;
+
+  /// Whether the company profile is being fetched.
   bool isLoading = true;
 
   @override
@@ -219,6 +227,7 @@ class _CompanyProfileState extends State<CompanyProfile> {
 /// - Company name and VAT.
 /// - Grid or column layout of company info like email, phone, website, and address.
 class CompanyContentView extends StatelessWidget {
+  /// Company record to display, keyed by Odoo field name.
   final Map<String, dynamic> companyData;
 
   const CompanyContentView({super.key, required this.companyData});

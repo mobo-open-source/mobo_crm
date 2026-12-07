@@ -91,7 +91,9 @@ class MailActivityListScreen extends StatefulWidget {
   State<MailActivityListScreen> createState() => _MailActivityListScreenState();
 }
 
+/// State for [MailActivityListScreen]; loads the group's activities once and again on pull-to-refresh.
 class _MailActivityListScreenState extends State<MailActivityListScreen> {
+  /// The in-flight or completed load of the group's activities, consumed by a `FutureBuilder`.
   late Future<MailActivityList> _future;
 
   @override
@@ -112,6 +114,7 @@ class _MailActivityListScreenState extends State<MailActivityListScreen> {
   bool get _isMixedList =>
       widget.group.model.isEmpty || widget.group.isOtherActivities;
 
+  /// App bar title: `All Activities`, the group's own name for the "other" group, otherwise `<name> Activities`.
   String get _title {
     final group = widget.group;
     if (group.name.isEmpty) return 'All Activities';
@@ -119,6 +122,7 @@ class _MailActivityListScreenState extends State<MailActivityListScreen> {
     return '${group.name} Activities';
   }
 
+  /// Returns the display name of the model [item] belongs to, or null when it is not linked to a record.
   String? _modelLabel(MailActivityItem item) {
     final model = item.resModel;
     if (model == null) return null;
@@ -126,6 +130,7 @@ class _MailActivityListScreenState extends State<MailActivityListScreen> {
         MailDataProvider.readableModelName(model);
   }
 
+  /// Builds a scrollable centred message with the empty-state animation, [title], optional [subtitle] and [button].
   Widget _buildMessage({
     required bool isDark,
     required String title,
@@ -338,6 +343,7 @@ class _MailActivityListScreenState extends State<MailActivityListScreen> {
     );
   }
 
+  /// Builds the card for one activity: heading, state badge, optional linked-model line, deadline, assignee, summary and note.
   Widget _buildActivityItem(
     BuildContext context,
     MailActivityItem item,
@@ -474,6 +480,7 @@ class _MailActivityListScreenState extends State<MailActivityListScreen> {
     );
   }
 
+  /// Builds a right-aligned bold value text, ellipsized when [maxLines] is given.
   Widget _valueText(String text, bool isDark, {int? maxLines}) {
     return Text(
       text,
@@ -488,6 +495,7 @@ class _MailActivityListScreenState extends State<MailActivityListScreen> {
     );
   }
 
+  /// Builds a row with a fixed-width [label] on the left and [value] right-aligned.
   Widget _detailRow({
     required bool isDark,
     required String label,

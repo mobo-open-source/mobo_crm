@@ -57,7 +57,7 @@ Future<void> showContactInputDialog(BuildContext context) async {
                 "Choose how you want to add the contact.",
                 style: TextStyle(
                   fontSize: 14,
-                  color: AppColors().subHeading.withOpacity(0.8),
+                  color: AppColors().subHeading.withValues(alpha: 0.8),
                 ),
               ),
               const SizedBox(height: 24),

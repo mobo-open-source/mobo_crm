@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// A page route builder that animates the new page sliding in from the **right** to left.
+/// A page route builder that fades the new page in while scaling it up from 93%.
 ///
-/// This transition gives a natural "next screen" feeling (common in forward navigation).
+/// Despite the name it does not slide; it is used for forward navigation to a detail screen.
 ///
 /// Example usage:
 /// ```dart
@@ -10,7 +10,9 @@ import 'package:flutter/material.dart';
 ///   context,
 ///   SlidingPageTransitionRL(page: const NextScreen()),
 /// );
+/// ```
 class SlidingPageTransitionRL extends PageRouteBuilder {
+  /// Screen pushed by this route.
   final Widget page;
 
   SlidingPageTransitionRL({required this.page})
@@ -38,9 +40,9 @@ class SlidingPageTransitionRL extends PageRouteBuilder {
         );
 }
 
-/// A page route builder that animates the new page sliding in from the **left** to right.
+/// A page route builder that slides the new page in from the left edge.
 ///
-/// This transition is typically used for "back" navigation or reverse flow.
+/// Intended for reverse-flow navigation.
 ///
 /// Example usage:
 /// ```dart
@@ -50,6 +52,7 @@ class SlidingPageTransitionRL extends PageRouteBuilder {
 /// );
 /// ```
 class SlidingPageTransitionLR extends PageRouteBuilder {
+  /// Screen pushed by this route.
   final Widget page;
 
   SlidingPageTransitionLR({required this.page})

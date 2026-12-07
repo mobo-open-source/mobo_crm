@@ -3,13 +3,23 @@ import 'package:flutter/material.dart';
 import '../../../utils/app_theme.dart';
 
 /// The list search bar: a card-like search field with a square filter button
-/// beside it. Both share a 10px radius and the soft search shadow; focus
-/// brings up a brand-coloured ring on the field.
+/// beside it. Both share a 10px radius and the soft search
+/// shadow; in dark mode both carry a 1px grey outline at rest, and focus
+/// brings up a 2px brand-coloured ring on the field.
 class CustomSearchTextField extends StatefulWidget {
+  /// Controller holding the search text; the clear button appears while it is non-empty.
   final TextEditingController controller;
+
+  /// When true the field and filter button ignore taps (e.g. while data loads).
   final bool readOnly;
+
+  /// Called with the new text on every edit and with an empty string when cleared.
   final void Function(String)? onChanged;
+
+  /// Called when the filter button is tapped; null hides the button.
   final VoidCallback? onFilterTap;
+
+  /// Placeholder text; defaults to `Search by name`.
   final String? hintText;
 
   /// Called after the field is cleared with the × button.
@@ -29,11 +39,18 @@ class CustomSearchTextField extends StatefulWidget {
   State<CustomSearchTextField> createState() => _CustomSearchTextFieldState();
 }
 
+/// State for [CustomSearchTextField]: tracks focus and text changes to restyle the field.
 class _CustomSearchTextFieldState extends State<CustomSearchTextField> {
+  /// Height shared by the field and the filter button.
   static const double _height = 48;
+
+  /// Corner radius shared by the field and the filter button.
   static const double _radius = 10;
 
+  /// Focus node of the inner text field, used to draw the focus ring.
   final FocusNode _focusNode = FocusNode();
+
+  /// Whether the text field currently has focus.
   bool _hasFocus = false;
 
   @override
@@ -60,10 +77,12 @@ class _CustomSearchTextFieldState extends State<CustomSearchTextField> {
     super.dispose();
   }
 
+  /// Rebuilds so the clear button appears or disappears as the text changes.
   void _onControllerChange() {
     if (mounted) setState(() {});
   }
 
+  /// Records focus changes so the field can draw or remove its focus ring.
   void _onFocusChange() {
     if (mounted) setState(() => _hasFocus = _focusNode.hasFocus);
   }
@@ -83,6 +102,7 @@ class _CustomSearchTextFieldState extends State<CustomSearchTextField> {
     );
   }
 
+  /// Builds the search field: shadowed card with a search icon, the input and a clear button.
   Widget _buildField(bool isDark) {
     final hasText = widget.controller.text.isNotEmpty;
     final iconColor = AppTheme.hintColor(isDark);
@@ -101,8 +121,10 @@ class _CustomSearchTextFieldState extends State<CustomSearchTextField> {
             color: isDark ? Colors.grey[850] : Colors.white,
             borderRadius: BorderRadius.circular(_radius),
             border: Border.all(
-              color: _hasFocus ? AppTheme.primaryColor : Colors.transparent,
-              width: 2,
+              color: _hasFocus
+                  ? AppTheme.primaryColor
+                  : AppTheme.restingBorderColor(isDark),
+              width: _hasFocus ? 2 : 1,
             ),
           ),
           child: GestureDetector(
@@ -173,6 +195,7 @@ class _CustomSearchTextFieldState extends State<CustomSearchTextField> {
     );
   }
 
+  /// Builds the square filter button next to the field.
   Widget _buildFilterButton(bool isDark) {
     return Container(
       decoration: BoxDecoration(
@@ -181,7 +204,10 @@ class _CustomSearchTextFieldState extends State<CustomSearchTextField> {
       ),
       child: Material(
         color: isDark ? Colors.grey[850] : Colors.white,
-        borderRadius: BorderRadius.circular(_radius),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_radius),
+          side: AppTheme.restingBorderSide(isDark),
+        ),
         child: InkWell(
           onTap: widget.readOnly ? null : widget.onFilterTap,
           borderRadius: BorderRadius.circular(_radius),

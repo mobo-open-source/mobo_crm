@@ -55,7 +55,9 @@ class ContactTabWidget extends StatefulWidget {
   State<ContactTabWidget> createState() => _ContactTabWidgetState();
 }
 
+/// State for [ContactTabWidget]: reads the stored Odoo major version and builds the contact fields accordingly.
 class _ContactTabWidgetState extends State<ContactTabWidget> {
+  /// Odoo major version read from preferences (`version`); the default of 18 applies until [_initialize] completes.
   int version = 18;
 
   @override
@@ -64,6 +66,7 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
     _initialize();
   }
 
+  /// Loads the saved Odoo major version from shared preferences (0 when none is stored) into [version].
   Future<void> _initialize() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
@@ -95,8 +98,6 @@ class _ContactTabWidgetState extends State<ContactTabWidget> {
             Divider(
               height: 1,
               color: isDark ? Colors.grey[700] : Colors.grey.shade200,
-              indent: 10,
-              endIndent: 10,
             ),
             Padding(
               padding: const EdgeInsets.all(16.0),

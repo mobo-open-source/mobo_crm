@@ -2,8 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_crm/global_methods/dialog%20boxes/activity_creation_dialog.dart';
-import 'package:mobo_crm/global_methods/widgets/image_widget/get_allimage.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/mentionble_textfield.dart';
 import 'package:mobo_crm/screens/customers/provider/customer_data_provider.dart';
 import 'package:mobo_crm/screens/lead/providers/activity_create_provider.dart';
@@ -12,7 +10,6 @@ import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_data_provider.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
-import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
 
 import 'package:mention_tag_text_field/mention_tag_text_field.dart';
@@ -31,7 +28,9 @@ class ActivityWidget extends StatefulWidget {
   final int resId;
   final String model;
   final String leadType;
+  /// Called when the add-activity action is tapped.
   final VoidCallback? onAddActivity;
+  /// Whether the header row is hidden.
   final bool hideHeader;
 
   const ActivityWidget({
@@ -47,6 +46,7 @@ class ActivityWidget extends StatefulWidget {
   State<ActivityWidget> createState() => _ActivityWidgetState();
 }
 
+/// State for [ActivityWidget]: fetches the record's activities on creation and builds the activity list with its deadline badges and actions.
 class _ActivityWidgetState extends State<ActivityWidget> {
   @override
   void initState() {
@@ -115,6 +115,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
     }
   }
 
+  /// Returns the icon for an activity type [type] by matching keywords in its name (call, email, meeting, task...), with a notification icon as the fallback.
   IconData _getActivityIcon(String type) {
     final lower = type.toLowerCase();
     if (lower.contains('call') || lower.contains('phone')) {
@@ -141,6 +142,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
     return HugeIcons.strokeRoundedNotification01;
   }
 
+  /// Returns the accent colour for an activity type [type] by matching the same keywords as [_getActivityIcon], with the app green as the fallback.
   Color _getActivityColor(String type) {
     final lower = type.toLowerCase();
     if (lower.contains('call') || lower.contains('phone')) return Colors.blue;
@@ -155,6 +157,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
     return const Color(0xFF43B75D);
   }
 
+  /// Formats [dateStr] as `Mon d, yyyy`, returning the input unchanged when it cannot be parsed.
   String _formatDate(String dateStr) {
     final date = DateTime.tryParse(dateStr);
     if (date == null) return dateStr;
@@ -165,6 +168,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
     return '${months[date.month - 1]} ${date.day}, ${date.year}';
   }
 
+  /// Builds the deadline badge for an activity [days] away from today: "N days overdue", "Today" or "N days left", tinted red or amber.
   Widget _buildStatusBadge(int days, bool isDark) {
     final Color bgColor;
     final Color textColor;
@@ -216,7 +220,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
         'args': [activityId],
         'kwargs': {},
       });
-      if (ctx.mounted) {
+      if (ctx.mounted && mounted) {
         CustomSnackbar.showSuccess(context, "Activity Marked Done");
       }
       if (ctx.mounted) {
@@ -244,7 +248,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
       }
       return true;
     } catch (e) {
-      if (ctx.mounted) {
+      if (ctx.mounted && mounted) {
         CustomSnackbar.showError(context, "Failed To Mark Done");
       }
       return false;
@@ -266,7 +270,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
         'args': [activityId],
         'kwargs': {},
       });
-      if (ctx.mounted) {
+      if (ctx.mounted && mounted) {
         CustomSnackbar.showSuccess(context, "Activity Cancelled Successfully");
       }
       if (ctx.mounted) {
@@ -293,7 +297,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
         }
       }
     } catch (e) {
-      if (ctx.mounted) {
+      if (ctx.mounted && mounted) {
         CustomSnackbar.showError(context, "Failed To Cancel");
       }
     }
@@ -403,7 +407,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
                                   boxShadow: [
                                     BoxShadow(
                                       color: Colors.black
-                                          .withOpacity(0.06),
+                                          .withValues(alpha: 0.06),
                                       blurRadius: 8,
                                       offset: const Offset(0, 2),
                                     ),
@@ -422,7 +426,7 @@ class _ActivityWidgetState extends State<ActivityWidget> {
                                             width: 46,
                                             height: 46,
                                             decoration: BoxDecoration(
-                                              color: actColor.withOpacity(0.1),
+                                              color: actColor.withValues(alpha: 0.1),
                                               shape: BoxShape.circle,
                                             ),
                                             child: Icon(
@@ -715,22 +719,32 @@ class ChatterActions extends StatefulWidget {
 /// for message input, log notes, and activity creation dialog.
 class _ChatterActionsState extends State<ChatterActions>
     with SingleTickerProviderStateMixin {
+  /// Whether the message composer is shown.
   bool showSendField = true;
+  /// Whether the log note composer is shown.
   bool showLogField = false;
+  /// Whether the schedule-activity dialog is shown.
   bool showActivityDialog = false;
+  /// Whether a message or note is being posted; disables the send button and shows a spinner.
   bool isSubmitting = false;
+  /// Reset to `false` whenever an action tab is toggled; nothing reads it.
   bool firstValue = false;
+  /// Partners mentioned with `@` in the composer, used to build links and notify them.
   List mentionedCustomer = [];
+  /// Drives the slide animation that shows and hides the composer.
   late AnimationController _animationController;
+  /// Eased view of [_animationController] used as the size factor of the composer.
   late Animation<double> _animation;
+  /// Index of the selected action tab (0 message, 1 log note, 2 activity).
   int _selectedButtonIndex = 0;
 
-  // The mention field's own controllers. Reading the text straight off them
-  // removes the mirror that `onTextChanged` used to keep: a single missed
-  // callback left the mirror empty, and an empty mirror disabled the send
-  // button, so a typed message could not be sent at all.
+  /// Controller of the Message composer.
+  ///
+  /// The text is read straight off the controllers rather than mirrored in
+  /// `onTextChanged`, so a missed callback cannot leave the send button disabled.
   final MentionTagTextEditingController sendController =
       MentionTagTextEditingController();
+  /// Controller of the Log Note composer.
   final MentionTagTextEditingController logController =
       MentionTagTextEditingController();
 
@@ -760,6 +774,7 @@ class _ChatterActionsState extends State<ChatterActions>
     super.dispose();
   }
 
+  /// Handles a tap on action tab [index]: tapping the open tab closes it, otherwise it switches to that composer or dialog, notifies `onActionChanged` and runs the matching animation.
   void _toggleInputField(
       int index,
       LeadDataProvider leaddataprovider,
@@ -842,6 +857,7 @@ class _ChatterActionsState extends State<ChatterActions>
     );
   }
 
+  /// Builds the row of the three action tabs (Message, Log Note, Activity).
   Widget _buildActionButtons(ThemeData theme) {
     return Row(
       children: [
@@ -854,6 +870,7 @@ class _ChatterActionsState extends State<ChatterActions>
     );
   }
 
+  /// Builds the action tab at [index] labelled [label], selected while its composer or dialog is open.
   Widget _buildActionButton(int index, String label) {
     final isSelected = _selectedButtonIndex == index &&
         (showSendField || showLogField || showActivityDialog);
@@ -882,6 +899,7 @@ class _ChatterActionsState extends State<ChatterActions>
     });
   }
 
+  /// Builds one pill-shaped tab labelled [label], filled black when [isSelected].
   Widget _buildPillTab({
     required BuildContext context,
     required String label,
@@ -922,6 +940,7 @@ class _ChatterActionsState extends State<ChatterActions>
     );
   }
 
+  /// Builds the mention-aware text field for [controller]; [buttontype] is `comment` for a message or `note` for a log note, and [hint] and [prefixIcon] decorate it.
   Widget _buildMessageInput(
     MentionTagTextEditingController controller,
     String buttontype,
@@ -973,6 +992,7 @@ class _ChatterActionsState extends State<ChatterActions>
     );
   }
 
+  /// Builds the send button of the composer, showing a spinner while posting and dimmed while [controller] is empty.
   Widget _buildSendButton(
     MentionTagTextEditingController controller,
     OdooClientManager clientProvider,
@@ -1016,6 +1036,9 @@ class _ChatterActionsState extends State<ChatterActions>
     );
   }
 
+  /// Posts the text in [controller] to the record through `message_post`, as a message when [type] is `comment` and as a log note otherwise.
+  ///
+  /// Warns and returns when the text is empty. Mentions found in the text become partner links and notify those partners. On success the messages are reloaded and the composer is cleared and closed; on failure an error is shown and the text is kept.
   Future<void> _handleSubmit(
       MentionTagTextEditingController controller,
       OdooClientManager clientProvider,
@@ -1162,6 +1185,7 @@ class _ChatterActionsState extends State<ChatterActions>
     return result;
   }
 
+  /// Returns the ids of the partners in [mentionedCustomer].
   List<int> getPartnerIds(List mentionedCustomer) {
     return mentionedCustomer.map<int>((customer) => customer.id).toList();
   }

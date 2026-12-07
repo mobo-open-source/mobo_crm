@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,14 +24,15 @@ import '../../../quotation/provider/quotation_view_provider.dart';
 /// and navigates the user to the `ServerSetupScreen`.
 class LogoutDialog extends StatefulWidget {
   /// Constructor for [LogoutDialog].
-  const LogoutDialog();
+  const LogoutDialog({super.key});
 
   @override
-  _LogoutDialogState createState() => _LogoutDialogState();
+  State<LogoutDialog> createState() => _LogoutDialogState();
 }
 
 /// The state for [LogoutDialog] which manages loading state and logout process.
 class _LogoutDialogState extends State<LogoutDialog> {
+  /// Whether the logout is in progress; the confirm button shows a spinner while true.
   bool isLogoutLoading = false;
 
   @override
@@ -161,6 +161,9 @@ class _LogoutDialogState extends State<LogoutDialog> {
       Provider.of<DiscussProvider>(context, listen: false).clearAll,
     ];
 
+    // Read before the pop: this dialog's context is gone once it closes.
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     navigator.pop();
 
     showGeneralDialog(
@@ -170,26 +173,32 @@ class _LogoutDialogState extends State<LogoutDialog> {
       barrierColor: Colors.black54,
       transitionDuration: Duration.zero,
       pageBuilder: (_, __, ___) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Material(
           type: MaterialType.transparency,
           child: Center(
             child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 40),
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(32, 36, 32, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                color: isDark ? Colors.grey[900] : Colors.white,
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  LoadingAnimationWidget.fourRotatingDots(
-                    color: AppStyle.primaryColor,
-                    size: 50,
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppStyle.primaryColor.withValues(alpha: 0.08),
+                      shape: BoxShape.circle,
+                    ),
+                    child: LoadingAnimationWidget.staggeredDotsWave(
+                      color: AppStyle.primaryColor,
+                      size: 50,
+                    ),
                   ),
-                  const SizedBox(height: 30),
+                  const SizedBox(height: 24),
                   Text(
                     "Logging out...",
                     style: TextStyle(
@@ -198,14 +207,13 @@ class _LogoutDialogState extends State<LogoutDialog> {
                       color: isDark ? Colors.white : Colors.black87,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   Text(
-                    "Please wait while we process\nyour request.",
+                    "Please wait while we process your request.",
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14,
                       color: isDark ? Colors.grey[300] : Colors.grey[700],
-                      height: 1.5,
                     ),
                   ),
                 ],
@@ -223,7 +231,7 @@ class _LogoutDialogState extends State<LogoutDialog> {
     final prefs = await SharedPreferences.getInstance();
     List<String> urlHistory = prefs.getStringList('urlHistory') ?? [];
     bool isGetStarted = prefs.getBool('hasSeenGetStarted') ?? false;
-    bool _biometricEnabled = prefs.getBool('biometricEnabled') ?? false;
+    bool biometricEnabled = prefs.getBool('biometricEnabled') ?? false;
     await IsarService.clearAllData();
 
     await StorageService().clearAllSessionData();
@@ -242,7 +250,7 @@ class _LogoutDialogState extends State<LogoutDialog> {
 
     await prefs.setStringList('urlHistory', urlHistory);
     await prefs.setBool('hasSeenGetStarted', isGetStarted);
-    await prefs.setBool('biometricEnabled', _biometricEnabled);
+    await prefs.setBool('biometricEnabled', biometricEnabled);
 
     for (final reset in sessionResets) {
       try {
@@ -258,7 +266,9 @@ class _LogoutDialogState extends State<LogoutDialog> {
         ),
         (route) => false,
       );
-      CustomSnackbar.showSuccess(context, "Logged out successfully");
+      if (context.mounted) {
+        CustomSnackbar.showSuccess(context, "Logged out successfully");
+      }
     }
 
     if (mounted) {

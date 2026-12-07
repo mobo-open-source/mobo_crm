@@ -31,6 +31,8 @@ Text buildFieldLabel(
 /// The grey 14/w500 label that sits above every form field.
 class FieldLabel extends StatelessWidget {
   final String text;
+
+  /// Whether to append the red required marker.
   final bool isRequired;
 
   const FieldLabel(this.text, {super.key, this.isRequired = false});
@@ -49,6 +51,8 @@ class FieldLabel extends StatelessWidget {
 /// A [FieldLabel] above [child], separated by the standard 10px gap.
 class LabeledField extends StatelessWidget {
   final String label;
+
+  /// Whether to append the red required marker.
   final bool isRequired;
   final Widget child;
 

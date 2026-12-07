@@ -10,14 +10,22 @@ part 'lead_and_customer_models.g.dart';
 class LeadItemModel {
   LeadItemModel();
 
+  /// Local auto-incremented Isar id.
   Id id = Isar.autoIncrement;
 
+  /// Id of the `crm.lead` record on the server, or `null` if it could not be read.
   int? serverId;
+  /// Lead name (`name`); `Unknown` when missing.
   String? name;
+  /// Contact email (`email_from`), or `null` when empty.
   String? email;
+  /// Creation timestamp (`create_date`) as text; `Unknown` when missing.
   String? createdOn;
+  /// Name of the pipeline stage (`stage_id`); `Unknown` when missing.
   String? stage;
+  /// Name of the assigned salesperson (`user_id`), or `null` when unassigned.
   String? salesperson;
+  /// Name of the contact (`partner_id`), or `null` when none is set.
   String? contactName;
 
   /// Creates a [LeadItemModel] from JSON data.
@@ -45,11 +53,17 @@ class LeadItemModel {
 class CustomerItemModel {
   CustomerItemModel();
 
+  /// Local auto-incremented Isar id.
   Id id = Isar.autoIncrement;
+  /// Id of the `res.partner` record on the server, or `null` if it could not be read.
   int? serverId;
+  /// Partner name (`name`); `Unknown` when missing.
   String? name;
+  /// Email address (`email`); `N/A` when missing.
   String? email;
+  /// Tax id (`vat`); `N/A` when missing.
   String? vat;
+  /// Full display name (`complete_name`), falling back to `name`; `Unknown` when both are missing.
   String? fullName;
 
   /// Creates a [CustomerItemModel] from JSON data.
@@ -114,7 +128,9 @@ String? _getName(dynamic val) {
 /// Used for dropdown selections such as
 /// "Immediate Payment", "30 Days", etc.
 class AccountPaymentTerm {
+  /// Database id of the `account.payment.term` record.
   final int id;
+  /// Name of the payment term (`name`); empty string when missing.
   final String name;
 
   AccountPaymentTerm({required this.id, required this.name});
@@ -131,7 +147,9 @@ class AccountPaymentTerm {
 ///
 /// Used for assigning industry types to leads or customers.
 class IndustryModel {
+  /// Database id of the `res.partner.industry` record.
   final int id;
+  /// Name of the industry (`name`); empty string when missing.
   final String name;
 
   IndustryModel({required this.id, required this.name});
@@ -148,7 +166,9 @@ class IndustryModel {
 /// Used for specifying payment methods like
 /// Cash, Bank Transfer, Credit Card, etc.
 class AccountPaymentMethod {
+  /// Database id of the payment method record.
   final int id;
+  /// Name of the payment method (`name`); empty string when missing.
   final String name;
 
   AccountPaymentMethod({required this.id, required this.name});

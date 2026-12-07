@@ -12,10 +12,15 @@ import '../../utils/globals.dart';
 ///
 /// Used to build domain-like filters for Odoo models (e.g. sale.order, crm.lead, etc.).
 class CustomFilterRule {
+  /// Technical name of the Odoo field being filtered; empty until the user picks one.
   String field;
+  /// Odoo domain operator (`ilike`, `=`, `>`, `in`, ...) applied to [field].
   String operator;
+  /// Value to compare against; its type depends on [fieldType] (text, number, date string, selection key or record id).
   dynamic value;
+  /// Odoo field type of [field] (`char`, `integer`, `date`, `many2one`, ...), which decides the operators and input offered.
   String fieldType;
+  /// Selectable `{id, name}` choices for selection, relational and boolean fields, or null when the field takes free input.
   List<Map<String, dynamic>>? fieldOptions;
 
   CustomFilterRule({
@@ -62,13 +67,13 @@ class AddCustomFilterDialog extends StatefulWidget {
   final String model;
 
   const AddCustomFilterDialog({
-    Key? key,
+    super.key,
     required this.onApply,
     required this.client,
     required this.session,
     this.primaryColor = AppStyle.primaryColor,
     this.model = 'sale.order',
-  }) : super(key: key);
+  });
 
   /// Convenience static method to show the dialog
   static void show({
@@ -98,15 +103,20 @@ class AddCustomFilterDialog extends StatefulWidget {
   State<AddCustomFilterDialog> createState() => _AddCustomFilterDialogState();
 }
 
+/// State for [AddCustomFilterDialog]: loads the model's fields with `fields_get`, manages the list of rules
+/// and builds the field, operator and value pickers for each rule.
 class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
   /// List of currently defined filter rules
-  List<CustomFilterRule> _filterRules = [];
+  final List<CustomFilterRule> _filterRules = [];
 
   /// All readable fields of the target model (from fields_get)
   List<Map<String, dynamic>> _availableFields = [];
+  /// Whether the model's field list is still being fetched.
   bool _isLoadingFields = false;
+  /// How the rules combine: `all` (every rule must match) or `any` (at least one).
   String _matchType = 'all';
 
+  /// Operators offered for each Odoo field type, as `{value, label}` pairs; `value` is the Odoo domain operator.
   final Map<String, List<Map<String, String>>> _operatorsByType = {
     'char': [
       {'value': 'ilike', 'label': 'contains'},
@@ -443,15 +453,18 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     }
   }
 
+  /// Returns the operators allowed for [fieldType], falling back to the `char` set for unknown types.
   List<Map<String, String>> _getOperatorsForField(String fieldType) {
     return _operatorsByType[fieldType] ?? _operatorsByType['char']!;
   }
 
+  /// Whether [fieldType] takes its value from a fixed list of options instead of free input.
   bool _shouldShowOptionsForField(String fieldType) {
     return ['selection', 'many2one', 'many2many', 'one2many', 'boolean']
         .contains(fieldType);
   }
 
+  /// Builds the dropdown that chooses which model field the rule at [index] filters on.
   Widget _buildFieldSelector(int index, bool isDark) {
     return Container(
       decoration: BoxDecoration(
@@ -513,6 +526,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     );
   }
 
+  /// Builds the dropdown that chooses the operator of the rule at [index], limited to those valid for its field type.
   Widget _buildOperatorSelector(int index, bool isDark) {
     final operators = _getOperatorsForField(_filterRules[index].fieldType);
 
@@ -571,6 +585,10 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     );
   }
 
+  /// Builds the value input of the rule at [index].
+  ///
+  /// Shows a placeholder until a field is chosen, a dropdown for fields with options, and otherwise an input matching the
+  /// field type (date picker, numeric keyboard, or plain text).
   Widget _buildValueInput(int index, bool isDark) {
     final rule = _filterRules[index];
 
@@ -702,7 +720,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             borderRadius: BorderRadius.circular(8),
           ),
           child: DropdownButtonFormField<bool>(
-            value: rule.value,
+            initialValue: rule.value,
             decoration: InputDecoration(
               border: InputBorder.none,
               contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -725,7 +743,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             borderRadius: BorderRadius.circular(8),
           ),
           child: DropdownButtonFormField<String>(
-            value: rule.value,
+            initialValue: rule.value,
             decoration: InputDecoration(
               hintText: 'Select value',
               border: InputBorder.none,
@@ -853,6 +871,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
     }
   }
 
+  /// Builds the card for the rule at [index], with its field, operator and value pickers and a remove button.
   Widget _buildRuleRow(int index, bool isDark) {
     return Container(
       margin: EdgeInsets.only(bottom: 16),
@@ -864,7 +883,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
             color: isDark ? Colors.grey[700]! : Colors.grey[200]!),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: Offset(0, 2),
           ),
@@ -974,7 +993,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
+                    color: Colors.black.withValues(alpha: 0.15),
                     blurRadius: 20,
                     offset: Offset(0, 10),
                     spreadRadius: 2,
@@ -991,7 +1010,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                         width: 40,
                         height: 4,
                         decoration: BoxDecoration(
-                          color: widget.primaryColor.withOpacity(0.3),
+                          color: widget.primaryColor.withValues(alpha: 0.3),
                           borderRadius: BorderRadius.circular(20),
                         ),
                       ),
@@ -1062,7 +1081,7 @@ class _AddCustomFilterDialogState extends State<AddCustomFilterDialog> {
                                         : Colors.grey[200]!),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.04),
+                                    color: Colors.black.withValues(alpha: 0.04),
                                     blurRadius: 8,
                                     offset: Offset(0, 2),
                                   ),

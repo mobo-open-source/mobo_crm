@@ -19,18 +19,28 @@ import 'isar/activity_model_isar.dart';
 /// and displaying activity details. Supports categorization into overdue,
 /// today, and upcoming activities.
 class ActivitiesMainProvider with ChangeNotifier {
+  /// Session service used to run company-scoped RPC calls for activity writes and actions.
   final CompanySessionService sessionService;
 
   ActivitiesMainProvider({required this.sessionService});
 
+  /// Every activity of the current user from `mail.activity`, as sanitized maps enriched with `contact_*` keys.
   List<dynamic> allActivities = [];
+  /// Activities in [allActivities] whose `date_deadline` is before today.
   List<dynamic> overdue = [];
+  /// Activities in [allActivities] due today.
   List<dynamic> today = [];
+  /// Activities in [allActivities] due after today.
   List<dynamic> upcoming = [];
+  /// Whether a fetch is in progress; starts true so the first build shows the loading state.
   bool isLoading = true;
+  /// Message describing the last failed fetch when no cached data was available, or null.
   String? errorMessage;
+  /// Structured error from the last failed fetch, used to pick the error screen.
   AppError? activityError;
+  /// Whether the error state should be shown; set a short delay after a failed fetch with no cache.
   bool hasError = false;
+  /// Counter identifying the latest [fetchActivities] call so superseded fetches can be discarded.
   int _fetchGeneration = 0;
 
   /// Handles an action performed on an activity such as marking done or canceling.
@@ -48,7 +58,9 @@ class ActivitiesMainProvider with ChangeNotifier {
           break;
         case 'mark_done':
           await markActivityDone(client, activity);
-          CustomSnackbar.showSuccess(context, 'Activity marked as done');
+          if (context.mounted) {
+            CustomSnackbar.showSuccess(context, 'Activity marked as done');
+          }
 
           break;
         case 'Cancel':
@@ -56,10 +68,15 @@ class ActivitiesMainProvider with ChangeNotifier {
           break;
       }
     } catch (e) {
-      CustomSnackbar.showError(context, 'Error: $e');
+      if (context.mounted) {
+        CustomSnackbar.showError(context, 'Error: $e');
+      }
     }
   }
 
+  /// Opens [ActivityEditDialog] for [activity] and writes the result to `mail.activity`.
+  ///
+  /// On success the lists are regrouped immediately, [onSaved] is called with the saved values and the activities are refetched. A failed write shows an error snackbar.
   void showEditActivityDialog(
       BuildContext context, Map<String, dynamic> activity, OdooClient client,
       {Function(Map<String, dynamic>)? onSaved}) {
@@ -142,6 +159,7 @@ class ActivitiesMainProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pushes [ActivityDetailsScreen] for [activity] of the given [activityType] name.
   void showActivityDetailsDialog(BuildContext context,
       Map<String, dynamic> activity, String activityType) {
     Navigator.push(
@@ -470,9 +488,8 @@ class ActivitiesMainProvider with ChangeNotifier {
       isLoading = false;
       notifyListeners();
     } catch (e) {
-      bool success = false;
       if (allActivities.isEmpty) {
-        success = await getActivitiesFromIsar();
+        await getActivitiesFromIsar();
       }
 
       if (allActivities.isEmpty) {

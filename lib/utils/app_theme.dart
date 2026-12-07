@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Extension to adjust color brightness using HSL color space.
@@ -34,25 +33,140 @@ class AppTheme {
   /// Secondary supporting color (usually backgrounds / contrast).
   static const Color secondaryColor = Color(0xFFffffff);
 
+  /// Primary text colour in light mode (`#101010`).
   static const Color dark = Color(0xFF101010);
+  /// Pure white, used for light-mode surfaces and for text and icons on Mobo-coloured fills.
   static const Color white = Color(0xFFFFFFFF);
+  /// Fill of text fields and dropdowns in light mode (`#F2F4F6`).
   static const Color inputFillLight = Color(0xFFF2F4F6);
+  /// Fill of text fields and dropdowns in dark mode (`grey[850]`, the same as the card colour).
   static final Color inputFillDark = Colors.grey[850]!;
+  /// Fill of the search box inside dropdown popups in light mode (`#F3F4F6`).
   static const Color popupSearchFillLight = Color(0xFFF3F4F6);
+  /// Pale pink tint (`#FCE7EE`) used as the fill of tag chips and multi-select value chips in light mode.
   static const Color primaryTint = Color(0xFFFCE7EE);
 
+  /// Card and sheet surface colour: white in light mode, `grey[850]` in dark mode.
   static Color surface(bool isDark) => isDark ? Colors.grey[850]! : white;
+  /// Returns the form-field fill colour for the current theme.
   static Color inputFill(bool isDark) =>
       isDark ? inputFillDark : inputFillLight;
+  /// Returns the hairline border colour of a flat card for the current theme.
   static Color cardBorder(bool isDark) =>
       isDark ? Colors.grey[850]! : Colors.grey[200]!;
+  /// Returns the colour of secondary labels such as a due-date caption (`grey[600]` light, `grey[400]` dark).
   static Color secondaryLabelColor(bool isDark) =>
       isDark ? Colors.grey[400]! : Colors.grey[600]!;
+  /// Returns the placeholder text colour for the current theme.
   static Color hintColor(bool isDark) =>
       isDark ? Colors.grey[400]! : Colors.grey[600]!;
+  /// Returns the colour of entered field values and card body text for the current theme.
   static Color valueColor(bool isDark) => isDark ? Colors.white : dark;
+  /// Returns the colour of icons inside form fields for the current theme.
   static Color fieldIconColor(bool isDark) =>
       isDark ? Colors.white : Colors.grey[700]!;
+
+  /// Scaffold background in the light theme (`#FAFAFA`).
+  static const Color scaffoldBackground = Color(0xFFFAFAFA);
+  /// Scaffold background in the dark theme (`#181A20`).
+  static const Color darkScaffold = Color(0xFF181A20);
+
+  /// Card, sheet and dialog surface in dark mode.
+  static const Color darkSurface = Color(0xFF1E1E1E);
+
+  /// Light Mobo wash (primary at 8%) behind the filter-sheet option chips and
+  /// date fields in light mode.
+  static const Color primaryWash = Color(0x14C03355);
+
+  /// A filter option at rest in dark mode: a neutral grey box with a grey
+  /// outline. Opaque on purpose, since the translucent wash glows pink on a
+  /// dark sheet.
+  static final Color darkOptionFill = Colors.grey[700]!;
+  /// Outline of a filter option at rest in dark mode; pairs with [darkOptionFill].
+  static final Color darkOptionBorder = Colors.grey[600]!;
+
+  /// A selected value in dark mode (tag chips), as mobo Events: a deep Mobo
+  /// box (≈ #4F242E) with a 60% Mobo outline, and Mobo text lightened to
+  /// stay readable on it (≈ #D66681). The pale [primaryTint] chip glares on
+  /// a dark form.
+  static final Color darkActiveFill = Color.alphaBlend(
+    primaryColor.withValues(alpha: 0.3),
+    darkSurface,
+  );
+  /// Outline of a selected chip in dark mode: the brand colour at 60% opacity.
+  static final Color darkActiveBorder = primaryColor.withValues(alpha: 0.6);
+  /// Text and icon colour on a selected chip in dark mode: the brand colour lightened to stay readable on [darkActiveFill].
+  static final Color darkActiveText =
+      HSLColor.fromColor(primaryColor).withLightness(0.62).toColor();
+
+  /// A tag chip's capsule: [primaryTint] with a 35% Mobo outline in light
+  /// mode, the [darkActiveFill] box in dark. Radius 20 unless [radius] says.
+  static BoxDecoration tagDecoration(bool isDark, {double radius = 20}) =>
+      BoxDecoration(
+        color: isDark ? darkActiveFill : primaryTint,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: isDark
+              ? darkActiveBorder
+              : primaryColor.withValues(alpha: 0.35),
+          width: 1,
+        ),
+      );
+
+  /// Text and close-icon colour on a [tagDecoration] chip.
+  static Color tagForeground(bool isDark) =>
+      isDark ? darkActiveText : primaryColor;
+
+  /// Fill of an inactive submit button in light mode (a form with nothing to
+  /// save yet, or a required field still empty). Dark mode keeps `grey[700]`.
+  static const Color disabledButtonFill = Color(0xFFBDBDBD);
+
+  /// Label and icon colour of an inactive submit button, in both themes.
+  static const Color disabledButtonText = Color(0xFFFFFFFF);
+
+  /// Inactive submit-button fill for the current theme.
+  static Color disabledButtonFillFor(bool isDark) =>
+      isDark ? Colors.grey[700]! : disabledButtonFill;
+
+  /// Outline of a form field at rest. Light mode needs none, as the grey fill
+  /// stands out on the white card, but in dark mode the field fill is the
+  /// card's own colour, so without one the field vanishes.
+  static Color restingBorderColor(bool isDark) =>
+      isDark ? Colors.grey[700]! : Colors.transparent;
+
+  /// Returns the border side of a form field at rest: a [restingBorderColor] outline in dark mode, none in light mode.
+  static BorderSide restingBorderSide(bool isDark) =>
+      isDark ? BorderSide(color: restingBorderColor(isDark)) : BorderSide.none;
+
+  /// The canonical flat card (§8): white (`grey[850]` in dark mode), radius
+  /// 12, a hairline border and the standard card shadow.
+  static BoxDecoration flatCardDecoration(bool isDark) => BoxDecoration(
+        color: surface(isDark),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: cardBorder(isDark), width: 0.5),
+        boxShadow: AppShadows.card,
+      );
+
+  /// Checkbox with a Mobo outline that fills Mobo with a white tick when
+  /// ticked, in both themes, rather than Material's near-black outline.
+  static final CheckboxThemeData checkboxTheme = CheckboxThemeData(
+    fillColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.selected)
+          ? primaryColor
+          : Colors.transparent,
+    ),
+    checkColor: WidgetStateProperty.all(white),
+    side: WidgetStateBorderSide.resolveWith(
+      (states) => const BorderSide(color: primaryColor, width: 2),
+    ),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadius.xs),
+    ),
+  );
+
+  /// Bare `Card`s get the §8 card fill instead of Material 3's tinted surface.
+  static CardThemeData _cardTheme(Color background) =>
+      CardThemeData(color: background, surfaceTintColor: Colors.transparent);
 
   /// Hint and value share one size so a field doesn't appear to resize once
   /// it's filled in; only the weight changes (w400 → w600).
@@ -62,6 +176,7 @@ class AppTheme {
         color: isDark ? Colors.white : dark,
       );
 
+  /// Returns the style of hint text in form fields; same size as the value so the field does not resize when filled.
   static TextStyle fieldHintStyle(bool isDark) => TextStyle(
         fontSize: 15,
         fontWeight: FontWeight.w400,
@@ -75,6 +190,7 @@ class AppTheme {
         color: isDark ? Colors.white70 : const Color(0xFF7F7F7F),
       );
 
+  /// Inner padding of form fields (12 horizontal, 14 vertical).
   static const EdgeInsets fieldContentPadding =
       EdgeInsets.symmetric(horizontal: 12, vertical: 14);
 
@@ -90,7 +206,7 @@ class AppTheme {
       borderRadius: BorderRadius.circular(AppRadius.md),
       borderSide: hasError
           ? const BorderSide(color: StatusColors.statusRed, width: 1)
-          : BorderSide.none,
+          : restingBorderSide(isDark),
     );
     return InputDecoration(
       isDense: true,
@@ -135,7 +251,9 @@ class AppTheme {
       surface: Colors.white,
       surfaceTint: Colors.transparent,
     ),
-    scaffoldBackgroundColor: const Color(0xFFFAFAFA),
+    scaffoldBackgroundColor: scaffoldBackground,
+    checkboxTheme: checkboxTheme,
+    cardTheme: _cardTheme(white),
     appBarTheme: const AppBarTheme(
       backgroundColor: primaryColor,
       foregroundColor: Colors.white,
@@ -228,8 +346,15 @@ class AppTheme {
       brightness: Brightness.dark,
       primary: primaryColor,
       secondary: secondaryColor,
+      // Neutral dark surfaces: the seeded defaults are tinted red by the
+      // brand colour.
+      surface: darkSurface,
+      onSurface: Colors.white,
+      surfaceTint: Colors.transparent,
     ),
-    scaffoldBackgroundColor: const Color(0xFF181A20),
+    scaffoldBackgroundColor: darkScaffold,
+    checkboxTheme: checkboxTheme,
+    cardTheme: _cardTheme(Colors.grey[850]!),
     appBarTheme: const AppBarTheme(
       backgroundColor: primaryColor,
       foregroundColor: Colors.white,
@@ -280,7 +405,7 @@ class AppTheme {
       elevation: 0,
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      backgroundColor: const Color(0xFF1E1E1E),
+      backgroundColor: darkSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide.none,
@@ -312,18 +437,45 @@ class AppTheme {
 class AppRadius {
   const AppRadius._();
 
+  /// Smallest radius (4): small chip corners and tiny accents.
   static const double xs = 4;
+  /// Compact radius (5): status dropdowns and icon-button containers.
   static const double compact = 5;
+  /// Segment radius (6): small tab and segment chips.
   static const double segment = 6;
+  /// Small radius (8): dropdown and filter controls, popup menus.
   static const double sm = 8;
+  /// Numeric radius (10): segmented view selectors and quantity fields.
   static const double numeric = 10;
 
   /// Default radius — cards, list tiles, buttons, text fields.
   static const double md = 12;
+  /// Large radius (16): bottom sheets, panels, kanban columns and grouped section headers.
   static const double lg = 16;
+  /// Status badge radius (18).
   static const double badge = 18;
+  /// Pill radius (20): pill buttons, chips, dialogs and counter pills.
   static const double pill = 20;
+  /// Tall bottom sheet radius (28), used rarely.
   static const double sheetTall = 28;
+}
+
+/// Layout constants shared across screens.
+class AppSpacing {
+  const AppSpacing._();
+
+  /// Bottom padding of a scrolling list with a floating action button over
+  /// it: the button's 56px height, its 16px margin and a 16px gap, so the last
+  /// card can scroll up clear of the button instead of ending under it.
+  static const double fabClearance = 88;
+
+  /// Padding of a list under the search/filter toolbar: the 16px side inset,
+  /// a little room above the first card and [fabClearance] under the last.
+  static const EdgeInsets listPadding =
+      EdgeInsets.fromLTRB(16, 4, 16, fabClearance);
+
+  /// Gap between two cards in a list.
+  static const double cardGap = 12;
 }
 
 /// Shadow tokens. Depth comes only from these, never from Material elevation.
@@ -353,15 +505,18 @@ class AppShadows {
     spreadRadius: -3,
   );
 
+  /// [cardShadow] as a list, ready for `BoxDecoration.boxShadow`.
   static const List<BoxShadow> card = <BoxShadow>[cardShadow];
+  /// [searchShadow] as a list, ready for `BoxDecoration.boxShadow`.
   static const List<BoxShadow> search = <BoxShadow>[searchShadow];
+  /// Returns [panelShadow] as a list, ready for `BoxDecoration.boxShadow`.
   static List<BoxShadow> panel(bool isDark) => <BoxShadow>[panelShadow(isDark)];
 }
 
 /// Centralized status badge color system matching the Mobo Figma design.
 ///
-/// Figma spec:
-/// - Color: #22C55E (green) at 12% opacity background
+/// Badge spec:
+/// - Color: the semantic colour at 12% opacity as background
 /// - Radius: 18px
 /// - Padding: 10px horizontal, 4px vertical
 /// - Text: same color as background base color, weight w600, size 11
@@ -432,7 +587,11 @@ class StatusColors {
   /// - Radius: 18px
   /// - Padding: 10px horizontal, 4px vertical
   /// - Background: [color] at 12% opacity
-  /// - Text: [color] (light) or white (dark)
+  /// - Text: [color]
+  ///
+  /// The status colour shows in both themes, as in the Events app, so a
+  /// state reads the same in light and dark mode. [isDark] is kept for
+  /// existing callers and no longer changes the look.
   static Widget buildStatusBadge(
     String label,
     Color color, {
@@ -441,9 +600,7 @@ class StatusColors {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.15)
-            : color.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(18),
       ),
       child: Text(
@@ -451,7 +608,7 @@ class StatusColors {
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
-          color: isDark ? Colors.white : color,
+          color: color,
           letterSpacing: 0.1,
         ),
       ),

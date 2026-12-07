@@ -8,7 +8,7 @@ import 'package:mobo_crm/utils/snackbar.dart';
 /// A customizable, gesture-activated date picker field with a calendar dialog.
 ///
 /// Features:
-///   - Tapping opens a modern calendar dialog (using `table_calendar`)
+///   - Tapping opens the app's themed Material date picker
 ///   - Supports both raw 'yyyy-MM-dd' and formatted display ('MMM dd, yyyy')
 ///   - Editable / non-editable mode with warning message when disabled
 ///   - Optional suffix icon
@@ -17,14 +17,31 @@ import 'package:mobo_crm/utils/snackbar.dart';
 ///
 /// Typical use: form fields for deadlines, birth dates, activity dates, etc.
 class CustomDatePickerField extends StatefulWidget {
+  /// Called with the picked date as `yyyy-MM-dd`, or null when cleared.
   final void Function(String?) onDateChanged;
+
+  /// Placeholder shown while no date is selected.
   final String hintText;
+
+  /// Initial date as `yyyy-MM-dd`; later changes by the parent are mirrored into the field.
   final String? initialValue;
+
+  /// Whether tapping opens the picker; when false a warning is shown instead.
   final bool isEditable;
+
+  /// Whether to show [suffixIcon] at the end of the field.
   final bool isSuffix;
+
+  /// Icon shown at the end of the field when [isSuffix] is true.
   final IconData? suffixIcon;
+
+  /// Whether the date is displayed as `MMM dd, yyyy` instead of the raw `yyyy-MM-dd`.
   final bool isFormattable;
+
+  /// Warning shown on tap while the field is not editable and [showMessage] is false.
   final String message;
+
+  /// When true, the fixed text `Please enable edit mode` is shown instead of [message] on a disabled tap.
   final bool showMessage;
 
   /// Draws the red error border; the caller shows the message itself.
@@ -53,8 +70,12 @@ class CustomDatePickerField extends StatefulWidget {
   _CustomDatePickerFieldState createState() => _CustomDatePickerFieldState();
 }
 
+/// State for [CustomDatePickerField]: holds the shown text and the raw selected date.
 class _CustomDatePickerFieldState extends State<CustomDatePickerField> {
+  /// Controller backing the read-only text shown in the field.
   final TextEditingController _controller = TextEditingController();
+
+  /// Selected date as `yyyy-MM-dd`; null or empty when nothing is selected.
   String? _selectedDate;
 
   @override
@@ -76,6 +97,7 @@ class _CustomDatePickerFieldState extends State<CustomDatePickerField> {
     }
   }
 
+  /// Stores [value] as the selected date and updates the displayed text, formatting it when [CustomDatePickerField.isFormattable] is set.
   void _showValue(String? value) {
     _selectedDate = value;
     if (value == null || value.isEmpty) {
@@ -88,12 +110,13 @@ class _CustomDatePickerFieldState extends State<CustomDatePickerField> {
         : value;
   }
 
+  /// Clears the selected date and reports null through [CustomDatePickerField.onDateChanged].
   void _clear() {
     setState(() => _showValue(null));
     widget.onDateChanged(null);
   }
 
-  /// Shows the themed Material date picker (mobo/billing style).
+  /// Shows the themed date picker (2001-2099) and reports the chosen date as `yyyy-MM-dd`.
   Future<void> _showCalendarDialog() async {
     DateTime initial = _selectedDate != null
         ? DateTime.tryParse(_selectedDate!) ?? DateTime.now()

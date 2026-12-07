@@ -46,18 +46,26 @@ class CustomDropdownLost extends StatefulWidget {
   State<CustomDropdownLost> createState() => CustomDropdownLostState();
 }
 
+/// Controller of the lost reason search field; shared at library level and cleared after each submission.
 TextEditingController searchController = TextEditingController();
+/// Controller of the free-text feedback field sent as `lost_feedback`; shared at library level and cleared after each submission.
 TextEditingController feedbackcontroller = TextEditingController();
 
 /// State for [CustomDropdownLost]; manages loading and selecting a lost reason.
 class CustomDropdownLostState extends State<CustomDropdownLost> {
+  /// All lost reasons loaded from `crm.lost.reason`.
   List<Lostdetails> lostReasonsList = [];
+  /// [lostReasonsList] narrowed by the current search text.
   List<Lostdetails> filteredList = [];
+  /// Whether the reason dropdown list is open.
   bool isDropdownOpen = false;
+  /// The reason currently picked, or null when none is.
   Lostdetails? selectedValue;
   /// Id of the picked lost reason; null when none is picked (it's optional).
   int? defaultindex;
+  /// Raw `search_read` rows of `crm.lost.reason` that [lostReasonsList] was built from.
   List<Map<String, dynamic>> lostReasons = [];
+  /// Whether a lost submission is in progress; disables the action buttons and shows a spinner.
   bool _isLoading = false;
 
   @override
@@ -66,16 +74,6 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
     fetchLostReasons();
   }
 
-  /// Selects a lost reason from the list.
-  ///
-  /// Updates:
-  /// - [selectedValue]
-  /// - [defaultindex]
-  /// - Search field text
-  /// - Closes dropdown
-  ///
-  /// Parameters:
-  /// - [selectedName]: Name of the selected reason
   /// Picks [reason], or un-picks it when it's already the picked one.
   void _toggleReason(Lostdetails reason) {
     final isPicked = selectedValue?.id == reason.id;
@@ -83,6 +81,11 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
     defaultindex = isPicked ? null : reason.id;
   }
 
+  /// Selects the lost reason called [selectedName] from [lostReasonsList].
+  ///
+  /// Sets [selectedValue], fills the search field with the name, sets
+  /// [defaultindex] to the reason's list position plus one (not its Odoo id)
+  /// and closes the dropdown. Does nothing when no reason has that name.
   void selectLostReason(String selectedName) {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
@@ -107,7 +110,7 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
   /// - [filteredList]
   ///
   /// Note:
-  /// - Errors are silently ignored (consider logging for debugging).
+  /// - Errors are silently ignored.
   Future<void> fetchLostReasons() async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -184,6 +187,7 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
     });
   }
 
+  /// Opens or closes the reason dropdown according to [open], dismissing the keyboard first.
   void toggleDropdown(bool open) {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
@@ -191,6 +195,7 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
     });
   }
 
+  /// Flips the open state of the reason dropdown, dismissing the keyboard first.
   void toggle() {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
@@ -246,7 +251,7 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
       });
 
       bool isLost = false;
-      if (context.mounted) {
+      if (mounted) {
         final leadProvider =
             Provider.of<LeadFormProvider>(context, listen: false);
         await leadProvider.fetchStatus(client, {'id': leadId});
@@ -260,7 +265,7 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
         throw Exception("Lead status not updated to lost");
       }
 
-      if (context.mounted) {
+      if (mounted) {
         CustomSnackbar.showSuccess(context, 'Marked as lost successfully');
 
         Navigator.pop(context);
@@ -269,7 +274,7 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
         throw Exception("Context unmounted before UI update");
       }
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         CustomSnackbar.showError(
             context, 'Failed to mark as lost: ${e.toString()}');
       }
@@ -359,12 +364,6 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
                     Icons.close_rounded,
                     color: Colors.grey[600],
                   ),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.grey[200],
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
                 ),
               ],
             ),
@@ -413,17 +412,19 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
                                   ),
                                   child: Row(
                                     children: [
-                                      Radio<int>(
-                                        value: reason.id,
+                                      RadioGroup<int>(
                                         groupValue: selectedValue?.id,
-                                        // Tapping the picked reason again
-                                        // un-picks it.
-                                        toggleable: true,
                                         onChanged: (val) => setState(
                                             () => _toggleReason(reason)),
-                                        activeColor: AppStyle.primaryColor,
-                                        materialTapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
+                                        child: Radio<int>(
+                                          value: reason.id,
+                                          // Tapping the picked reason again
+                                          // un-picks it.
+                                          toggleable: true,
+                                          activeColor: AppStyle.primaryColor,
+                                          materialTapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
                                       ),
                                       const SizedBox(width: 4),
                                       Expanded(
@@ -504,7 +505,8 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
                               },
                               style: OutlinedButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(vertical: 12),
-                                backgroundColor: isDark ? Colors.grey[800] : Colors.white,
+                                backgroundColor:
+                                    isDark ? Colors.transparent : Colors.white,
                                 side: BorderSide(
                                   color: AppStyle.primaryColor,
                                   width: 1.5,
@@ -679,7 +681,9 @@ class CustomDropdownLostState extends State<CustomDropdownLost> {
 /// - Dropdown display
 /// - Selection handling
 class Lostdetails {
+  /// Display name of the lost reason (`crm.lost.reason` `name`).
   final String name;
+  /// Odoo `crm.lost.reason` record id.
   final int id;
 
   Lostdetails(this.name, this.id);

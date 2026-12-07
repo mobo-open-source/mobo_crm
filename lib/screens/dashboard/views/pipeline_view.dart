@@ -64,7 +64,9 @@ class _PipelineViewState extends State<PipelineView> {
     super.initState();
   }
 
+  /// Index of the visible tab: 0 graph, 1 pivot, 2 list.
   int _selectedIndex = 0;
+  /// Tab bodies, indexed like [_selectedIndex].
   final List<Widget> widgets = [
     const PipelineGraphWidget(),
     const PipelinePivot(),
@@ -73,35 +75,56 @@ class _PipelineViewState extends State<PipelineView> {
     )
   ];
 
+  /// Icons of the tab selector, in the same order as [widgets].
   final List<IconData> icons = [
     Icons.bar_chart,
     Icons.grid_on,
     Icons.list,
   ];
 
+  /// Whether the pipeline filter group is active; mirrors [filterByPipeline] once filters are applied.
   bool showPipelineFilter = false;
+  /// Whether any of the Won, Lost or Ongoing stage filters is active.
   bool showStageFilter = false;
+  /// Filter: restrict to the current user's pipeline (their own or assigned opportunities).
   bool filterByPipeline = false;
+  /// Filter: include only leads.
   bool filterByLead = false;
+  /// Filter: include only opportunities; on by default.
   bool filterByOpportunity = true;
 
+  /// Stage filter: won opportunities.
   bool filterWon = false;
+  /// Stage filter: lost opportunities.
   bool filterLost = false;
+  /// Stage filter: opportunities still open.
   bool filterOngoing = false;
 
+  /// Creation date filter: the current month.
   bool filterCurrentMonth = false;
+  /// Creation date filter: the previous month.
   bool filterPreviousMonth = false;
+  /// Creation date filter: the month before the previous one.
   bool filterTwoMonthsAgo = false;
+  /// Whether any creation date filter is active.
   bool hasCreationDateFilters = false;
 
+  /// Closing date filter: the previous month.
   bool filterPreviousMonthClose = false;
+  /// Closing date filter: the month before the previous one.
   bool filterTwoMonthsAgoClose = false;
+  /// Whether any closing date filter is active.
   bool hasClosingDateFilters = false;
+  /// Closing date filter: the current month.
   bool filterCurrentMonthClose = false;
 
+  /// Whether any expected closing date filter is active.
   bool filterExpectedClosing = false;
+  /// Expected closing filter: the month before the previous one.
   bool filterTwoMonthsAgoExpected = false;
+  /// Expected closing filter: the previous month.
   bool filterPreviousMonthExpected = false;
+  /// Expected closing filter: the current month.
   bool filterCurrentMonthExpected = false;
 
   /// Displays a modal bottom sheet to filter opportunities.
@@ -725,7 +748,7 @@ class _PipelineGraphWidgetState extends State<PipelineGraphWidget> {
                         BoxShadow(
                           color: isDark
                               ? Colors.black26
-                              : Colors.black.withOpacity(0.08),
+                              : Colors.black.withValues(alpha: 0.08),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),

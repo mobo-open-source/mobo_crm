@@ -44,15 +44,25 @@ class ConfigurationScreen extends StatefulWidget {
   State<ConfigurationScreen> createState() => _ConfigurationScreenState();
 }
 
+/// State for [ConfigurationScreen]: loads the signed-in user's profile, lists the stored accounts, and handles account switching, removal and logout.
 class _ConfigurationScreenState extends State<ConfigurationScreen> {
+  /// `res.users` record of the signed-in user, as loaded for the profile card; null until loaded.
   Map<String, dynamic>? _userData;
+  /// Decoded avatar image of the signed-in user, or null when there is none.
   Uint8List? _userAvatar;
+  /// Whether the profile card is still loading.
   bool _isLoading = true;
+  /// Whether an account switch is in progress; disables every account row.
   bool isAccountLoading = false;
+  /// Key (see `_accountKey`) of the account being switched to, so only its row shows a spinner; null when idle.
   String? _switchingAccountKey;
+  /// Storage service that holds the saved accounts and their sessions.
   late StorageService storageService;
+  /// Server URL of the signed-in account, read from preferences.
   String? currentUrl;
+  /// Database name of the signed-in account (`selectedDatabase` preference).
   String? currentDatabase;
+  /// Odoo user id of the signed-in account; with [currentUrl] and [currentDatabase] it identifies the row to hide from the switch list.
   int? currentUserId;
 
   @override
@@ -356,7 +366,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
       // only afterwards dropped the cache. initializeOdooClientWithUrl clears
       // it first, so it has to come first.
       await clientManager.initializeOdooClientWithUrl(user['url']);
-      await clientManager.initializeOdooClient(context);
+      if (mounted) await clientManager.initializeOdooClient(context);
 
       // Resolve the new account's company_id/allowed_company_ids from the
       // server and persist them before anything fetches data — otherwise
@@ -420,32 +430,11 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
       });
       if (mounted) {
         String errorMessage;
-        SnackBarAction? action;
 
         if (e.toString().contains('AccessDenied') ||
             e.toString().contains('Access Denied')) {
           errorMessage =
               'Invalid credentials for ${user['userName'] ?? 'this account'}. Please add the account again with correct password.';
-          action = SnackBarAction(
-            label: 'Add Account',
-            textColor: Colors.white,
-            onPressed: () async {
-              final prefs = await SharedPreferences.getInstance();
-              final url = prefs.getString('url') ?? '';
-              final database = prefs.getString('selectedDatabase') ?? '';
-              final session = await CompanySessionManager.getCurrentSession();
-              Navigator.push(
-                context,
-                SlidingPageTransitionRL(
-                  page: ServerUrlScreen(
-                    serverUrl: url,
-                    database: database,
-                    session: session!,
-                  ),
-                ),
-              );
-            },
-          );
         } else {
           errorMessage = 'Failed to switch account: ${e.toString()}';
         }
@@ -555,6 +544,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     }
   }
 
+  /// Whether the raw image [bytes] are an SVG document, which needs an SVG renderer rather than an image decoder.
   bool isSvgBytes(Uint8List bytes) {
     final str = utf8.decode(bytes, allowMalformed: true);
     return str.contains('<svg');
@@ -716,6 +706,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     );
   }
 
+  /// Builds the avatar placeholder (grey fill with a user icon) used when there is no profile image.
   Widget _profileAvatarPlaceholder(bool isDark) => Container(
         color: isDark ? Colors.grey[700] : Colors.grey[300],
         child: Icon(
@@ -789,7 +780,13 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
               isDark,
               title: 'Logout',
               subtitle: 'Sign out from this device',
-              icon: HugeIcons.strokeRoundedLogout01,
+              // The door-and-arrow glyph mobo Events shows (its newer
+              // hugeicons draws "Logout01" the way this version's 03 looks).
+              icon: HugeIcons.strokeRoundedLogout03,
+              // The brand colour on the icon and title, as in mobo Events, so
+              // the one row that ends the session stands out from the rest.
+              accentColor: AppTheme.primaryColor,
+              titleWeight: FontWeight.bold,
               trailing: const SizedBox.shrink(),
               onTap: () {
                 showDialog(
@@ -805,7 +802,8 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
   }
 
   /// A menu row: grey icon, title over subtitle, and a chevron unless
-  /// [trailing] replaces it.
+  /// [trailing] replaces it. [accentColor] tints the icon and the title (the
+  /// subtitle stays grey); [titleWeight] sets the title's weight.
   Widget _buildActionTile(
     bool isDark, {
     required String title,
@@ -813,14 +811,17 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     required IconData icon,
     required VoidCallback onTap,
     Widget? trailing,
+    Color? accentColor,
+    FontWeight titleWeight = FontWeight.w500,
   }) {
     return ListTile(
-      leading: Icon(icon, color: isDark ? Colors.grey[400] : Colors.grey[600]),
+      leading: Icon(icon,
+          color: accentColor ?? (isDark ? Colors.grey[400] : Colors.grey[600])),
       title: Text(
         title,
         style: TextStyle(
-          color: isDark ? Colors.white : Colors.black87,
-          fontWeight: FontWeight.w500,
+          color: accentColor ?? (isDark ? Colors.white : Colors.black87),
+          fontWeight: titleWeight,
         ),
       ),
       subtitle: Text(
@@ -836,6 +837,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     );
   }
 
+  /// Builds the thin divider between settings menu rows.
   Widget _menuDivider(bool isDark) => Divider(
         height: 1,
         color: isDark ? Colors.grey[800] : Colors.grey[200],
@@ -897,6 +899,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     );
   }
 
+  /// Builds the empty state shown in the account switcher when no other account is saved.
   Widget _buildNoOtherAccounts(bool isDark) {
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -1058,6 +1061,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     );
   }
 
+  /// Builds a circular avatar showing the initials of [userName], or a user icon when the name is empty.
   Widget _buildInitialsAvatar(bool isDark, dynamic userName) {
     final parts = (userName ?? '')
         .toString()
@@ -1090,6 +1094,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     );
   }
 
+  /// Builds the full-width "Add account" button that opens the login flow.
   Widget _buildAddAccountButton() {
     return Container(
       margin: const EdgeInsets.all(16),
@@ -1232,6 +1237,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     );
   }
 
+  /// Decodes a base64 image from an Odoo field, returning null when [image] is null, `false`, empty or not valid base64.
   Uint8List? getAvatarBytes(dynamic image) {
     if (image == null || image == false) return null;
 
@@ -1246,6 +1252,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     return null;
   }
 
+  /// Whether [bytes] begin with an SVG document, judged by an `<svg` tag in the first 50 characters.
   bool isSvg(Uint8List bytes) {
     final header = String.fromCharCodes(bytes.take(50)).toLowerCase();
     return header.contains('<svg');

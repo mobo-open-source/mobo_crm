@@ -8,7 +8,7 @@ import '../forms/mobo_dropdown_option_tile.dart';
 /// as the user types and shows results in a positioned overlay below the field.
 ///
 /// Features:
-///   - Real-time filtering based on `displayText` (case-insensitive endsWith)
+///   - Real-time filtering on `displayText` (case-insensitive substring match)
 ///   - Overlay positioned exactly below the text field using `LayerLink`
 ///   - Click-outside-to-dismiss behavior
 ///   - Custom validator support (via `TextFormField`)
@@ -27,11 +27,22 @@ import '../forms/mobo_dropdown_option_tile.dart';
 /// )
 /// ```
 class SearchableDropdown<T> extends StatefulWidget {
+  /// Options offered in the overlay, filtered as the user types.
   final List<T> items;
+
+  /// Returns the text shown for an item; also used for filtering and written to [controller] on selection.
   final String Function(T) displayText;
+
+  /// Called with the chosen item after its label has been written to [controller].
   final void Function(T) onItemSelected;
+
+  /// Controller of the text field; holds the text typed or the selected item's label.
   final TextEditingController controller;
+
+  /// Placeholder shown in the empty field.
   final String hintText;
+
+  /// Optional form validator for the text field.
   final String? Function(String?)? validator;
 
   const SearchableDropdown({
@@ -49,23 +60,31 @@ class SearchableDropdown<T> extends StatefulWidget {
   _SearchableDropdownState<T> createState() => _SearchableDropdownState<T>();
 }
 
+/// State for [SearchableDropdown]: owns the overlay entry and the filtered list.
 class _SearchableDropdownState<T> extends State<SearchableDropdown<T>> {
+  /// The overlay currently showing the option list, or null when closed.
   OverlayEntry? _overlayEntry;
+
+  /// Link tying the overlay to the text field it drops down from.
   final LayerLink _layerLink = LayerLink();
+
+  /// Items matching the current query, shown in the overlay.
   List<T> _filteredItems = [];
 
+  /// Opens the overlay with the full item list.
   void _showDropdown() {
     _filteredItems = widget.items;
     _overlayEntry = _createOverlayEntry();
     Overlay.of(context).insert(_overlayEntry!);
   }
 
+  /// Closes the overlay if it is showing.
   void _hideDropdown() {
     _overlayEntry?.remove();
     _overlayEntry = null;
   }
 
-  /// Creates the overlay entry positioned below the text field
+  /// Creates the overlay entry: a dismiss-on-tap backdrop plus a 200px option list placed under the field.
   OverlayEntry _createOverlayEntry() {
     RenderBox renderBox = context.findRenderObject() as RenderBox;
     var size = renderBox.size;

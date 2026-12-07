@@ -2,57 +2,37 @@ import 'package:isar_community/isar.dart';
 
 part 'opportunity_model_isar_graph.g.dart';
 
-/// Represents aggregated opportunity data for graphing or reporting purposes
-/// in the Isar database cache.
+/// One cached per-stage summary row of the opportunity graph and pivot views, stored in Isar.
 ///
-/// This model is designed to store summarized information about opportunities,
-/// typically grouped by stage or other criteria, to support charts, dashboards,
-/// or analytics. It includes metrics such as expected revenue, recurring revenue,
-/// probability, and average days to close.
-///
-/// Fields:
-/// - [id]: Auto-incremented local database ID.
-/// - [stageName]: Name of the opportunity stage (e.g., "Qualified", "Won").
-/// - [count]: Number of opportunities in this stage.
-/// - [expectedRevenue]: Total expected revenue for the opportunities in this stage.
-/// - [recurringRevenueMonthly]: Total recurring revenue per month.
-/// - [recurringRevenue]: Total recurring revenue.
-/// - [probability]: Average probability of closing opportunities in this stage.
-/// - [dayClose]: Average number of days to close opportunities.
-/// - [recurringRevenueMonthlyProrated]: Total prorated monthly recurring revenue.
-/// - [recurringRevenueProrated]: Total prorated recurring revenue.
-/// - [proratedRevenue]: Total prorated revenue.
-///
-/// Methods:
-/// - [fromJson]: Factory constructor to create an instance from a JSON map.
-///
-/// Helper methods:
-/// - [_asDouble]: Safely converts a dynamic value to double.
-/// - [_getIdName]: Extracts the name from a `[id, name]` list used in server responses.
-///
-/// Example JSON input:
-/// ```json
-/// {
-///   "stage_id": [5, "Negotiation"],
-///   "expected_revenue": 10000,
-///   "recurring_revenue_monthly": 2000,
-///   "probability": 80
-/// }
-/// ```
+/// `OpportunityDataProvider` sums the loaded `crm.lead` records per `crm.stage`
+/// and saves one row per stage, so the graph can be drawn offline. The measure
+/// fields hold totals over the stage's opportunities (including [probability]
+/// and [dayClose], which are sums, not averages).
 @collection
 class OpportunityModelIsarGraph {
+  /// Local Isar primary key, auto-incremented.
   Id id = Isar.autoIncrement;
+  /// Name of the `crm.stage` this row summarises.
   String? stageName;
 
+  /// Number of opportunities in the stage.
   int count = 0;
 
+  /// Sum of `expected_revenue` over the stage's opportunities.
   double expectedRevenue = 0;
+  /// Sum of `recurring_revenue_monthly` over the stage's opportunities.
   double recurringRevenueMonthly = 0;
+  /// Sum of `recurring_revenue` over the stage's opportunities.
   double recurringRevenue = 0;
+  /// Sum of `probability` over the stage's opportunities.
   double probability = 0;
+  /// Sum of `day_close` (days to close) over the stage's opportunities.
   double dayClose = 0;
+  /// Sum of `recurring_revenue_monthly_prorated` over the stage's opportunities.
   double recurringRevenueMonthlyProrated = 0;
+  /// Sum of `recurring_revenue_prorated` over the stage's opportunities.
   double recurringRevenueProrated = 0;
+  /// Sum of `prorated_revenue` over the stage's opportunities.
   double proratedRevenue = 0;
 
   OpportunityModelIsarGraph();

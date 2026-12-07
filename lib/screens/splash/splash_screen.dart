@@ -26,6 +26,7 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
+/// State of [SplashScreen]: owns the video controller and decides when to leave the splash.
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
   /// Tracks whether the splash video has already played this app session.
@@ -34,7 +35,9 @@ class _SplashScreenState extends State<SplashScreen>
   /// is not replayed — navigation happens immediately instead.
   static bool _hasPlayedOnce = false;
 
+  /// Controller of the splash video; `null` until [_initializeVideo] creates it.
   VideoPlayerController? _videoController;
+  /// Whether the video finished initializing and can be drawn.
   bool _isVideoInitialized = false;
 
   /// Guards against navigating more than once. Both the video-completion

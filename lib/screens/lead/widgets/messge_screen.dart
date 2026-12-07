@@ -52,7 +52,9 @@ class MessagesScreen extends StatefulWidget {
   State<MessagesScreen> createState() => _MessagesScreenState();
 }
 
+/// State for [MessagesScreen]: builds the chatter with its action tabs, message list and activity timeline.
 class _MessagesScreenState extends State<MessagesScreen> {
+  /// Index of the selected chatter action (0 send message, 1 log note, 2 activities), initially [MessagesScreen.initialAction].
   late int selectedActionIndex = widget.initialAction;
 
   @override
@@ -95,7 +97,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     onPressed: () async {
                       final session =
                           await CompanySessionManager.getCurrentSession();
-                      if (mounted) {
+                      if (context.mounted) {
                         showDialog(
                           context: context,
                           builder: (context) => AddActivityDialog(

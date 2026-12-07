@@ -27,48 +27,81 @@ class CustomerListDataIsar {
   /// retrieved from the backend server.
   CustomerListDataIsar();
 
+  /// Local auto-incremented Isar primary key.
   Id id = Isar.autoIncrement;
+  /// Odoo `res.partner` record id (`id`).
   int? serverId;
+  /// Partner display name (`name`).
   String? name;
+  /// Email address (`email`); null when empty.
   String? email;
+  /// Phone number (`phone`); null when empty.
   String? phone;
+  /// City name (`city`).
   String? city;
 
+  /// Odoo `res.country.state` id from the `state_id` many2one.
   int? stateId;
+  /// Display name of the state from the `state_id` many2one.
   String? stateName;
 
+  /// Odoo `res.country` id from the `country_id` many2one.
   int? countryId;
+  /// Display name of the country from the `country_id` many2one.
   String? countryName;
 
+  /// Either `person` or `company` (`company_type`).
   String? companyType;
+  /// Free-text company name typed on a contact (`company_name`).
   String? companyName;
 
+  /// Number of calendar meetings linked to the partner (`meeting_count`).
   int? meetingCount;
+  /// Number of CRM opportunities linked to the partner (`opportunity_count`).
   int? opportunityCount;
+  /// Number of sale orders linked to the partner (`sale_order_count`).
   int? saleOrderCount;
 
+  /// Id of the related company (`company_id` many2one).
   int? companyId;
+  /// Display name of the related company from the `company_id` many2one.
   String? companyDisplayName;
 
+  /// Id of the commercial entity for this contact (`commercial_partner_id`).
   int? commercialPartnerId;
+  /// Display name of the commercial entity (`commercial_partner_id`).
   String? commercialPartnerName;
+  /// Job title of a contact (`function`).
   String? function;
 
+  /// Whether the partner is a company rather than an individual (`is_company`).
   bool? isCompany;
+  /// Odoo customer rank (`customer_rank`); greater than zero means a customer.
   int? customerRank;
+  /// Odoo vendor rank (`supplier_rank`); greater than zero means a vendor.
   int? supplierRank;
 
+  /// Whether the partner is active (`active`); true unless the server returns `false`.
   bool? isActive;
 
+  /// Deadline of the next activity (`activity_date_deadline`), normalised to `yyyy-MM-dd`.
   String? activityDateDeadline;
+  /// Id of the next activity's type (`activity_type_id` many2one).
   int? activityTypeId;
+  /// Display name of the next activity's type.
   String? activityTypeName;
+  /// Id of the user assigned to the next activity (`activity_user_id`).
   int? activityUserId;
+  /// Display name of the user assigned to the next activity.
   String? activityUserName;
+  /// Activity status (`activity_state`): `overdue`, `today` or `planned`.
   String? activityState;
+  /// Summary line of the next activity (`activity_summary`).
   String? activitySummary;
+  /// Icon name of the next activity's type (`activity_type_icon`).
   String? activityTypeIcon;
 
+  /// Names of the partner's category tags, from the `category_values` key of the server response.
   List<String>? categoryValues;
 
   /// Creates a [CustomerListDataIsar] object from

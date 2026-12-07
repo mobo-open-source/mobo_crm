@@ -32,7 +32,9 @@ class MoboCheckbox extends StatefulWidget {
   State<MoboCheckbox> createState() => _MoboCheckboxState();
 }
 
+/// State for [MoboCheckbox]: tracks hover and draws the animated box.
 class _MoboCheckboxState extends State<MoboCheckbox> {
+  /// Whether the pointer is over the checkbox, which tints the box while it is unchecked.
   bool _hovering = false;
 
   @override

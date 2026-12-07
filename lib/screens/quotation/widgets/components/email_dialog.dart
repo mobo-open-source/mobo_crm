@@ -30,16 +30,20 @@ class EmailBottomSheet extends StatefulWidget {
 
 /// The state class for [EmailBottomSheet], handling user input and UI updates.
 class _EmailBottomSheetState extends State<EmailBottomSheet> {
+  /// Email address selected as the recipient, `null` until one is chosen.
   String? selectedEmail;
+  /// Controller of the subject text field.
   TextEditingController subjectController = TextEditingController();
+  /// Controller of the message body text field.
   TextEditingController bodyController = TextEditingController();
+  /// File paths of the attachments added to the message.
   List<String> attachments = [];
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
-      /// Adjusts padding to avoid keyboard overlapping the bottom sheet content.
+      // Adjusts padding to avoid keyboard overlapping the bottom sheet content.
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
         top: 16.0,
@@ -53,7 +57,6 @@ class _EmailBottomSheetState extends State<EmailBottomSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              /// Top draggable indicator
               Center(
                 child: Container(
                   width: 40,
@@ -66,7 +69,6 @@ class _EmailBottomSheetState extends State<EmailBottomSheet> {
               ),
               const SizedBox(height: 16),
 
-              /// Recipient section
               Text(
                 'To',
                 style: TextStyle(
@@ -111,7 +113,6 @@ class _EmailBottomSheetState extends State<EmailBottomSheet> {
               ),
               const SizedBox(height: 15),
 
-              /// Subject section
               Text(
                 'Subject',
                 style: TextStyle(
@@ -144,7 +145,6 @@ class _EmailBottomSheetState extends State<EmailBottomSheet> {
               ),
               const SizedBox(height: 15),
 
-              /// Email body section
               Text(
                 'Email Body',
                 style: TextStyle(
@@ -178,7 +178,6 @@ class _EmailBottomSheetState extends State<EmailBottomSheet> {
               ),
               const SizedBox(height: 15),
 
-              /// Attachments section
               Text(
                 'Attachments:',
                 style: TextStyle(

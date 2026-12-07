@@ -22,11 +22,11 @@ import '../../global_methods/widgets/forms/mobo_form_card.dart';
 import '../../global_methods/widgets/forms/mobo_submit_button.dart';
 import '../../global_methods/widgets/image_widget/full_screen_image.dart';
 import '../../global_methods/widgets/image_widget/get_allimage.dart';
+import '../../global_methods/widgets/pinned_action_bar.dart';
 import '../../global_methods/widgets/shimmer/custom_shimmer.dart';
 import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import '../../utils/snackbar.dart';
-import 'select_location_screen.dart';
 
 import '../../global_methods/widgets/textfields/future_single_selection_textfield.dart';
 import '../../global_methods/widgets/textfields/multi_select_textfield.dart';
@@ -68,6 +68,7 @@ import '../lead/widgets/messge_screen.dart';
 ///     ),
 ///   );
 class NewCustomerFormScreen extends StatefulWidget {
+  /// Customer record map from the list; its `id` key is used to load the `res.partner` when editing, and it is ignored for a new customer.
   final dynamic customerData;
   final bool isNewCustomer;
 
@@ -80,7 +81,9 @@ class NewCustomerFormScreen extends StatefulWidget {
 
 /// State class managing the customer creation / edit form UI and logic.
 class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
+  /// Odoo major version read from preferences (0 until loaded); gates fields that differ between versions.
   int? odooVersion;
+  /// Whether a dropdown load failed with a network error; shows the retry screen instead of the form.
   bool _hasDropdownNetworkError = false;
 
   @override
@@ -92,7 +95,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         .fetchAllCategoryList(client!);
     if (widget.isNewCustomer == false) {
       Provider.of<CustomerFormProvider>(context, listen: false)
-          .fetchCustomerData(client!, widget.customerData['id']);
+          .fetchCustomerData(client, widget.customerData['id']);
     } else {
       Provider.of<CustomerFormProvider>(context, listen: false)
           .clearAll(isNotify: false);
@@ -100,6 +103,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     super.initState();
   }
 
+  /// Reads the Odoo major version from preferences into [odooVersion].
   Future<void> initialize() async {
     final prefs = await SharedPreferences.getInstance();
     int version = prefs.getInt('version') ?? 0;
@@ -108,6 +112,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     });
   }
 
+  /// Opens the image picker through the provider so the chosen photo becomes the partner avatar.
   Future<void> _pickImage(BuildContext context) async {
     final provider = Provider.of<CustomerFormProvider>(context, listen: false);
 
@@ -203,6 +208,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       decoration: BoxDecoration(
         color: AppTheme.inputFill(isDark),
         borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppTheme.restingBorderColor(isDark)),
       ),
       child: const SizedBox(
         width: 20,
@@ -213,6 +219,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     );
   }
 
+  /// Whether the create form holds any user input, so leaving it should ask for confirmation.
   bool _hasCreateChanges(CustomerFormProvider provider) {
     return provider.nameController.text.trim().isNotEmpty ||
         provider.phoneController.text.trim().isNotEmpty ||
@@ -240,12 +247,12 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
 
         if (shouldDiscard && mounted) {
           provider.isEdit = false;
-          provider.notifyListeners();
+          provider.refresh();
         }
         return;
       } else {
         provider.isEdit = false;
-        provider.notifyListeners();
+        provider.refresh();
         return;
       }
     }
@@ -260,6 +267,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     }
   }
 
+  /// Asks the user to confirm discarding unsaved changes; resolves to false if the dialog is dismissed.
   Future<bool> _showUnsavedChangesDialog(BuildContext context) async {
     final result = await DataLossWarningDialog.show(
       context: context,
@@ -326,10 +334,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         );
       } else {
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        return WillPopScope(
-          onWillPop: () async {
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) async {
+            if (didPop) return;
             await _handleBack();
-            return false;
           },
           child: Scaffold(
             backgroundColor: isDark ? const Color(0xFF181A20) : Colors.white,
@@ -364,7 +373,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                   IconButton(
                     icon: Icon(
                       HugeIcons.strokeRoundedPencilEdit02,
-                      color: isDark ? Colors.white : Colors.black,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                       size: 22,
                     ),
                     onPressed: () async {
@@ -375,7 +384,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                   IconButton(
                     icon: Icon(
                       HugeIcons.strokeRoundedMessageMultiple01,
-                      color: isDark ? Colors.white : Colors.black87,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
                       size: 22,
                     ),
                     onPressed: () {
@@ -465,13 +474,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                             : Colors.grey[100],
                                                         shape: BoxShape.circle,
                                                       ),
-                                                      child: Icon(
+                                                      child: const Icon(
                                                         Icons.person,
                                                         size: 60,
-                                                        color: isDark
-                                                            ? Colors.white
-                                                            : AppStyle
-                                                                .primaryColor,
+                                                        color: AppStyle
+                                                            .primaryColor,
                                                       ),
                                                     ),
                                             ),
@@ -481,19 +488,15 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.all(6),
-                                                decoration: BoxDecoration(
-                                                  color: isDark
-                                                      ? Colors.white
-                                                      : AppStyle.primaryColor,
+                                                decoration: const BoxDecoration(
+                                                  color: AppStyle.primaryColor,
                                                   shape: BoxShape.circle,
                                                 ),
-                                                child: Icon(
+                                                child: const Icon(
                                                   HugeIcons
                                                       .strokeRoundedImageAdd02,
                                                   size: 20,
-                                                  color: isDark
-                                                      ? AppStyle.primaryColor
-                                                      : Colors.white,
+                                                  color: Colors.white,
                                                 ),
                                               ),
                                             ),
@@ -514,7 +517,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                         if (provider.nameError != null &&
                                             value.trim().isNotEmpty) {
                                           provider.nameError = null;
-                                          provider.notifyListeners();
+                                          provider.refresh();
                                         }
                                       },
                                     ),
@@ -679,7 +682,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                   ),
                                                   items: dropdownItems,
                                                   itemAsString: (item) =>
-                                                      item?['name'] ?? '',
+                                                      item['name'] ?? '',
                                                   selectedItem:
                                                       dropdownItems.firstWhere(
                                                     (element) =>
@@ -721,7 +724,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                             provider.selectedCompanyID =
                                                                 selectedCompany;
                                                             provider
-                                                                .notifyListeners();
+                                                                .refresh();
 
                                                             provider
                                                                 .fetchAddressData(
@@ -737,7 +740,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                             provider.selectedCompanyID =
                                                                 null;
                                                             provider
-                                                                .notifyListeners();
+                                                                .refresh();
 
                                                             provider
                                                                 .streetController
@@ -796,7 +799,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                         InkWell(
                                           onTap: widget.isNewCustomer
                                               ? () =>
-                                                  provider?.pickImageFromUser()
+                                                  provider.pickImageFromUser()
                                               : () async {
                                                   final result =
                                                       await CompanySessionManager
@@ -828,6 +831,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                                       final imageData =
                                                           base64Decode(
                                                               imageBase64);
+                                                      if (!context.mounted) return;
                                                       Navigator.push(
                                                         context,
                                                         SlidingPageTransitionRL(
@@ -1030,7 +1034,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                           onChanged: (_) {
                             if (provider.emailError != null) {
                               provider.emailError = null;
-                              provider.notifyListeners();
+                              provider.refresh();
                             }
                           },
                         ),
@@ -1491,10 +1495,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       clientprovider.client!),
                                   selectedItem: provider.selectedSalesperson,
                                   itemAsString: (item) =>
-                                      item?.name ?? 'Unnamed',
+                                      item.name ?? 'Unnamed',
                                   onChanged: (val) {
                                     provider.selectedSalesperson = val;
-                                    provider.notifyListeners();
+                                    provider.refresh();
                                   },
                                   hint: "Select salesperson",
                                   isDark: isDark,
@@ -1507,10 +1511,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                         clientprovider.client!),
                                     selectedItem: provider.selectedSalesTeam,
                                     itemAsString: (item) =>
-                                        item?.name ?? 'Unnamed',
+                                        item.name ?? 'Unnamed',
                                     onChanged: (val) {
                                       provider.selectedSalesTeam = val;
-                                      provider.notifyListeners();
+                                      provider.refresh();
                                     },
                                     hint: "Select Sales Team",
                                     isDark: isDark,
@@ -1525,11 +1529,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                     selectedItem:
                                         provider.selectedCustomerPaymentTerm,
                                     itemAsString: (item) =>
-                                        item?.name ?? 'Unnamed',
+                                        item.name,
                                     onChanged: (val) {
                                       provider.selectedCustomerPaymentTerm =
                                           val;
-                                      provider.notifyListeners();
+                                      provider.refresh();
                                     },
                                     hint: "Select Payment Terms",
                                     isDark: isDark,
@@ -1568,10 +1572,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       .fetchIndustries(clientprovider.client!),
                                   selectedItem: provider.selectedIndustry,
                                   itemAsString: (item) =>
-                                      item?.name ?? 'Unnamed',
+                                      item.name,
                                   onChanged: (val) {
                                     provider.selectedIndustry = val;
-                                    provider.notifyListeners();
+                                    provider.refresh();
                                   },
                                   hint: "Select Industry",
                                   isDark: isDark,
@@ -1594,11 +1598,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                     selectedItem:
                                         provider.selectedSupplierPaymentTerm,
                                     itemAsString: (item) =>
-                                        item?.name ?? 'Unnamed',
+                                        item.name,
                                     onChanged: (val) {
                                       provider.selectedSupplierPaymentTerm =
                                           val;
-                                      provider.notifyListeners();
+                                      provider.refresh();
                                     },
                                     hint: "Select Payment Terms",
                                     isDark: isDark,
@@ -1612,10 +1616,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                                       selectedItem:
                                           provider.selectedPaymentMethod,
                                       itemAsString: (item) =>
-                                          item?.name ?? 'Unnamed',
+                                          item.name,
                                       onChanged: (val) {
                                         provider.selectedPaymentMethod = val;
-                                        provider.notifyListeners();
+                                        provider.refresh();
                                       },
                                       hint: "Select Method",
                                       isDark: isDark,
@@ -1984,18 +1988,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
                     builder: (context, _) {
                       final bool isDisabled = provider.customerIdRaw != null &&
                           !provider.hasFormChanged();
-                      return Container(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.grey[850] : Colors.white,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.08),
-                              blurRadius: 8,
-                              offset: const Offset(0, -2),
-                            ),
-                          ],
-                        ),
+                      return PinnedActionBar(
                         child: MoboSubmitButton(
                           label: provider.customerIdRaw != null
                               ? "Save Changes"
@@ -2171,7 +2164,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       {
         'icon': HugeIcons.strokeRoundedCall,
         'label': 'Call',
-        'color': Colors.blue,
+        'color': StatusColors.statusBlue,
         'isEnabled': isReal(provider.phoneController.text) ||
             isReal(provider.mobileController.text),
         'onTap': () => _handleCall(provider),
@@ -2179,7 +2172,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       {
         'icon': HugeIcons.strokeRoundedMessage01,
         'label': 'SMS',
-        'color': Colors.orange,
+        'color': StatusColors.statusOrange,
         'isEnabled': isReal(provider.phoneController.text) ||
             isReal(provider.mobileController.text),
         'onTap': () => _handleSMS(provider),
@@ -2187,7 +2180,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       {
         'icon': HugeIcons.strokeRoundedWhatsapp,
         'label': 'WhatsApp',
-        'color': Colors.green,
+        'color': StatusColors.statusGreen,
         'isEnabled': isReal(provider.phoneController.text) ||
             isReal(provider.mobileController.text),
         'onTap': () => _handleWhatsApp(provider),
@@ -2195,7 +2188,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       {
         'icon': HugeIcons.strokeRoundedMail02,
         'label': 'Email',
-        'color': Colors.red,
+        'color': StatusColors.statusRed,
         'isEnabled': isReal(provider.emailController.text),
         'onTap': () => _handleEmail(provider),
       },
@@ -2233,8 +2226,8 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
       child: InkWell(
         onTap: isEnabled ? onTap : null,
         borderRadius: BorderRadius.circular(12),
-        splashColor: effectiveColor.withOpacity(0.2),
-        highlightColor: effectiveColor.withOpacity(0.1),
+        splashColor: effectiveColor.withValues(alpha: 0.2),
+        highlightColor: effectiveColor.withValues(alpha: 0.1),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -2242,7 +2235,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
             Container(
               padding: const EdgeInsets.all(15),
               decoration: BoxDecoration(
-                color: effectiveColor.withOpacity(0.1),
+                color: effectiveColor.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -2285,10 +2278,12 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         ),
         child: ExpansionTile(
           initiallyExpanded: false,
-          iconColor: AppTheme.primaryColor,
+          // Grey open or closed: the arrow is a plain control, not a brand
+          // accent.
+          iconColor: isDark ? Colors.grey[400] : Colors.grey[600],
           collapsedIconColor: isDark ? Colors.grey[400] : Colors.grey[600],
           tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          childrenPadding: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.md),
           ),
@@ -2303,7 +2298,18 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
               color: AppTheme.valueColor(isDark),
             ),
           ),
-          children: children,
+          // The edit form's heading rule (MoboFormCard): a full-width light
+          // grey line under the heading, shown once the section is open.
+          children: [
+            Divider(
+              height: 1,
+              color: isDark ? Colors.grey[700] : Colors.grey.shade200,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: Column(children: children),
+            ),
+          ],
         ),
       ),
     );
@@ -2378,6 +2384,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
           } catch (_) {}
         }
 
+        if (!mounted) return;
         if (launched) {
           CustomSnackbar.showSuccess(
               context, 'Opening dialer for $cleanPhone...');
@@ -2388,6 +2395,7 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
           _showDialerErrorDialog(cleanPhone, attemptedMethods);
         }
       } catch (e) {
+        if (!mounted) return;
         CustomSnackbar.showError(
             context, 'Error opening dialer: ${e.toString()}');
       }
@@ -2413,11 +2421,14 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         final Uri uri = Uri(scheme: 'sms', path: cleanPhone);
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri, mode: LaunchMode.externalApplication);
+          if (!mounted) return;
           CustomSnackbar.showSuccess(context, 'Opening SMS for $cleanPhone...');
         } else {
+          if (!mounted) return;
           CustomSnackbar.showError(context, 'Could not open SMS app');
         }
       } catch (e) {
+        if (!mounted) return;
         CustomSnackbar.showError(context, 'Error opening SMS: ${e.toString()}');
       }
     } else {
@@ -2442,12 +2453,15 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         final Uri uri = Uri.parse('https://wa.me/$cleanPhone');
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri, mode: LaunchMode.externalApplication);
+          if (!mounted) return;
           CustomSnackbar.showSuccess(
               context, 'Opening WhatsApp for $cleanPhone...');
         } else {
+          if (!mounted) return;
           CustomSnackbar.showError(context, 'Could not open WhatsApp');
         }
       } catch (e) {
+        if (!mounted) return;
         CustomSnackbar.showError(
             context, 'Error opening WhatsApp: ${e.toString()}');
       }
@@ -2465,11 +2479,14 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         final Uri uri = Uri.parse('mailto:$email');
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri);
+          if (!mounted) return;
           CustomSnackbar.showSuccess(context, 'Opening email for $email...');
         } else {
+          if (!mounted) return;
           CustomSnackbar.showError(context, 'Could not open email client');
         }
       } catch (e) {
+        if (!mounted) return;
         CustomSnackbar.showError(
             context, 'Error opening email: ${e.toString()}');
       }
@@ -2479,10 +2496,12 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     }
   }
 
+  /// Shows [message] as a warning snackbar when a disabled action such as call or email is tapped.
   void _showDisabledActionFeedback(String message) {
     CustomSnackbar.showWarning(context, message);
   }
 
+  /// Shows a dialog explaining that no dialer app could be opened for [phoneNumber] and listing the launch methods in [attemptedMethods] that were tried.
   void _showDialerErrorDialog(
       String phoneNumber, List<String> attemptedMethods) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -2490,13 +2509,14 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: isDark ? Colors.grey[900] : Colors.white,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.pill)),
+        backgroundColor: isDark ? AppTheme.darkSurface : Colors.white,
         title: Row(
           children: [
-            Icon(
+            const Icon(
               Icons.error_outline,
-              color: Colors.orange,
+              color: StatusColors.statusOrange,
               size: 24,
             ),
             const SizedBox(width: 8),
@@ -2569,10 +2589,10 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
               Navigator.pop(context);
               CustomSnackbar.showInfo(context, 'Phone number: $phoneNumber');
             },
-            child: Text(
+            child: const Text(
               'Copy Number',
               style: TextStyle(
-                color: const Color(0xFFD32F2F),
+                color: AppTheme.primaryColor,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -2580,10 +2600,11 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
           ElevatedButton(
             onPressed: () => Navigator.pop(context),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFD32F2F),
+              backgroundColor: AppTheme.primaryColor,
               foregroundColor: Colors.white,
+              elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppRadius.md),
               ),
             ),
             child: Text(
@@ -2596,62 +2617,5 @@ class _NewCustomerFormScreenState extends State<NewCustomerFormScreen> {
         ],
       ),
     );
-  }
-
-  /// Navigates to SelectLocationScreen and handles returned coordinates/address.
-  Future<void> _openLocationSelector(CustomerFormProvider provider) async {
-    try {
-      final result = await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => SelectLocationScreen(
-            initialLatitude: provider.lat,
-            initialLongitude: provider.long,
-            onLocationSelected: (latitude, longitude) {
-              provider.setLocation(latitude, longitude);
-            },
-          ),
-        ),
-      );
-
-      if (result != null && result is Map<String, dynamic>) {
-        final latitude = result['latitude'] as double?;
-        final longitude = result['longitude'] as double?;
-        final address = result['address'] as String?;
-
-        if (latitude != null && longitude != null) {
-          provider.setLocation(latitude, longitude);
-
-          if (address != null && address.isNotEmpty) {
-            provider.locationController.text = address;
-          }
-
-          await provider.updateAddressFromLocation();
-          CustomSnackbar.showSuccess(context, 'Location updated successfully!');
-        }
-      }
-    } catch (e) {
-      CustomSnackbar.showError(
-          context, 'Error setting location: ${e.toString()}');
-    }
-  }
-
-  /// Attempts to geocode current address → lat/long using provider method.
-  Future<void> _getLocationFromAddress(CustomerFormProvider provider) async {
-    try {
-      CustomSnackbar.showInfo(context, 'Getting location from address...');
-
-      await provider.updateLocationFromAddress();
-
-      if (provider.hasLocation) {
-        CustomSnackbar.showSuccess(context, 'Location found from address!');
-      } else {
-        CustomSnackbar.showWarning(
-            context, 'Could not find location for this address');
-      }
-    } catch (e) {
-      CustomSnackbar.showError(
-          context, 'Error getting location: ${e.toString()}');
-    }
   }
 }

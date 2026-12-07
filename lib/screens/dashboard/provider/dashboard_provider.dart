@@ -30,31 +30,49 @@ import '../../../services/storage_service.dart';
 ///
 /// Notifies listeners when dashboard data or UI state changes.
 class DashboardProvider extends ChangeNotifier {
+  /// Index of the dashboard tab whose data [updateStageData] sorts; `0` is the pipeline stage data.
   int selectedTabIndex = 0;
+  /// Selected index of the lead view selector; not read by the current screens.
   int selectedIndexlead = 0;
+  /// Selected index of the forecast view selector; not read by the current screens.
   int selectedIndexforecast = 0;
 
+  /// Whether a report fetch is in progress.
   bool isloading = false;
+  /// Whether the chart data is still loading; the graph widgets show a skeleton while true.
   bool isgraphLoading = true;
 
+  /// Id of the signed-in user; not set by this provider.
   int? userId;
+  /// Server URL; not set by this provider.
   String url = "";
+  /// Raw `crm.lead` rows of the forecast report with `false` values converted to null.
   List<Map<dynamic, dynamic>> _forecastreport = [];
 
+  /// Raw `crm.lead` rows of the forecast report.
   List<Map<dynamic, dynamic>> get forecastreport => _forecastreport;
+  /// Pipeline analysis aggregated per month (count, revenue, probability and so on), sorted by [selectedFilter].
   List<Map<String, dynamic>> _stageData = [];
 
+  /// Pipeline analysis aggregated per month, sorted by [selectedFilter].
   List<Map<String, dynamic>>? get stageData => _stageData;
 
+  /// Forecast analysis aggregated per month, sorted by [selectedFilter].
   List<Map<String, dynamic>> _forecastData = [];
 
+  /// Forecast analysis aggregated per month, sorted by [selectedFilter].
   List<Map<String, dynamic>>? get forecastData => _forecastData;
+  /// Completed activities counted per month for the activity report chart.
   List<Map<String, dynamic>> _activityData = [];
 
+  /// Completed activities counted per month for the activity report chart.
   List<Map<String, dynamic>>? get activityData => _activityData;
+  /// Metric the graphs are sorted by, e.g. `Count` or `Expected Revenue`.
   String selectedFilter = 'Count';
+  /// Raw `crm.activity.report` rows of the activity report, with `false` values converted to null.
   List<Map<dynamic, dynamic>> _activityReport = [];
 
+  /// Raw activity rows of the activity report.
   List<Map<dynamic, dynamic>> get activityReport => _activityReport;
 
   /// Initializes dashboard state.
@@ -75,9 +93,7 @@ class DashboardProvider extends ChangeNotifier {
       if (prefs.getBool('isLoggedIn') ?? false) {
         if (context.mounted) {
           final userId = prefs.getInt('userId') ?? 0;
-          if (userId != null) {
-            await storeAccountWithImage(userId: userId);
-          }
+          await storeAccountWithImage(userId: userId);
 
           notifyListeners();
         }

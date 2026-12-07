@@ -66,8 +66,6 @@ class MoboFormCard extends StatelessWidget {
             Divider(
               height: 1,
               color: isDark ? Colors.grey[700] : Colors.grey.shade200,
-              indent: 10,
-              endIndent: 10,
             ),
           ],
           Padding(

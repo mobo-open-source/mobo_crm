@@ -35,10 +35,19 @@ import 'login_layout.dart';
 /// 3. Submit the code through the page itself and extract the resulting
 ///    `session_id` cookie once Odoo redirects to a logged-in page.
 class TotpPage extends StatefulWidget {
+  /// Address of the Odoo server, scheme included, such as `https://example.com`.
   final String serverUrl;
+
+  /// Odoo database to sign in to.
   final String database;
+
+  /// Login (username) entered on the previous screen.
   final String username;
+
+  /// Password entered on the previous screen; typed into the Odoo login form and later stored in secure storage.
   final String password;
+
+  /// URL scheme, `https://` or `http://`, recorded in the address history.
   final String protocol;
 
   const TotpPage({
@@ -68,27 +77,53 @@ enum _RetryMode {
 }
 
 /// What kind of Odoo page the WebView is showing.
+/// The `/web/database/...` selector page.
 enum _PageKind { databaseSelector, totp, login, other }
 
+/// State for [TotpPage]: owns the hidden web view, the code field and the sign-in progress.
+///
+/// The flow ends in one of three ways: the session is saved and the home screen
+/// opens, the user is sent back to the server setup screen with an explanatory
+/// dialog, or an error is shown with a retry action.
 class _TotpPageState extends State<TotpPage> {
+  /// Controller of the hidden web view, set when the view is created.
   InAppWebViewController? _webController;
+
+  /// Controller for the six-digit code field.
   final _totpController = TextEditingController();
+
+  /// Error message shown above the button, or null when there is none.
   String? _error;
+
+  /// Whether the loading overlay is shown while the login page is loading.
   bool _loading = true;
+
+  /// Whether a code has been submitted and Odoo's answer is awaited.
   bool _verifying = false;
 
   /// Set when the database has expired, so signing in is refused.
   DatabaseExpiredException? _expiredDatabase;
+
+  /// Whether the Authenticate button is enabled; true once a code is typed.
   bool _isButtonEnabled = false;
+
+  /// Key used to validate the code field.
   final _formKey = GlobalKey<FormState>();
+
+  /// Whether the username and password have already been submitted to Odoo's login form.
   bool _credentialsInjected = false;
+
+  /// Whether a signed-in session was found and its saving has started or finished.
   bool _isSessionExtracted = false;
+
+  /// Whether the sign-in has completed successfully, which keeps the progress state up while navigating away.
   bool _loginSuccess = false;
 
   /// True while the credentials are being typed into the login form, so a
   /// second `onLoadStop` for the same page cannot submit the form twice.
   bool _injecting = false;
 
+  /// What the button does when the web view is not on the code page.
   _RetryMode _retryMode = _RetryMode.none;
 
   /// Stops the loading overlay from staying up forever on a stalled page.
@@ -108,8 +143,10 @@ class _TotpPageState extends State<TotpPage> {
   /// `session_id` cookie value extracted from the WebView once login succeeds.
   String? sessionId;
 
+  /// Stores accounts and login state.
   final StorageService _storageService = StorageService();
 
+  /// Desktop browser user agent string, presented so Odoo serves its regular web pages.
   static const String _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
@@ -288,6 +325,7 @@ class _TotpPageState extends State<TotpPage> {
     }
   }
 
+  /// Builds the icon, title, instructions and server line shown above the code field.
   Widget _buildHeader() {
     return Column(
       children: [
@@ -332,6 +370,7 @@ class _TotpPageState extends State<TotpPage> {
     );
   }
 
+  /// Builds the code field, the error message and the Authenticate or Try again button.
   Widget _buildForm() {
     return Form(
       key: _formKey,
@@ -516,7 +555,6 @@ class _TotpPageState extends State<TotpPage> {
     );
   }
 
-  // ── WebView plumbing ─────────────────────────────────────────────────────
 
   /// Runs [source] in the page. Never throws and never hangs: a page that is
   /// navigating, or a WebView that has gone away, simply yields `null`.
@@ -559,6 +597,7 @@ class _TotpPageState extends State<TotpPage> {
     }
   }
 
+  /// Classifies [url] by its path as a database selector, code (TOTP) page, login page or other page.
   _PageKind _classify(String url) {
     final path = (Uri.tryParse(url)?.path ?? '').toLowerCase();
     if (path.startsWith('/web/database')) return _PageKind.databaseSelector;
@@ -570,9 +609,11 @@ class _TotpPageState extends State<TotpPage> {
     return _PageKind.other;
   }
 
-  /// Handles every page the WebView finishes loading. Each branch ends in one
-  /// of three states — waiting for the user's code, signed in, or an error the
-  /// user can see — so the loading overlay can no longer be left up forever.
+  /// Handles every page the web view finishes loading.
+  ///
+  /// Each branch ends in one of three states: waiting for the user's code,
+  /// signed in, or an error the user can see. That way the loading overlay is
+  /// never left up indefinitely.
   Future<void> _onPageLoaded(String url) async {
     if (!mounted || _isSessionExtracted) return;
     if (url.isEmpty || url == 'about:blank') return;
@@ -655,6 +696,9 @@ class _TotpPageState extends State<TotpPage> {
     });
   }
 
+  /// Turns a web view load error [description] into a message for the user.
+  ///
+  /// Explains iOS App Transport Security blocking of plain `http://` servers.
   String _describeLoadError(String description) {
     if (description.contains('App Transport Security') ||
         description.contains('secure connection')) {
@@ -696,7 +740,6 @@ class _TotpPageState extends State<TotpPage> {
     await _loadLoginPage(controller);
   }
 
-  // ── session detection ────────────────────────────────────────────────────
 
   /// The WebView's `session_id` cookie for the page it is on, if any.
   Future<String?> _readSessionCookie() async {
@@ -758,8 +801,12 @@ class _TotpPageState extends State<TotpPage> {
     return result is String ? result : null;
   }
 
-  // ── page scripts ─────────────────────────────────────────────────────────
 
+  /// Types the username, password and database into Odoo's login form and submits it.
+  ///
+  /// Retries for about three seconds while the form is not yet in the page. Values
+  /// are passed to the page JSON-encoded. Marks the credentials as injected only
+  /// once the form was actually submitted; otherwise shows an error with a retry.
   Future<void> _injectCredentials() async {
     if (_credentialsInjected || _injecting) return;
     _injecting = true;
@@ -811,6 +858,7 @@ class _TotpPageState extends State<TotpPage> {
     }
   }
 
+  /// Selects [TotpPage.database] on Odoo's database selector page and continues.
   Future<void> _handleDatabaseSelector() async {
     final safeDb = jsonEncode(widget.database);
     // Wrapped in a function: a bare `const` would throw "already declared"
@@ -827,6 +875,7 @@ class _TotpPageState extends State<TotpPage> {
     """);
   }
 
+  /// Focuses the code field on Odoo's two-factor page.
   Future<void> _focusTotpField() async {
     await _js("""
       (function() {
@@ -839,6 +888,13 @@ class _TotpPageState extends State<TotpPage> {
     """);
   }
 
+  /// Submits the six-digit code the user typed through Odoo's own code form.
+  ///
+  /// Rejects anything that is not exactly six digits. Un-ticks Odoo's "trust this
+  /// device" box so the challenge is never skipped later, clears stale error alerts
+  /// and marks the page so a repeated submit cannot send the same code twice. Then
+  /// waits for Odoo's answer with [_waitForSignIn]. Fails the flow with a retry when
+  /// the form cannot be found.
   Future<void> _submitTotp() async {
     if (_verifying || _webController == null) return;
 
@@ -989,6 +1045,15 @@ class _TotpPageState extends State<TotpPage> {
       ? state.substring(6).trim()
       : '';
 
+  /// Completes sign-in once a signed-in `session_id` is available.
+  ///
+  /// Stores the session through `CompanySessionManager`, records the account, the
+  /// URL history and the 2FA details in `SharedPreferences`, and saves the password
+  /// in secure storage. Then rejects portal users and databases without the required
+  /// CRM or Sales access (clearing what was just stored), initialises the Odoo client,
+  /// clears cached data of any previous account and opens the home screen. Each
+  /// server step is bounded by a timeout. A failure leaves the code accepted and
+  /// offers a retry of only the save; an expired database shows its notice instead.
   Future<void> _saveSessionData() async {
     if (_isSessionExtracted) return;
     _isSessionExtracted = true;
@@ -1077,9 +1142,9 @@ class _TotpPageState extends State<TotpPage> {
 
       if (!mounted) return;
 
-      /// Portal users have no access to internal models (e.g. crm.lead),
-      /// which would otherwise be misread as a missing-module error below.
-      /// Reject them here with the correct access-denied outcome.
+      // Portal users have no access to internal models (e.g. crm.lead),
+      // which would otherwise be misread as a missing-module error below.
+      // Reject them here with the correct access-denied outcome.
       final isPortal = await ErrorHandler().isPortalUser().timeout(
         _stepTimeout,
       );
@@ -1128,11 +1193,11 @@ class _TotpPageState extends State<TotpPage> {
       }
 
       if (moduleBlock != null) {
-        /// Roll back only this account's session/account entries so a
-        /// database missing CRM or Sales doesn't linger in the
-        /// switch-accounts list — unlike the portal/access-denied branches
-        /// above, this must not wipe unrelated saved accounts via
-        /// prefs.clear().
+        // Roll back only this account's session/account entries so a
+        // database missing CRM or Sales doesn't linger in the
+        // switch-accounts list — unlike the portal/access-denied branches
+        // above, this must not wipe unrelated saved accounts via
+        // prefs.clear().
         await _storageService.removeAccount(
           userLogin: session?.userLogin ?? '',
           userName: session?.userName ?? '',
@@ -1170,6 +1235,7 @@ class _TotpPageState extends State<TotpPage> {
         return;
       }
 
+      if (!mounted) return;
       final clientManager = Provider.of<OdooClientManager>(
         context,
         listen: false,
@@ -1239,6 +1305,11 @@ class _TotpPageState extends State<TotpPage> {
     return 'Session error. Please try again.';
   }
 
+  /// Saves the server to the address history in `SharedPreferences` (`urlHistory`).
+  ///
+  /// Stores the scheme, address without scheme, [database] and [username] as a JSON
+  /// entry at the front of the list, replacing an earlier entry for the same address
+  /// and scheme, and keeps at most ten entries.
   Future<void> _saveUrlHistory({
     required String protocol,
     required String url,
@@ -1275,6 +1346,10 @@ class _TotpPageState extends State<TotpPage> {
     await prefs.setStringList('urlHistory', history.take(10).toList());
   }
 
+  /// Shows a non-dismissible "Module Missing" dialog.
+  ///
+  /// The text comes from [block], or from [RequiredModulesBlock.generic] when it is
+  /// null. The only action closes the dialog, returning to the server setup screen.
   void showModuleMissingDialog(BuildContext context,
       {RequiredModulesBlock? block}) {
     showDialog(
@@ -1349,6 +1424,7 @@ class _TotpPageState extends State<TotpPage> {
     );
   }
 
+  /// Shows a non-dismissible "Access Denied" dialog explaining the feature is not available to portal users.
   void showAccessDeniedDialog(BuildContext context) {
     showDialog(
       context: context,

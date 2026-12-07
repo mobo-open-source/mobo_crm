@@ -11,6 +11,8 @@ import 'package:mobo_crm/screens/quotation/provider/quotebuilder_provider.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart';
 import 'package:provider/provider.dart';
 
+import '../../../utils/app_theme.dart';
+
 /// A widget that displays and manages the signature section of a quotation.
 ///
 /// This widget allows the user to:
@@ -19,7 +21,8 @@ import 'package:provider/provider.dart';
 /// - Upload or capture a signature image.
 ///
 /// It adapts the UI depending on whether the quotation is in edit mode
-/// ([QuotationFormProvider.isEdit]). If not in edit mode, it displays read-only information.
+/// ([QuotationFormProvider.isEdit]). If not in edit mode, it displays read-only
+/// information.
 class SignatureWidget extends StatefulWidget {
   const SignatureWidget({super.key});
 
@@ -48,7 +51,6 @@ class SignatureWidgetState extends State<SignatureWidget> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                /// Header: Signature Details
                 Container(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 18, vertical: 16),
@@ -61,7 +63,7 @@ class SignatureWidgetState extends State<SignatureWidget> {
                   child: Row(
                     children: [
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedPencilEdit02,
+                        icon: HugeIcons.strokeRoundedSignature,
                         color: isDark ? Colors.grey[300]! : Colors.grey[700]!,
                         size: 22,
                       ),
@@ -85,7 +87,6 @@ class SignatureWidgetState extends State<SignatureWidget> {
                   endIndent: 16,
                 ),
 
-                /// Signed By and Signed On fields
                 Padding(
                   padding: const EdgeInsets.all(16.0),
                   child: Column(
@@ -160,7 +161,6 @@ class SignatureWidgetState extends State<SignatureWidget> {
                   ),
                 ),
 
-                /// Signature upload area
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   child: Column(
@@ -181,7 +181,6 @@ class SignatureWidgetState extends State<SignatureWidget> {
                         ),
                       ),
 
-                      /// Signature image container
                       Center(
                         child: Container(
                           width: double.infinity,
@@ -231,11 +230,11 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                               padding: const EdgeInsets.all(16),
                                               decoration: BoxDecoration(
                                                 color:
-                                                    primaryColor.withOpacity(0.1),
+                                                    primaryColor.withValues(alpha: 0.1),
                                                 shape: BoxShape.circle,
                                               ),
                                               child: Icon(
-                                                Icons.gesture_rounded,
+                                                HugeIcons.strokeRoundedSignature,
                                                 size: 40,
                                                 color: primaryColor,
                                               ),
@@ -286,12 +285,12 @@ class SignatureWidgetState extends State<SignatureWidget> {
                                                   color: (isDark
                                                           ? Colors.grey[800]!
                                                           : Colors.white)
-                                                      .withOpacity(0.9),
+                                                      .withValues(alpha: 0.9),
                                                   shape: BoxShape.circle,
                                                 ),
                                                 child: const Icon(
                                                   Icons.delete_outline_rounded,
-                                                  color: Colors.redAccent,
+                                                  color: StatusColors.statusRed,
                                                   size: 22,
                                                 ),
                                               ),
@@ -309,8 +308,6 @@ class SignatureWidgetState extends State<SignatureWidget> {
                     ],
                   ),
                 ),
-
-                const SizedBox(height: 24),
               ],
             ),
         );

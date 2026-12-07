@@ -28,6 +28,8 @@ class QuotationLineCard extends StatefulWidget {
   State<QuotationLineCard> createState() => _QuotationLineCardState();
 }
 
+/// State for [QuotationLineCard]; makes sure the tax list is loaded once the
+/// card is first shown.
 class _QuotationLineCardState extends State<QuotationLineCard> {
   @override
   void initState() {
@@ -188,10 +190,18 @@ class EditableProductLineCard extends StatefulWidget {
       _EditableProductLineCardState();
 }
 
+/// State for [EditableProductLineCard]; owns the text controllers and focus
+/// nodes of the quantity and price fields.
 class _EditableProductLineCardState extends State<EditableProductLineCard> {
+  /// Controller of the quantity text field.
   late final TextEditingController _qtyController;
+  /// Controller of the unit price text field.
   late final TextEditingController _priceController;
+  /// Focus node of the quantity field; used to avoid overwriting text while the
+  /// user is typing.
   final FocusNode _qtyFocus = FocusNode();
+  /// Focus node of the unit price field; used to avoid overwriting text while
+  /// the user is typing.
   final FocusNode _priceFocus = FocusNode();
 
   @override
@@ -226,9 +236,12 @@ class _EditableProductLineCardState extends State<EditableProductLineCard> {
     super.dispose();
   }
 
+  /// Formats [qty] without a decimal part when it is a whole number.
   String _formatQty(double qty) =>
       qty == qty.roundToDouble() ? qty.toStringAsFixed(0) : qty.toString();
 
+  /// Sets the quantity to [qty], falling back to `1` for non-positive values,
+  /// and updates the field and the parent.
   void _setQuantity(double qty) {
     final value = qty > 0 ? qty : 1.0;
     _qtyController.text = _formatQty(value);
@@ -357,7 +370,7 @@ class _EditableProductLineCardState extends State<EditableProductLineCard> {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : AppTheme.primaryColor,
+                        color: AppTheme.primaryColor,
                       ),
                     ),
                   ),
@@ -403,9 +416,10 @@ class _EditableProductLineCardState extends State<EditableProductLineCard> {
     );
   }
 
+  /// Builds the shared filled, rounded decoration of the quantity and price fields.
   InputDecoration _numericDecoration(bool isDark) {
     final idle = OutlineInputBorder(
-      borderSide: BorderSide.none,
+      borderSide: AppTheme.restingBorderSide(isDark),
       borderRadius: BorderRadius.circular(AppRadius.numeric),
     );
     return InputDecoration(
@@ -423,6 +437,8 @@ class _EditableProductLineCardState extends State<EditableProductLineCard> {
   }
 }
 
+/// Small column that places a caption [label] above [child], aligned to the
+/// start or, when [alignEnd] is set, to the end.
 class _Labeled extends StatelessWidget {
   final String label;
   final Widget child;

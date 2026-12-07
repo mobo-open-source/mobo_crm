@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 import 'package:mobo_crm/global_methods/dialog%20boxes/activity_creation_dialog.dart';
 import 'package:mobo_crm/utils/app_theme.dart';
 import 'package:mobo_crm/global_methods/widgets/activity_icon.dart';
-import 'package:mobo_crm/global_methods/widgets/buttons/custom_button.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/models/activity_model/activity_model.dart';
 import 'package:mobo_crm/providers/activity_provider.dart';
@@ -44,9 +43,14 @@ class CompactActivityOverlay extends StatefulWidget {
   State<CompactActivityOverlay> createState() => _CompactActivityOverlayState();
 }
 
+/// State for [CompactActivityOverlay]: loads the record's `mail.activity` list through an
+/// [ActivityProvider] and handles mark-done and delete actions inline.
 class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
+  /// Provider that fetches and mutates the activities of the record in [CompactActivityOverlay.resId].
   late ActivityProvider _activityProvider;
+  /// Whether the current user belongs to `base.group_system`, resolved by [canManageSkills].
   bool isAdmin = false;
+  /// Ids of activities whose mark-done request is in flight, used to disable their button and show a spinner.
   final Set<int> _markingDoneIds = {};
 
   @override
@@ -191,23 +195,13 @@ class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
       builder: (context) => AlertDialog(
         backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(
-              HugeIcons.strokeRoundedDelete02,
-              color: AppTheme.primaryColor,
-              size: 22,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'Delete Activity',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-          ],
+        title: Text(
+          'Delete Activity',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white : Colors.black87,
+          ),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -267,6 +261,78 @@ class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
           ],
         ),
       ),
+    );
+  }
+
+  /// The empty state's action: the §5 primary button (48 tall, radius 12,
+  /// 16 bold) sized to its label, with a plus in front.
+  Widget _buildCreateButton(ActivityProvider provider) {
+    return SizedBox(
+      height: 48,
+      child: ElevatedButton.icon(
+        onPressed: provider.isCreating ? null : _showCreateActivityDialog,
+        icon: const Icon(HugeIcons.strokeRoundedAdd01, size: 20),
+        label: const Text('Create Activity'),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppTheme.primaryColor,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: AppTheme.primaryColor,
+          disabledForegroundColor: Colors.white70,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// What the dialog shows when the record has no activities: a Mobo
+  /// calendar, the message, a line on what to do next and, for a user who may
+  /// create activities, the [action] that does it.
+  Widget _buildEmptyState(bool isDark, {Widget? action}) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(
+          HugeIcons.strokeRoundedCalendar03,
+          size: 48,
+          color: AppTheme.primaryColor,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'No Activities Found',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white : AppTheme.dark,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          action != null
+              ? 'Schedule a call, meeting or to-do to plan your next step '
+                  'and never miss a follow-up.'
+              : 'No calls, meetings or to-dos are scheduled here yet.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: AppTheme.secondaryLabelColor(isDark),
+          ),
+        ),
+        if (action != null) ...[
+          const SizedBox(height: 24),
+          action,
+        ],
+      ],
     );
   }
 
@@ -340,7 +406,7 @@ class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
                 borderRadius: BorderRadius.circular(16),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
+                    color: Colors.black.withValues(alpha: 0.1),
                     blurRadius: 20,
                     offset: const Offset(0, 8),
                   ),
@@ -350,28 +416,9 @@ class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(16),
-                        topRight: Radius.circular(16),
-                      ),
-                    ),
+                    padding: const EdgeInsets.all(16),
                     child: Row(
                       children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: AppStyle.primaryColor.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            HugeIcons.strokeRoundedCalendar03,
-                            color: AppStyle.primaryColor,
-                            size: 24,
-                          ),
-                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Column(
@@ -380,23 +427,21 @@ class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
                               Text(
                                 'Activities',
                                 style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? Colors.white : Colors.black87,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? Colors.white : AppTheme.dark,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 2),
                               Text(
                                 widget.recordName,
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: isDark ? Colors.grey[400]! : Colors.grey[600]!,
+                                  color: AppTheme.secondaryLabelColor(isDark),
                                 ),
-                                maxLines: 3,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                softWrap: true,
                               ),
                             ],
                           ),
@@ -441,62 +486,12 @@ class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
                         : provider.activities.isEmpty
                             ? Padding(
                                 padding: const EdgeInsets.all(24),
-                                child: isAdmin
-                                    ? Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            HugeIcons.strokeRoundedCalendar03,
-                                            size: 48,
-                                            color: Colors.grey[400],
-                                          ),
-                                          const SizedBox(height: 12),
-                                          Text(
-                                            'No activities found',
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              color: isDark ? Colors.grey[400] : Colors.grey[600],
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 24),
-                                          SizedBox(
-                                            width: double.infinity,
-                                            height: 45,
-                                            child: CustomButton(
-                                              text: 'Create Activity',
-                                              onPressed: provider.isCreating
-                                                  ? () {}
-                                                  : _showCreateActivityDialog,
-                                              isLoading: provider.isCreating,
-                                              fontSize: 16,
-                                              height: 44,
-                                              borderRadius: 8,
-                                            ),
-                                          ),
-                                        ],
-                                      )
-                                    : Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            HugeIcons.strokeRoundedCalendar03,
-                                            size: 64,
-                                            color: Colors.grey[400],
-                                          ),
-                                          const SizedBox(height: 16),
-                                          Text(
-                                            'No activities found',
-                                            style: TextStyle(
-                                              fontSize: 16,
-                                              color: isDark ? Colors.grey[400] : Colors.grey[600],
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                child: _buildEmptyState(
+                                  isDark,
+                                  action: isAdmin
+                                      ? _buildCreateButton(provider)
+                                      : null,
+                                ),
                               )
                             : ListView.builder(
                                 shrinkWrap: true,
@@ -595,7 +590,7 @@ class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
                                           if (activity.note.isNotEmpty) ...[
                                             const SizedBox(height: 8),
                                             Text(
-                                              "Note: ${activity.note?.replaceAll(RegExp(r'<[^>]*>'), '') ?? ''}",
+                                              "Note: ${activity.note.replaceAll(RegExp(r'<[^>]*>'), '')}",
                                               style: TextStyle(
                                                 fontSize: 13,
                                                 color: isDark ? Colors.grey[400] : Colors.grey[700],
@@ -672,7 +667,7 @@ class _CompactActivityOverlayState extends State<CompactActivityOverlay> {
                                                         : () => _markActivityDone(activity),
                                                     style: ElevatedButton.styleFrom(
                                                       backgroundColor: AppStyle.primaryColor,
-                                                      disabledBackgroundColor: AppStyle.primaryColor.withOpacity(0.6),
+                                                      disabledBackgroundColor: AppStyle.primaryColor.withValues(alpha: 0.6),
                                                       foregroundColor: Colors.white,
                                                       disabledForegroundColor: Colors.white,
                                                       padding: const EdgeInsets.symmetric(horizontal: 6),

@@ -29,6 +29,7 @@ class OdooCompat {
   /// Per server/db/model: field name → field type.
   static final Map<String, Future<Map<String, String>?>> _schemas = {};
 
+  /// Option models that newer servers no longer have, mapped to the line model that stores them with `is_optional` set.
   static const _optionAliases = {
     'sale.order.option': 'sale.order.line',
     'sale.order.template.option': 'sale.order.template.line',
@@ -37,7 +38,9 @@ class OdooCompat {
   /// Field renames applied when an option model is served by its line model.
   static const _optionFieldRenames = {'quantity': 'product_uom_qty'};
 
+  /// `call_kw` methods that read records, whose field lists are filtered and whose rows are mapped back.
   static const _readMethods = {'search_read', 'read'};
+  /// `call_kw` methods that take a domain, which is rewritten for renamed fields and option aliases.
   static const _domainMethods = {'search_read', 'search', 'search_count'};
 
   /// Returns the adapted payload and a function that maps the raw result back
@@ -159,6 +162,7 @@ class OdooCompat {
     );
   }
 
+  /// Result mapper that returns the server response unchanged.
   static dynamic _identity(dynamic result) => result;
 
   /// Field names of [model] on this server, or null if it has no such model.
@@ -195,6 +199,9 @@ class OdooCompat {
     }();
   }
 
+  /// Whether [e] shows that the requested model does not exist on the server (HTTP 404, `KeyError` or an unknown-model message).
+  ///
+  /// A [FormatException] is never treated as a missing model, since it means the reply was an HTML page rather than JSON.
   static bool _isMissingModel(Object e) {
     // An HTML page (a dead session, or a server that can't tell which
     // database the call is for) is an unreadable answer, not proof the model
@@ -210,6 +217,9 @@ class OdooCompat {
         msg.contains('unknown model');
   }
 
+  /// Whether the optional lines of the option model that [lineModel] stands in for live on [lineModel] itself.
+  ///
+  /// True only when the option model is absent on the server and [lineModel] has an `is_optional` field.
   static Future<bool> _optionalLinesAreInline(
       OdooClient client, String lineModel) async {
     final optionModel = _optionAliases.entries
@@ -220,6 +230,9 @@ class OdooCompat {
         false;
   }
 
+  /// Rewrites the domain in [args] or `kwargs['domain']` in place.
+  ///
+  /// Renames fields using [renames], translates `company_type` leaves to `is_company` when [derivesCompanyType] is set, and appends an `is_optional` leaf for [optionalFlag] unless the caller already filtered on it.
   static void _mapDomain(List<dynamic> args, Map<String, dynamic> kwargs,
       Map<String, String> renames, bool derivesCompanyType,
       {dynamic optionalFlag}) {
@@ -256,6 +269,9 @@ class OdooCompat {
     }
   }
 
+  /// Translates a `company_type` domain leaf (operator [op], operand [value]) into an equivalent `is_company` leaf.
+  ///
+  /// When the operand names both or neither type the result is an always-true (`[1, '=', 1]`) or always-false (`[0, '=', 1]`) leaf.
   static List<dynamic> _companyTypeLeaf(dynamic op, dynamic value) {
     if (op == 'in' || op == 'not in') {
       final values = (value as List? ?? []).toSet();
@@ -271,6 +287,9 @@ class OdooCompat {
     return ['is_company', op, value == 'company'];
   }
 
+  /// Returns the create/write values [vals] reduced to what the server accepts.
+  ///
+  /// Drops keys not in [fields], renames keys using [renames], converts `company_type` to `is_company` when [derivesCompanyType] is set, and sets `is_optional` when [optionalFlag] is not null. A non-map value is returned as is.
   static Map<String, dynamic> _mapValues(
       dynamic vals,
       Set<String> fields,
@@ -291,6 +310,9 @@ class OdooCompat {
     return out;
   }
 
+  /// Maps the rows of a read [result] back to the shape the caller asked for.
+  ///
+  /// Undoes [renames], rebuilds `company_type` from `is_company` (removing `is_company` when [dropIsCompany] is set) and converts the [binaryFields] values to base64 strings. A result that is not a list is returned as is.
   static dynamic _mapRows(dynamic result, Map<String, String> renames,
       {required bool derivesCompanyType,
       required bool dropIsCompany,

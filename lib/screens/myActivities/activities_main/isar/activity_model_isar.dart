@@ -12,26 +12,44 @@ part 'activity_model_isar.g.dart';
 class ActivityModelIsar {
   ActivityModelIsar();
 
+  /// Local Isar primary key, auto-incremented.
   Id id = Isar.autoIncrement;
 
+  /// Server id of the `mail.activity` record (`id`).
   int? activityId;
 
+  /// Id of the `mail.activity.type` (first element of `activity_type_id`).
   int? activityTypeId;
+  /// Display name of the activity type (second element of `activity_type_id`).
   String? activityTypeName;
+  /// Short title of the activity (`summary`); null when empty.
   String? summary;
+  /// Note text of the activity (`note`, may contain HTML); null when empty.
   String? note;
+  /// Deadline (`date_deadline`) normalised to `yyyy-MM-dd`; null when missing or unparsable.
   String? dateDeadline;
+  /// Id of the assigned `res.users` record (first element of `user_id`).
   int? userId;
+  /// Name of the assigned user (second element of `user_id`).
   String? userName;
+  /// Technical model of the related record, for example `crm.lead`, `sale.order` or `res.partner`.
   String? resModel;
+  /// Display name of the related record (`res_name`).
   String? resName;
+  /// Odoo activity state such as `overdue`, `today` or `planned`.
   String? state;
+  /// Creation timestamp (`create_date`) as returned by Odoo.
   String? createDate;
+  /// Id of the related record in [resModel] (`res_id`).
   int? resId;
 
+  /// Phone number of the related record's contact, added when activities are fetched.
   String? contactPhone;
+  /// Mobile number of the related record's contact, falling back to the phone.
   String? contactMobile;
+  /// Email address of the related record's contact.
   String? contactEmail;
+  /// Name of the related record's contact or partner.
   String? contactName;
 
   /// Creates an [ActivityModelIsar] instance from a JSON map.

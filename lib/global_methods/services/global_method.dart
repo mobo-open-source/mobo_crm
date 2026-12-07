@@ -67,23 +67,29 @@ class GlobalMethod {
                     size: 28,
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    "Invalid Operation",
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
+                  Flexible(
+                    child: Text(
+                      "Invalid Operation",
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 20),
-              Text(
-                error,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: isDark ? Colors.grey[400] : Colors.black54,
-                  height: 1.6,
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Text(
+                    error,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: isDark ? Colors.grey[400] : Colors.black54,
+                      height: 1.6,
+                    ),
+                  ),
                 ),
               ),
             ],

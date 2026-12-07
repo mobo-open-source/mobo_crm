@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 ///
 /// Features:
 ///   - Takes over the entire screen with primary color background
-///   - Simple fade-in animation on mount (800ms duration)
-///   - Optional `isRoute` flag (currently unused — can be extended for route-aware behavior)
-///   - Lightweight: no heavy widgets or spinners by default (body is empty)
+///   - An 800ms fade animation is created on mount but not yet applied to the body
+///   - Optional `isRoute` flag (currently unused)
+///   - Lightweight: no spinners or other widgets (the body is empty)
 ///
 /// Typical use:
 ///   - Splash-like loading screen during app initialization
@@ -21,16 +21,21 @@ import 'package:flutter/material.dart';
 /// );
 /// ```
 class LoadingScreen extends StatefulWidget {
+  /// Accepted for route-aware behaviour; not read by the current implementation.
   final bool isRoute;
   const LoadingScreen({super.key, this.isRoute = true});
 
   @override
-  _LoadingScreenState createState() => _LoadingScreenState();
+  State<LoadingScreen> createState() => _LoadingScreenState();
 }
 
+/// State for [LoadingScreen]: drives the 800ms fade controller.
 class _LoadingScreenState extends State<LoadingScreen>
     with SingleTickerProviderStateMixin {
+  /// Controller of the 800ms fade animation, started in `initState`.
   late AnimationController _controller;
+
+  /// Tween from 0 to 1 over [_controller]; not applied to the body yet.
   late Animation<double> fadeAnimation;
 
   @override

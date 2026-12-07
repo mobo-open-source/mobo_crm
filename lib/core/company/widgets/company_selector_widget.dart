@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'package:provider/provider.dart';
 
+import '../../../utils/app_theme.dart';
 import '../../../utils/globals.dart';
 import '../providers/company_provider.dart';
 import 'mobo_checkbox.dart';
@@ -43,6 +44,7 @@ class CompanySelectorWidget extends StatelessWidget {
     );
   }
 
+  /// Builds the pill shown while the company list is first loading.
   Widget _buildLoadingState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
@@ -82,6 +84,7 @@ class CompanySelectorWidget extends StatelessWidget {
     );
   }
 
+  /// Builds the pill shown when the user has no companies to choose from.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
@@ -116,6 +119,7 @@ class CompanySelectorWidget extends StatelessWidget {
     );
   }
 
+  /// Builds the pill that shows the selected company's name and opens the selection menu when tapped.
   Widget _buildCompactDropdown(BuildContext context, CompanyProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? Colors.white70 : Colors.black87;
@@ -189,18 +193,37 @@ class CompanySelectorWidget extends StatelessWidget {
         backgroundColor: Colors.transparent,
         builder: (context) {
           final isDark = Theme.of(context).brightness == Brightness.dark;
+          // One surface for the whole sheet, its drag handle, and a
+          // bottom safe area so Reset / Confirm clear the system bar.
           return Container(
             decoration: BoxDecoration(
-              color: isDark ? Colors.grey[900] : Colors.white,
+              color: isDark ? AppTheme.darkSurface : Colors.white,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(16),
               ),
             ),
-            padding: const EdgeInsets.only(top: 8, bottom: 16),
-            child: _CompanyDropdownContent(
-              provider: provider,
-              onCompanyChanged: onCompanyChanged,
-              width: screenSize.width,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(top: 12, bottom: 4),
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.grey[700] : Colors.grey[300],
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  _CompanyDropdownContent(
+                    provider: provider,
+                    onCompanyChanged: onCompanyChanged,
+                    width: screenSize.width,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
           );
         },
@@ -239,7 +262,11 @@ class CompanySelectorWidget extends StatelessWidget {
               top: top,
               child: Material(
                 elevation: 10,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? AppTheme.darkSurface
+                    : Colors.white,
                 borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: popoverWidth),
                   child: _CompanyDropdownContent(
@@ -288,16 +315,46 @@ class _CompanyDropdownContent extends StatefulWidget {
       _CompanyDropdownContentState();
 }
 
+/// State for [_CompanyDropdownContent]: keeps a temporary selection that is only applied when the user confirms.
 class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
+  /// Company the user has picked as active but not yet confirmed; -1 when none is selected.
   late int _tempSelectedCompanyId;
+  /// Ids of the companies the user has ticked as enabled but not yet confirmed.
   late Set<int> _tempAllowedCompanyIds;
+  /// Whether the confirmed selection is being applied through the provider.
   bool _applying = false;
+
+  /// Set once the user picks or ticks something, so a reload finishing
+  /// underneath doesn't overwrite their choice.
+  bool _edited = false;
 
   @override
   void initState() {
     super.initState();
+    _syncFromProvider();
+    // Opening the selector reloads the companies; follow that reload instead
+    // of showing the list as it was when the sheet opened.
+    widget.provider.addListener(_onProviderChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.provider.removeListener(_onProviderChanged);
+    super.dispose();
+  }
+
+  /// Copies the provider's active company and enabled companies into the temporary selection.
+  void _syncFromProvider() {
     _tempSelectedCompanyId = widget.provider.selectedCompanyId ?? -1;
     _tempAllowedCompanyIds = widget.provider.selectedAllowedCompanyIds.toSet();
+  }
+
+  /// Re-syncs the temporary selection when the provider changes, unless the user has already edited it or it is being applied.
+  void _onProviderChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (!_edited && !_applying) _syncFromProvider();
+    });
   }
 
   /// Applies temporary selection:
@@ -343,6 +400,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
     }
   }
 
+  /// Whether [a] and [b] contain exactly the same ids.
   bool _setEquals(Set<int> a, Set<int> b) {
     if (a.length != b.length) return false;
     return a.containsAll(b);
@@ -352,13 +410,13 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    final companies = widget.provider.companies;
+    final waiting = companies.isEmpty && widget.provider.isLoading;
+
+    // No fill of its own: the sheet or popover around it supplies the surface.
     return Container(
       width: widget.width ?? 280,
       constraints: const BoxConstraints(maxHeight: 480),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF2D2D2D) : Colors.white,
-        borderRadius: BorderRadius.circular(8),
-      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -390,13 +448,28 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                 ],
               ),
             ),
+          if (waiting)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+              ),
+            )
+          else
           Flexible(
             child: ListView.builder(
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: widget.provider.companies.length,
+              itemCount: companies.length,
               itemBuilder: (context, index) {
-                final company = widget.provider.companies[index];
+                final company = companies[index];
                 final companyId = company['id'] as int;
                 final companyName = company['name']?.toString() ?? '-';
 
@@ -407,9 +480,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   child: Material(
                     color: isActive
-                        ? (isDark
-                              ? Colors.white.withValues(alpha: 0.1)
-                              : AppStyle.primaryColor.withValues(alpha: 0.1))
+                        ? AppStyle.primaryColor.withValues(alpha: 0.1)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(8),
                     child: InkWell(
@@ -418,6 +489,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                           ? null
                           : () {
                               setState(() {
+                                _edited = true;
                                 _tempSelectedCompanyId = companyId;
                                 _tempAllowedCompanyIds.add(companyId);
                               });
@@ -455,6 +527,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                                     ? null
                                     : (val) {
                                         setState(() {
+                                          _edited = true;
                                           if (val == true) {
                                             _tempAllowedCompanyIds.add(
                                               companyId,
@@ -548,10 +621,9 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                     },
                     style: ElevatedButton.styleFrom(
                       minimumSize: const Size(double.infinity, 48),
-                      backgroundColor: isDark
-                          ? Colors.white
-                          : AppStyle.primaryColor,
+                      backgroundColor: AppStyle.primaryColor,
                       foregroundColor: Colors.white,
+                      elevation: 0,
                       padding: EdgeInsets.zero,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
@@ -566,26 +638,26 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                                 height: 14,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    isDark ? Colors.black : Colors.white,
+                                  valueColor: const AlwaysStoppedAnimation<Color>(
+                                    Colors.white,
                                   ),
                                 ),
                               ),
                               SizedBox(width: 8),
-                              Text(
+                              const Text(
                                 'Applying...',
                                 style: TextStyle(
-                                  color: isDark ? Colors.black : Colors.white,
+                                  color: Colors.white,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
                           )
-                        : Text(
+                        : const Text(
                             'Confirm',
                             style: TextStyle(
-                              color: isDark ? Colors.black : Colors.white,
+                              color: Colors.white,
                               fontWeight: FontWeight.w600,
                               fontSize: 13,
                             ),

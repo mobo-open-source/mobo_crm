@@ -27,8 +27,11 @@ enum ErrorType {
 /// Immutable class representing a structured app error with type, message,
 /// and optional original exception for debugging.
 class AppError {
+  /// Category of the error; it selects the screen title and whether a retry button is offered.
   final ErrorType type;
+  /// User-facing text describing the error.
   final String message;
+  /// The exception or response that caused the error, kept for diagnostics, or null.
   final dynamic originalError;
 
   AppError({
@@ -50,6 +53,7 @@ class ErrorScreen extends StatelessWidget {
   final AppError error;
   final VoidCallback? onRetry;
   final bool goBack;
+  /// Accepted for callers that sign the user out from this screen; the screen itself does not read it.
   final bool isSignOut;
 
   const ErrorScreen({
@@ -222,27 +226,30 @@ class ErrorHandler {
     );
   }
 
-  /// Raw text of the last portal-status determination, kept only for
-  /// on-screen diagnostics while we track down why the wrong dialog keeps
-  /// appearing on some servers. Remove once root-caused.
+  /// Text describing how the last [isPortalUser] check ran (which read succeeded or failed),
+  /// written for diagnostics. Nothing in the app currently reads it, and it is null until
+  /// the first check has run.
   static String? lastPortalCheckDebug;
 
+  /// Whether the logged-in user is a portal (or public) user rather than an internal one.
+  ///
+  /// First reads `share` on the user's own `res.users` record, then falls back to `has_group('base.group_portal')`.
+  /// Returns `false` when no user id is stored or when the lookups fail, so an unknown user is treated as internal.
   Future<bool> isPortalUser() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final int userId = prefs.getInt('userId') ?? 0;
 
       if (userId <= 0) {
-        debugPrint('[isPortalUser] no userId in prefs yet, skipping check');
         lastPortalCheckDebug = 'no userId in prefs yet';
         return false;
       }
 
-      /// Reading the `share` field on the user's own record is the most
-      /// reliable portal/internal signal: `share == true` means portal or
-      /// public user. Reading a basic field on one's own res.users record
-      /// is allowed by Odoo's default access rules even for portal users,
-      /// unlike calling arbitrary model methods such as `has_group`.
+      // Reading the `share` field on the user's own record is the most
+      // reliable portal/internal signal: `share == true` means portal or
+      // public user. Reading a basic field on one's own res.users record
+      // is allowed by Odoo's default access rules even for portal users,
+      // unlike calling arbitrary model methods such as `has_group`.
       try {
         final shareResult = await CompanySessionManager.callKwWithCompany({
           'model': 'res.users',
@@ -253,7 +260,6 @@ class ErrorHandler {
           ],
           'kwargs': {},
         });
-        debugPrint('[isPortalUser] read(share) => $shareResult');
         lastPortalCheckDebug = 'read(share) => $shareResult';
         if (shareResult is List && shareResult.isNotEmpty) {
           final record = shareResult.first;
@@ -262,7 +268,6 @@ class ErrorHandler {
           }
         }
       } catch (shareError) {
-        debugPrint('[isPortalUser] read(share) failed, falling back to has_group: $shareError');
         lastPortalCheckDebug = 'read(share) failed: $shareError';
       }
 
@@ -284,11 +289,9 @@ class ErrorHandler {
         'kwargs': {},
       });
 
-      debugPrint('[isPortalUser] has_group(base.group_portal) => $result');
       lastPortalCheckDebug = '${lastPortalCheckDebug ?? ''}; has_group => $result';
       return result == true;
     } catch (e) {
-      debugPrint('[isPortalUser] check threw, treating as false: $e');
       lastPortalCheckDebug = 'threw: $e';
       return false;
     }

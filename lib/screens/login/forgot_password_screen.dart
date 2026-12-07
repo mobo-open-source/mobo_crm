@@ -8,8 +8,16 @@ import 'package:loading_animation_widget/loading_animation_widget.dart';
 
 import '../../services/reset_password_service.dart';
 
+/// Screen where a user enters their login email to request a password-reset email.
+///
+/// The request goes through [ResetPasswordService] to the server given by [url]
+/// and [database]; the screen then shows either the server's message as an error
+/// or an "Email Sent!" confirmation. No credentials are collected or stored.
 class ResetPasswordScreen extends StatefulWidget {
+  /// Address of the Odoo server to send the request to; an empty address is sent when null.
   final String? url;
+
+  /// Database the account belongs to; an empty name is sent when null.
   final String? database;
 
   const ResetPasswordScreen({
@@ -22,19 +30,37 @@ class ResetPasswordScreen extends StatefulWidget {
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
 }
 
+/// State for [ResetPasswordScreen]: owns the form, the request progress and the success animation.
 class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     with TickerProviderStateMixin {
+  /// Key used to validate the email form.
   final _formKey = GlobalKey<FormState>();
+
+  /// Controller for the email field.
   final _emailController = TextEditingController();
 
+  /// Whether a reset request is in flight, which disables the form and shows progress.
   bool _isLoading = false;
+
+  /// Whether the email field validates on every change; becomes true after the first submit attempt.
   bool _shouldValidate = false;
+
+  /// Whether the email is empty or malformed, which turns the field border red.
   bool _emailHasError = false;
+
+  /// Failure message to show, or null when there is none.
   String? _errorMessage;
+
+  /// Confirmation message from the server, or null until a request succeeds.
   String? _successMessage;
 
+  /// Drives the entrance animation of the success card.
   late AnimationController _successAnimationController;
+
+  /// Fade-in of the success card.
   late Animation<double> _successFadeAnimation;
+
+  /// Slide-up of the success card.
   late Animation<Offset> _successSlideAnimation;
 
   @override
@@ -69,6 +95,12 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     super.dispose();
   }
 
+  /// Validates the email and asks [ResetPasswordService] to send the reset email.
+  ///
+  /// On an invalid email, gives haptic feedback and stops. Otherwise sets the
+  /// success or error message from the service result, plays the success animation
+  /// and gives haptic feedback. Any unexpected exception becomes a generic error
+  /// message. Does nothing visible if the screen was disposed meanwhile.
   Future<void> _sendResetEmail() async {
     FocusScope.of(context).unfocus();
 
@@ -152,8 +184,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                     fit: BoxFit.cover,
                     colorFilter: ColorFilter.mode(
                       isDark
-                          ? Colors.black.withOpacity(1)
-                          : Colors.white.withOpacity(1),
+                          ? Colors.black.withValues(alpha: 1)
+                          : Colors.white.withValues(alpha: 1),
                       BlendMode.dstATop,
                     ),
                   ),
@@ -240,6 +272,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
+  /// Builds the title, subtitle and, when a server address is known, the server line.
   Widget _buildHeader() {
     return Column(
       children: [
@@ -285,6 +318,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
+  /// Builds the email form with the Send button and any error message.
   Widget _buildForm() {
     return Form(
       key: _formKey,
@@ -325,7 +359,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               hintStyle: GoogleFonts.manrope(
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
-                color: Colors.black.withOpacity(.4),
+                color: Colors.black.withValues(alpha: .4),
               ),
               prefixIcon: Icon(HugeIcons.strokeRoundedMail01, size: 20),
               prefixIconColor: WidgetStateColor.resolveWith(
@@ -394,7 +428,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.black,
                 foregroundColor: Colors.white,
-                disabledBackgroundColor: Colors.black.withOpacity(.75),
+                disabledBackgroundColor: Colors.black.withValues(alpha: .75),
                 disabledForegroundColor: Colors.white,
                 overlayColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
@@ -435,13 +469,14 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
+  /// Builds the "Email Sent!" confirmation card shown after a successful request.
   Widget _buildSuccessMessage() {
     return Container(
       padding: const EdgeInsets.all(32),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.1),
+        color: Colors.white.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.3)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
       ),
       child: Column(
         children: [
@@ -475,6 +510,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
+  /// Builds the button that returns to the login screen.
   Widget _buildBackToLoginButton() {
     return SizedBox(
       height: 48,
@@ -483,7 +519,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: Colors.black.withOpacity(.75),
+          disabledBackgroundColor: Colors.black.withValues(alpha: .75),
           disabledForegroundColor: Colors.white,
           overlayColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,

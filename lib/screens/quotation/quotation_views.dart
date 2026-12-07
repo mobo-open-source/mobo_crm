@@ -1,13 +1,11 @@
-import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:lottie/lottie.dart';
 import 'package:mobo_crm/global_methods/widgets/custom_charts.dart';
 import 'package:mobo_crm/global_methods/views/global_activity_view.dart';
 import 'package:mobo_crm/global_methods/views/global_calendar_view.dart';
 import 'package:mobo_crm/global_methods/views/global_kanban_view.dart';
 import 'package:mobo_crm/global_methods/views/global_pivot_view.dart';
+import 'package:mobo_crm/global_methods/widgets/no_results_empty_state.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/initilisation.dart';
@@ -20,21 +18,26 @@ import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart
 import 'package:provider/provider.dart';
 
 import '../../global_methods/services/global_error_handler.dart';
-import '../../global_methods/widgets/group_by_dropdown.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 
-/// Displays quotations in an activity / timeline style view (similar to chatter/activity stream).
+/// Displays quotations in an activity / timeline style view (similar to
+/// chatter/activity stream).
 ///
 /// Shows a list of quotations with their current stage, expected revenue, customer,
-/// and associated activity indicators. Supports tapping to open the quotation detail/form.
+/// and associated activity indicators. Supports tapping to open the quotation
+/// detail/form.
 ///
 /// Uses [ActivityDataGrid] for rendering items with activity badges.
 class QuotationActivityView extends StatelessWidget {
+  /// Pull-to-refresh callback; when `null` the view is not wrapped in a refresh
+  /// indicator.
   final Future<void> Function()? onRefresh;
 
   const QuotationActivityView({super.key, this.onRefresh});
 
-  /// Builds a centered illustration + message (used for empty, error, module missing states)
+  /// Builds a centered illustration + message (used for empty, error, module
+  /// missing states)
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -91,55 +94,10 @@ class QuotationActivityView extends StatelessWidget {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                    color: isDark ? Colors.grey[600]! : AppStyle.primaryColor,
-                    width: 1.5),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final quotationProvider =
-                    Provider.of<QuotationViewProvider>(context, listen: false);
-                final mainState =
-                    context.findAncestorStateOfType<QuotationMainScreenState>();
-                final clientProvider =
-                    Provider.of<OdooClientManager>(context, listen: false);
-                mainState?.resetLocalFilterFlags();
-
-                quotationProvider.setGroupBy(GroupByOption.none);
-                quotationProvider.selectedFilters = [];
-                quotationProvider.clearCustomFilters();
-                await quotationProvider.getQuotationsAndReport(
-                  context: context,
-                  loading: true,
-                  session: clientProvider.currentsession,
-                  searchText: quotationProvider.searchController.text,
-                  isQuotation: false,
-                  isSale: false,
-                  isPipeline: true,
-                  showCreationDate: false,
-                  currentMonth: false,
-                  previousMonth: false,
-                  twoMonthsBefore: false,
-                  customFilterRules: null,
-                );
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
+          ? ClearAllFiltersButton(
+              onPressed: () => context
+                  .findAncestorStateOfType<QuotationMainScreenState>()
+                  ?.clearAllFilters(),
             )
           : null,
     );
@@ -165,7 +123,7 @@ class QuotationActivityView extends StatelessWidget {
           lottie: 'assets/Error_404.json',
           title: 'Sale module is not installed',
           subtitle: 'Pull to refresh or tap retry after enable it',
-          isDark: false,
+          isDark: Theme.of(context).brightness == Brightness.dark,
           button: OutlinedButton(
             style: OutlinedButton.styleFrom(
               foregroundColor: AppStyle.primaryColor,
@@ -228,7 +186,7 @@ class QuotationActivityView extends StatelessWidget {
                             SnackBar(
                               content: Text(
                                   'Quotation #$quotationId not found. It may have been deleted.'),
-                              backgroundColor: Colors.red,
+                              backgroundColor: StatusColors.statusRed,
                               behavior: SnackBarBehavior.floating,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
@@ -329,11 +287,12 @@ class QuotationActivityView extends StatelessWidget {
   }
 }
 
-/// Pivot table view for quotations (aggregates data by date_order)
+/// Pivot table view that groups the loaded quotations by `date_order` and
+/// totals their amounts.
 class QuotationPivotView extends StatelessWidget {
   const QuotationPivotView({super.key});
 
-  /// Default empty state widget
+  /// Builds the "No Quotations Found" state of the pivot view.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return _buildCenteredLottie(
@@ -343,7 +302,8 @@ class QuotationPivotView extends StatelessWidget {
     );
   }
 
-  /// Builds centered empty state with Lottie animation
+  /// Builds a centred animation with a [title], optional [subtitle] and
+  /// optional [button].
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -401,6 +361,8 @@ class QuotationPivotView extends StatelessWidget {
 /// Classic list view of quotations with search filtering, shimmer loading,
 /// empty state, module-not-installed warning, and error screen.
 class QuotationListView extends StatefulWidget {
+  /// Pull-to-refresh callback; when `null` the view is not wrapped in a refresh
+  /// indicator.
   final Future<void> Function()? onRefresh;
 
   const QuotationListView({super.key, this.onRefresh});
@@ -409,7 +371,10 @@ class QuotationListView extends StatefulWidget {
   State<QuotationListView> createState() => _QuotationListViewState();
 }
 
+/// State for [QuotationListView]; builds the list of quotation cards and its
+/// empty, error and loading states.
 class _QuotationListViewState extends State<QuotationListView> {
+  /// Scroll controller of the quotation list.
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -423,7 +388,8 @@ class _QuotationListViewState extends State<QuotationListView> {
     super.dispose();
   }
 
-  /// Filters the quotation list based on the current search text in provider
+  /// Returns the [quotations] whose reference or customer name contains the
+  /// provider's search text; all of them when it is empty.
   List<Map<dynamic, dynamic>> _getFilteredQuotations(
       List<Map<dynamic, dynamic>> quotations) {
     final provider = Provider.of<QuotationViewProvider>(context, listen: false);
@@ -467,6 +433,7 @@ class _QuotationListViewState extends State<QuotationListView> {
     );
   }
 
+  /// Builds the placeholder shown while the first page of quotations is loading.
   Widget _buildShimmerList() {
     return ListView.builder(
       itemCount: 10,
@@ -518,74 +485,26 @@ class _QuotationListViewState extends State<QuotationListView> {
     );
   }
 
-  /// Empty state with "Clear Filters" button when filters are active
+  /// Empty list, with "Clear All Filters" when a filter, group-by or search
+  /// emptied it. Kept in a scrolling list so pull-to-refresh still works.
   Widget _buildEmptyState(
       BuildContext context, QuotationViewProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final filters = provider.selectedFilters;
-    final hasActiveFilters = filters.isNotEmpty;
-
-    return _buildCenteredLottie(
-      lottie: 'assets/empty_ghost.json',
-      title: 'No Quotations Found',
-      subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
-      isDark: isDark,
-      button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark ? Colors.grey[600]! : AppStyle.primaryColor,
-                  width: 1.5,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final quotationProvider =
-                    Provider.of<QuotationViewProvider>(context, listen: false);
-                final mainState =
-                    context.findAncestorStateOfType<QuotationMainScreenState>();
-                final clientProvider =
-                    Provider.of<OdooClientManager>(context, listen: false);
-                mainState?.resetLocalFilterFlags();
-                quotationProvider.setGroupBy(GroupByOption.none);
-                quotationProvider.selectedFilters = [];
-                quotationProvider.clearCustomFilters();
-                await quotationProvider.getQuotationsAndReport(
-                  context: context,
-                  loading: true,
-                  session: clientProvider.currentsession,
-                  searchText: quotationProvider.searchController.text,
-                  isQuotation: false,
-                  isSale: false,
-                  isPipeline: true,
-                  showCreationDate: false,
-                  currentMonth: false,
-                  previousMonth: false,
-                  twoMonthsBefore: false,
-                  customFilterRules: null,
-                );
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
-            )
-          : null,
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        NoResultsEmptyState(
+          emptyTitle: 'No Quotations Found',
+          showClearFilters: isQuotationListNarrowed(provider),
+          onClearFilters: () => context
+              .findAncestorStateOfType<QuotationMainScreenState>()
+              ?.clearAllFilters(),
+        ),
+      ],
     );
   }
 
-  /// Main content: top chips bar + list of [QuotationListTile]
+  /// Builds the list of [QuotationListTile]s, or the missing-module, error or
+  /// empty state instead.
   Widget _buildQuotationsList(List<Map<dynamic, dynamic>> quotations) {
     return Consumer3<QuotationFormProvider, QuotationViewProvider,
         OdooClientManager>(
@@ -598,7 +517,7 @@ class _QuotationListViewState extends State<QuotationListView> {
                       lottie: 'assets/Error_404.json',
                       title: 'Sale module is not installed',
                       subtitle: 'Pull to refresh or tap retry after enable it',
-                      isDark: false,
+                      isDark: Theme.of(context).brightness == Brightness.dark,
                       button: OutlinedButton(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppStyle.primaryColor,
@@ -648,8 +567,8 @@ class _QuotationListViewState extends State<QuotationListView> {
                               physics: const AlwaysScrollableScrollPhysics(),
                               controller: _scrollController,
                               itemCount: quotations.length,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
+                              padding: const EdgeInsets.fromLTRB(
+                                  16, 0, 16, AppSpacing.fabClearance),
                               itemBuilder: (context, index) {
                                 final quotation = quotations[index];
                                 final activityType =
@@ -682,7 +601,7 @@ class _QuotationListViewState extends State<QuotationListView> {
                                             SnackBar(
                                               content: Text(
                                                   'Quotation #$quotationId not found. It may have been deleted.'),
-                                              backgroundColor: Colors.red,
+                                              backgroundColor: StatusColors.statusRed,
                                               behavior:
                                                   SnackBarBehavior.floating,
                                               shape: RoundedRectangleBorder(
@@ -738,7 +657,7 @@ class _QuotationListViewState extends State<QuotationListView> {
                                           ),
                                         ),
                                       ).then((result) {
-                                        if (result == true) {
+                                        if (result == true && context.mounted) {
                                           viewprovider.getQuotationsAndReport(
                                               loading: true,
                                               context: context,
@@ -766,36 +685,18 @@ class _QuotationListViewState extends State<QuotationListView> {
       },
     );
   }
-
-  /// Navigates to previous page and refreshes data.
-  void _goToPreviousPage(
-      QuotationViewProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToPreviousPage(
-      context: context,
-      client: odooInitProvider.client!,
-      session: odooInitProvider.currentsession!,
-    );
-  }
-
-  /// Navigates to next page and refreshes data.
-  void _goToNextPage(
-      QuotationViewProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToNextPage(
-      context: context,
-      client: odooInitProvider.client!,
-      session: odooInitProvider.currentsession!,
-    );
-  }
-
-  /// Shows number of active filters + current group-by dimension (if any)
 }
 
 /// Kanban board view organized by quotation state (draft, sent, cancelled, etc.)
 class QuotationKanbanView extends StatelessWidget {
+  /// Pull-to-refresh callback; when `null` the view is not wrapped in a refresh
+  /// indicator.
   final Future<void> Function()? onRefresh;
 
   const QuotationKanbanView({super.key, this.onRefresh});
 
+  /// Builds a centred animation with a [title], optional [subtitle] and
+  /// optional [button], used for empty and error states.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -838,6 +739,8 @@ class QuotationKanbanView extends StatelessWidget {
     );
   }
 
+  /// Builds the "No Quotations Found" state, offering a clear-all-filters
+  /// button when filters are active.
   Widget _buildEmptyState(
       BuildContext context, QuotationViewProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -850,55 +753,10 @@ class QuotationKanbanView extends StatelessWidget {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark ? Colors.grey[600]! : AppStyle.primaryColor,
-                  width: 1.5,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final quotationProvider =
-                    Provider.of<QuotationViewProvider>(context, listen: false);
-                final mainState =
-                    context.findAncestorStateOfType<QuotationMainScreenState>();
-                final clientProvider =
-                    Provider.of<OdooClientManager>(context, listen: false);
-                mainState?.resetLocalFilterFlags();
-                quotationProvider.setGroupBy(GroupByOption.none);
-                quotationProvider.selectedFilters = [];
-                quotationProvider.clearCustomFilters();
-                await quotationProvider.getQuotationsAndReport(
-                  context: context,
-                  loading: true,
-                  session: clientProvider.currentsession,
-                  searchText: quotationProvider.searchController.text,
-                  isQuotation: false,
-                  isSale: false,
-                  isPipeline: true,
-                  showCreationDate: false,
-                  currentMonth: false,
-                  previousMonth: false,
-                  twoMonthsBefore: false,
-                  customFilterRules: null,
-                );
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
+          ? ClearAllFiltersButton(
+              onPressed: () => context
+                  .findAncestorStateOfType<QuotationMainScreenState>()
+                  ?.clearAllFilters(),
             )
           : null,
     );
@@ -918,7 +776,7 @@ class QuotationKanbanView extends StatelessWidget {
           lottie: 'assets/Error_404.json',
           title: 'Sale module is not installed',
           subtitle: 'Pull to refresh or tap retry after enable it',
-          isDark: false,
+          isDark: Theme.of(context).brightness == Brightness.dark,
           button: OutlinedButton(
             style: OutlinedButton.styleFrom(
               foregroundColor: AppStyle.primaryColor,
@@ -984,7 +842,7 @@ class QuotationKanbanView extends StatelessWidget {
                             SnackBar(
                               content: Text(
                                   'Quotation #$quotationId not found. It may have been deleted.'),
-                              backgroundColor: Colors.red,
+                              backgroundColor: StatusColors.statusRed,
                               behavior: SnackBarBehavior.floating,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
@@ -1050,8 +908,10 @@ class QuotationKanbanView extends StatelessWidget {
   }
 }
 
-/// Calendar view showing quotations (likely based on date_order or validity date)
+/// Calendar view that plots the loaded quotations through [MyCalendarView].
 class QuotationCalendarView extends StatelessWidget {
+  /// Pull-to-refresh callback; when `null` the view is not wrapped in a refresh
+  /// indicator.
   final Future<void> Function()? onRefresh;
 
   const QuotationCalendarView({super.key, this.onRefresh});
@@ -1086,8 +946,10 @@ class QuotationCalendarView extends StatelessWidget {
   }
 }
 
-/// Graph/analytics view for quotations — supports line, bar and pie charts
+/// Graph view of the per-group quotation totals, shown as a line or bar chart.
 class QuotationGraphView extends StatefulWidget {
+  /// Pull-to-refresh callback; when `null` the view is not wrapped in a refresh
+  /// indicator.
   final Future<void> Function()? onRefresh;
 
   const QuotationGraphView({
@@ -1099,7 +961,11 @@ class QuotationGraphView extends StatefulWidget {
   State<QuotationGraphView> createState() => _QuotationGraphViewState();
 }
 
+/// State for [QuotationGraphView]; renders the chart of the loaded quotations
+/// or an empty/error state.
 class _QuotationGraphViewState extends State<QuotationGraphView> {
+  /// Builds a centred animation with a [title], optional [subtitle] and
+  /// optional [button], used for empty and error states.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -1142,6 +1008,8 @@ class _QuotationGraphViewState extends State<QuotationGraphView> {
     );
   }
 
+  /// Builds the "No Quotations Found" state, offering a clear-all-filters
+  /// button when filters are active.
   Widget _buildEmptyState(
       BuildContext context, QuotationViewProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1154,55 +1022,10 @@ class _QuotationGraphViewState extends State<QuotationGraphView> {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark ? Colors.grey[600]! : AppStyle.primaryColor,
-                  width: 1.5,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final quotationProvider =
-                    Provider.of<QuotationViewProvider>(context, listen: false);
-                final mainState =
-                    context.findAncestorStateOfType<QuotationMainScreenState>();
-                final clientProvider =
-                    Provider.of<OdooClientManager>(context, listen: false);
-                mainState?.resetLocalFilterFlags();
-                quotationProvider.setGroupBy(GroupByOption.none);
-                quotationProvider.selectedFilters = [];
-                quotationProvider.clearCustomFilters();
-                await quotationProvider.getQuotationsAndReport(
-                  context: context,
-                  loading: true,
-                  session: clientProvider.currentsession,
-                  searchText: quotationProvider.searchController.text,
-                  isQuotation: false,
-                  isSale: false,
-                  isPipeline: true,
-                  showCreationDate: false,
-                  currentMonth: false,
-                  previousMonth: false,
-                  twoMonthsBefore: false,
-                  customFilterRules: null,
-                );
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
+          ? ClearAllFiltersButton(
+              onPressed: () => context
+                  .findAncestorStateOfType<QuotationMainScreenState>()
+                  ?.clearAllFilters(),
             )
           : null,
     );
@@ -1226,7 +1049,7 @@ class _QuotationGraphViewState extends State<QuotationGraphView> {
           lottie: 'assets/Error_404.json',
           title: 'Sale module is not installed',
           subtitle: 'Pull to refresh or tap retry after enable it',
-          isDark: false,
+          isDark: Theme.of(context).brightness == Brightness.dark,
           button: OutlinedButton(
             style: OutlinedButton.styleFrom(
               foregroundColor: AppStyle.primaryColor,
@@ -1315,7 +1138,7 @@ class _QuotationGraphViewState extends State<QuotationGraphView> {
     });
   }
 
-  /// Returns the correct chart widget based on specific index
+  /// Returns the line or bar chart selected by [QuotationViewProvider.graphViewIndex].
   Widget _buildGraph(QuotationViewProvider provider) {
     switch (provider.graphViewIndex) {
       case 0:

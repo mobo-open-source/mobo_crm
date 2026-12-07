@@ -27,6 +27,7 @@ class MailActivityItem {
     this.resId,
   });
 
+  /// Id of the `mail.activity` record; 0 when the row carried none.
   final int id;
 
   /// Best available heading: document name, else summary, else type name.
@@ -50,10 +51,14 @@ class MailActivityItem {
   /// `overdue`, `today`, `planned`, `done`, or `none` when there is no due date.
   final String state;
 
+  /// Display name of the assigned user, or `Unassigned`.
   final String assignedTo;
+  /// Technical model of the linked document (`res_model`), or null when unlinked.
   final String? resModel;
+  /// Id of the linked document (`res_id`), or null when unlinked.
   final int? resId;
 
+  /// Values of the server-computed `state` field that are used as is.
   static const Set<String> _serverStates = {
     'overdue',
     'today',
@@ -150,8 +155,6 @@ class MailActivityItem {
     }
   }
 
-  // ── helpers ──────────────────────────────────────────────────────────────
-
   /// Text, or null for `null`, `false`, `"false"`, `"null"` and blanks.
   static String? _text(dynamic value) {
     if (value == null || value is bool) return null;
@@ -167,6 +170,7 @@ class MailActivityItem {
     return null;
   }
 
+  /// Parses the date part of a `date_deadline` value, or returns null when missing or invalid.
   static DateTime? _date(dynamic value) {
     final text = _text(value);
     if (text == null) return null;
@@ -174,6 +178,7 @@ class MailActivityItem {
     return DateTime.tryParse(text.length >= 10 ? text.substring(0, 10) : text);
   }
 
+  /// Derives `none`, `today`, `overdue` or `planned` by comparing [deadline] with [now] by calendar day.
   static String _stateFromDeadline(DateTime? deadline, DateTime now) {
     if (deadline == null) return 'none';
     final due = DateTime.utc(deadline.year, deadline.month, deadline.day);
@@ -208,11 +213,13 @@ class MailActivityItem {
 class MailActivityList {
   const MailActivityList({required this.items, this.fromCache = false});
 
+  /// The activities of the group, in the order Odoo returned them.
   final List<MailActivityItem> items;
 
   /// True when the server could not be reached and the saved copy is shown.
   final bool fromCache;
 
+  /// Returns how many [items] have the given [state].
   int countWhere(String state) =>
       items.where((item) => item.state == state).length;
 }

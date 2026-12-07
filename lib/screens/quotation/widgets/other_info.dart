@@ -17,6 +17,7 @@ import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart
 import 'package:provider/provider.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../utils/app_theme.dart';
 
 /// A screen widget that displays and manages additional information for a quotation.
 ///
@@ -24,9 +25,11 @@ import '../../../core/company/session/company_session_manager.dart';
 /// various optional and metadata fields associated with a quotation, including sales,
 /// invoicing, shipping, and tracking information.
 ///
-/// This widget supports both editable and read-only modes based on the [QuotationFormProvider.isEdit]
+/// This widget supports both editable and read-only modes based on the
+/// [QuotationFormProvider.isEdit]
 /// and [QuotationFormProvider.isAbsorbed] flags. It integrates with multiple providers to
-/// fetch dynamic data such as salespersons, sales teams, fiscal positions, journals, campaigns,
+/// fetch dynamic data such as salespersons, sales teams, fiscal positions,
+/// journals, campaigns,
 /// sources, mediums, and tags.
 ///
 /// The widget leverages custom reusable components such as:
@@ -76,15 +79,18 @@ import '../../../core/company/session/company_session_manager.dart';
 ///   asynchronously using provider methods.
 /// - Provides fallback display values ("None") when no data is available.
 class OtherInfoScreen extends StatefulWidget {
+  /// Optional callback intended to report edits to the parent; it is not
+  /// currently invoked.
   final VoidCallback? onFormChanged;
 
-  /// Creates an instance of [OtherInfoScreen].
   const OtherInfoScreen({super.key, this.onFormChanged});
 
   @override
   State<OtherInfoScreen> createState() => _OtherInfoScreenState();
 }
 
+/// State for [OtherInfoScreen]; builds the sales, delivery, invoicing and
+/// tracking sections of the quotation form.
 class _OtherInfoScreenState extends State<OtherInfoScreen> {
   @override
   Widget build(BuildContext context) {
@@ -128,7 +134,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
             ),
             Divider(
               height: 1,
-              color: Colors.grey[200],
+              color: isDark ? Colors.grey[700] : Colors.grey[200],
               indent: 16,
               endIndent: 16,
             ),
@@ -196,8 +202,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                                   teamid: null,
                                   teamName: ''),
                             )
-                                ?.name ??
-                                'None'
+                                .name
                                 : 'None',
                             style: TextStyle(
                               color: isDark ? Colors.white : Colors.black,
@@ -427,19 +432,12 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                                   return Container(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 10, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFCE7EE),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: const Color(0xFFC03355).withValues(alpha: 0.35),
-                                        width: 1,
-                                      ),
-                                    ),
+                                    decoration: AppTheme.tagDecoration(isDark),
                                     child: Text(
                                       tag.name,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
-                                        color: Color(0xFFC03355),
+                                        color: AppTheme.tagForeground(isDark),
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
@@ -887,9 +885,6 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                       ],
                     ),
                   ],
-                  SizedBox(
-                    height: 20,
-                  ),
                 ],
               ),
             ),

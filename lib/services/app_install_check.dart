@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/company/session/company_session_manager.dart';
@@ -10,6 +9,7 @@ import '../../core/company/session/company_session_manager.dart';
 /// Distinguishing this from a plain `false` return lets callers show an
 /// "Access Denied" message instead of a misleading "Module Missing" one.
 class ModuleAccessDeniedException implements Exception {
+  /// The underlying error that was classified as an access failure.
   final Object cause;
   ModuleAccessDeniedException(this.cause);
 
@@ -17,6 +17,10 @@ class ModuleAccessDeniedException implements Exception {
   String toString() => 'ModuleAccessDeniedException: $cause';
 }
 
+/// Whether [error] looks like an Odoo access-rights failure.
+///
+/// Matches the error text against the usual `AccessError` wordings, since the
+/// RPC layer surfaces them only as strings.
 bool _looksLikeAccessError(Object error) {
   final message = error.toString().toLowerCase();
   return message.contains('accesserror') ||
@@ -46,9 +50,9 @@ bool _looksLikeMissingModel(Object error) {
 /// Uses RPC calls via CompanySessionManager to check module availability.
 /// Includes fallback model checks to verify general API accessibility.
 class AppInstallCheck {
-  /// Raw text of the last failure seen by [isModuleInstalled], kept only
-  /// for on-screen diagnostics while we track down why the wrong dialog
-  /// keeps appearing on some servers. Remove once root-caused.
+  /// Raw text of the most recent failure seen by [isModuleInstalled].
+  ///
+  /// Null until a check has failed. Intended for diagnostics shown on screen.
   static String? lastModuleCheckDebug;
 
   /// Checks whether a specific Odoo module is installed.
@@ -71,7 +75,6 @@ class AppInstallCheck {
   /// read it, which is a different problem than a missing module.
   Future<bool> isModuleInstalled(String moduleName) async {
     try {
-      /// Primary check using module registry
       final count = await CompanySessionManager.callKwWithCompany({
         'model': 'ir.module.module',
         'method': 'search_count',
@@ -85,7 +88,6 @@ class AppInstallCheck {
       });
       return (count ?? 0) > 0;
     } catch (e) {
-      debugPrint('[isModuleInstalled:$moduleName] ir.module.module check failed: $e');
       lastModuleCheckDebug = 'primary(ir.module.module): $e';
       try {
         final Map<String, String> moduleToModel = {
@@ -105,19 +107,15 @@ class AppInstallCheck {
         });
         return true;
       } catch (fallbackError) {
-        debugPrint('[isModuleInstalled:$moduleName] fallback model check failed: $fallbackError');
         lastModuleCheckDebug = 'fallback(model check): $fallbackError';
         if (_looksLikeAccessError(fallbackError)) {
-          debugPrint('[isModuleInstalled:$moduleName] classified as access error');
           throw ModuleAccessDeniedException(fallbackError);
         }
         if (_looksLikeMissingModel(fallbackError)) {
-          debugPrint('[isModuleInstalled:$moduleName] classified as genuinely missing module');
           return false;
         }
         // Session expiry, network drops and HTML error pages say nothing
         // about the module, so don't report it as missing.
-        debugPrint('[isModuleInstalled:$moduleName] check failed, not treated as missing');
         rethrow;
       }
     }
@@ -149,6 +147,10 @@ class AppInstallCheck {
     return null;
   }
 
+  /// Whether the signed-in user belongs to the Sales access group.
+  ///
+  /// Calls `res.users.has_group`, whose argument list differs between Odoo 17 and
+  /// Odoo 18 and later. Returns false for any answer other than `true`.
   Future<bool> _userHasSalesAccess() async {
     final prefs = await SharedPreferences.getInstance();
     final int userId = prefs.getInt('userId') ?? 0;

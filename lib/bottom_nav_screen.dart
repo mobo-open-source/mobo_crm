@@ -31,6 +31,7 @@ import 'utils/globals.dart';
 /// * Refreshes data when tapping on already selected tab
 /// * Custom back button behavior: returns to Pipeline tab instead of popping screen
 class HomeScreen extends StatefulWidget {
+  /// Whether to load the dashboard data on mount; `true` right after a fresh login.
   final bool loadInit;
 
   const HomeScreen({super.key, this.loadInit = false});
@@ -40,9 +41,13 @@ class HomeScreen extends StatefulWidget {
   _HomeScreenState createState() => _HomeScreenState();
 }
 
+/// State of [HomeScreen]: tracks the selected tab and wires the bottom bar to each tab's refresh.
 class _HomeScreenState extends State<HomeScreen> {
+  /// Index of the visible tab in [_screens]; 0 is the Pipeline tab.
   int _selectedIndex = 0;
+  /// Unused flag; nothing reads or writes it.
   bool firstTap = false;
+  /// Tab bodies in bottom-bar order: Pipeline, Leads, Quotations, Customers, Activities.
   final List<Widget> _screens = [
     OpportunityMainScreen(),
     LeadMainScreen(),
@@ -232,6 +237,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// Builds a bottom-bar icon that is brand-coloured when tab [index] is selected and grey otherwise.
   Widget _buildHugeIcon(IconData iconData, int index) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
@@ -245,6 +251,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Shows a non-dismissible dialog telling a portal user that the app is not available to them.
   void _showAccessDeniedDialog(BuildContext context) {
     showDialog(
       context: context,

@@ -26,62 +26,106 @@ part 'lead_form_data_model.g.dart';
 class LeadFormDataModel {
   LeadFormDataModel();
 
+  /// Local Isar auto-increment primary key.
   Id id = Isar.autoIncrement;
 
+  /// Odoo `crm.lead` record id (`id`).
   int? leadId;
+  /// Lead or opportunity name (`name`).
   String? name;
+  /// Record type (`type`): `lead` or `opportunity`.
   String? type;
+  /// Phone number (`phone`).
   String? phone;
+  /// Mobile number; not populated by [LeadFormDataModel.fromJson].
   String? mobile;
+  /// Contact email address (`email_from`).
   String? emailFrom;
+  /// City (`city`).
   String? city;
+  /// Street address (`street`).
   String? street;
+  /// Postal code (`zip`).
   String? zip;
+  /// Website (`website`).
   String? website;
+  /// Contact person name (`contact_name`).
   String? contactName;
+  /// Contact job position (`function`).
   String? jobPosition;
+  /// Internal notes (`description`).
   String? description;
+  /// Referral text (`referred`).
   String? referred;
+  /// Expected revenue (`expected_revenue`).
   double? expectedRevenue;
+  /// Success probability in percent (`probability`).
   double? probability;
 
+  /// Ids of the tags (`tag_ids`) on the record.
   List<int> tagIds = [];
 
+  /// Id of the salesperson, taken from `user_id`.
   int? userId;
+  /// Display name of the salesperson, taken from `user_id`.
   String? userName;
 
+  /// Id of the customer, taken from `partner_id`.
   int? partnerId;
+  /// Display name of the customer, taken from `partner_id`.
   String? partnerName;
 
+  /// Id of the pipeline stage, taken from `stage_id`.
   int? stageId;
+  /// Display name of the pipeline stage, taken from `stage_id`.
   String? stageName;
 
+  /// Id of the sales team, taken from `team_id`.
   int? teamId;
+  /// Display name of the sales team, taken from `team_id`.
   String? teamName;
 
+  /// Id of the marketing campaign, taken from `campaign_id`.
   int? campaignId;
+  /// Display name of the marketing campaign, taken from `campaign_id`.
   String? campaignName;
 
+  /// Id of the marketing medium, taken from `medium_id`.
   int? mediumId;
+  /// Display name of the marketing medium, taken from `medium_id`.
   String? mediumName;
 
+  /// Id of the marketing source, taken from `source_id`.
   int? sourceId;
+  /// Display name of the marketing source, taken from `source_id`.
   String? sourceName;
 
+  /// Id of the country, taken from `country_id`.
   int? countryId;
+  /// Display name of the country, taken from `country_id`.
   String? countryName;
 
+  /// Id of the state, taken from `state_id`.
   int? stateId;
+  /// Display name of the state, taken from `state_id`.
   String? stateName;
 
+  /// Id of the company, taken from `company_id`.
   int? companyId;
+  /// Display name of the company, taken from `company_id`.
   String? companyName;
 
+  /// Date the record was assigned (`date_open`), as sent by Odoo.
   String? dateOpen;
+  /// Date the record was closed (`date_closed`), as sent by Odoo.
   String? dateClosed;
+  /// Expected closing date (`date_deadline`), as sent by Odoo.
   String? deadline;
+  /// Days to assign (`day_open`), kept as text.
   String? dayOpen;
+  /// Days to close (`day_close`), kept as text.
   String? dayClose;
+  /// Whether the record is active; `false` for an archived record.
   bool? active;
 
   /// Creates a [LeadFormDataModel] instance from a JSON map
@@ -138,37 +182,37 @@ class LeadFormDataModel {
       ..active = json['active'] == true;
   }
 
-  /// Safely converts a dynamic value to a trimmed String.
+  /// Returns [val] trimmed when it is a non-blank string, otherwise `null`.
   static String? _asString(dynamic val) {
     if (val is String && val.trim().isNotEmpty) return val.trim();
     return null;
   }
 
-  /// Safely converts a dynamic value to int.
+  /// Returns [val] when it is an `int`, otherwise `null`.
   static int? _asInt(dynamic val) {
     if (val is int) return val;
     return null;
   }
 
-  /// Safely converts numeric values to double.
+  /// Returns [val] as a `double` when it is numeric, otherwise `null`.
   static double? _asDouble(dynamic val) {
     if (val is num) return val.toDouble();
     return null;
   }
 
-  /// Extracts list of integer IDs from many2many field.
+  /// Returns the integer ids of a many2many [val], or an empty list when it is not a list.
   static List<int> _getIdList(dynamic val) {
     if (val is List) return val.whereType<int>().toList();
     return [];
   }
 
-  /// Extracts ID from many2one field format: [id, name].
+  /// Returns the id of a many2one [val] in Odoo's `[id, name]` form, or `null` when unset.
   static int? _getId(dynamic val) {
     if (val is List && val.isNotEmpty && val[0] is int) return val[0];
     return null;
   }
 
-  /// Extracts name from many2one field format: [id, name].
+  /// Returns the trimmed display name of a many2one [val] in `[id, name]` form, or `null` when unset.
   static String? _getName(dynamic val) {
     if (val is List && val.length > 1 && val[1] is String) {
       return val[1].trim();

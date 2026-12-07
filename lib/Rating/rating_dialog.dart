@@ -18,22 +18,25 @@ import '../utils/globals.dart';
 /// The dialog includes:
 /// - A star rating bar (1–5 stars)
 /// - An optional comment field (visible for ratings below 4)
-/// - Continue button with rating display
-/// - "Never Ask Again" and "Ask Me Later" actions
+/// - A "Submit" button that routes to the good or bad review callback
+/// - A "Skip for Now" action that postpones the prompt for 30 days
 ///
 /// Use [CustomRatingDialog.show] to display the dialog.
 class CustomRatingDialog extends StatefulWidget {
+  /// Called with the star rating and comment when the user submits 4 stars or more.
   final Function(double, String) onGoodReview;
+
+  /// Called with the star rating and comment when the user submits fewer than 4 stars.
   final Function(double, String) onBadReview;
 
   const CustomRatingDialog({
-    Key? key,
+    super.key,
     required this.onGoodReview,
     required this.onBadReview,
-  }) : super(key: key);
+  });
 
   @override
-  _CustomRatingDialogState createState() => _CustomRatingDialogState();
+  State<CustomRatingDialog> createState() => _CustomRatingDialogState();
 
   /// Displays the [CustomRatingDialog].
   ///
@@ -80,13 +83,15 @@ class CustomRatingDialog extends StatefulWidget {
 /// - Triggers:
 ///     • [widget.onGoodReview] when rating ≥ 4
 ///     • [widget.onBadReview] when rating < 4
-/// - Provides footer actions:
-///     • "Never Ask Again" to permanently disable future prompts.
-///     • "Ask Me Later" to postpone the review request.
+/// - Provides a "Skip for Now" action that postpones the review request for
+///   30 days.
 ///
 /// Properly disposes the [_commentController] to prevent memory leaks.
 class _CustomRatingDialogState extends State<CustomRatingDialog> {
+  /// Currently selected star rating, from 1 to 5; starts at 5.
   double _rating = 5.0;
+
+  /// Controller for the optional feedback comment, shown only below 4 stars.
   final TextEditingController _commentController = TextEditingController();
 
   @override
@@ -98,7 +103,6 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = AppStyle.primaryColor;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
@@ -188,8 +192,9 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: () async {
+                final navigator = Navigator.of(context);
                 await ReviewService().postponeReview(const Duration(days: 30));
-                Navigator.pop(context);
+                navigator.pop();
               },
               child: Text(
                 'Skip for Now',

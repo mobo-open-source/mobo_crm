@@ -12,7 +12,6 @@ import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:mobo_crm/utils/app_theme.dart';
-import 'package:mobo_crm/utils/snackbar.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
@@ -56,8 +55,11 @@ class ContactInFormmationWidget extends StatefulWidget {
       _ContactInFormmationWidgetState();
 }
 
+/// State for [ContactInFormmationWidget]: holds the country list loaded from Odoo and builds the contact information form.
 class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
+  /// Whether the `res.country` list is currently being fetched by [fetchCountries].
   bool isCountryLoading = false;
+  /// Countries fetched from `res.country`, used as the options of the country dropdown.
   List<Country> countryList = [];
 
   /// Fetches available countries from Odoo.
@@ -77,7 +79,7 @@ class _ContactInFormmationWidgetState extends State<ContactInFormmationWidget> {
   /// - Safe state updates
   ///
   /// Note:
-  /// - Errors are silently ignored (consider logging for debugging).
+  /// - Errors are silently ignored.
   Future<void> fetchCountries(OdooClientManager clientprovider) async {
     try {
       setState(() => isCountryLoading = true);

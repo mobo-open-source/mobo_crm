@@ -10,7 +10,7 @@ import '../bottomsheet_lost.dart';
 ///   - 'kwargs'
 ///
 /// Returns:
-/// - Future<dynamic> representing the RPC response.
+/// - `Future<dynamic>` representing the RPC response.
 ///
 /// This abstraction allows:
 /// - Easier unit testing (mocking RPC calls)

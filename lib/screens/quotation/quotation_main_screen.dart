@@ -7,6 +7,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:mobo_crm/global_methods/bottom_sheets/filter_design_bottomsheet.dart';
+import 'package:mobo_crm/global_methods/widgets/pagination_controls.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/searchfield_widget.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/global_methods/widgets/group_by_dropdown.dart';
@@ -25,6 +26,7 @@ import '../../core/company/providers/company_provider.dart';
 import '../../core/company/session/company_session_manager.dart';
 import '../../core/company/widgets/company_selector_widget.dart';
 import '../../services/storage_service.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import '../../utils/snackbar.dart';
 import '../others/configuration_screen.dart';
@@ -38,6 +40,7 @@ import '../others/configuration_screen.dart';
 /// - Floating action button to create a new quotation (if Sale module installed).
 /// - Integration with multiple companies and user profile.
 class QuotationMainScreen extends StatefulWidget {
+  /// Whether this screen loads the quotation data itself when it opens.
   final bool isCustom;
 
   const QuotationMainScreen({super.key, this.isCustom = true});
@@ -46,25 +49,59 @@ class QuotationMainScreen extends StatefulWidget {
   State<QuotationMainScreen> createState() => QuotationMainScreenState();
 }
 
+/// Debounce timer for the search field; each keystroke restarts it so the
+/// server query runs once typing pauses.
 Timer? _debounce;
+/// Whether the "My Quotations" filter is selected; this is the default.
 bool isMyquotation = true;
+/// Whether the "Quotations" (draft or sent) filter is selected.
 bool isQuotation = false;
+/// Whether the "Sales Orders" filter is selected.
 bool isSale = false;
+/// Filter flag that is only ever reset to `false` by
+/// [QuotationMainScreenState.resetLocalFilterFlags]; no filter sets it.
 bool isSalesOrder = false;
+/// Filter flag that is only ever reset to `false` by
+/// [QuotationMainScreenState.resetLocalFilterFlags]; no filter sets it.
 bool isLocked = false;
+/// Filter flag that is only ever reset to `false` by
+/// [QuotationMainScreenState.resetLocalFilterFlags]; no filter sets it.
 bool isCancelled = false;
+/// Flag that is only ever reset to `false` by
+/// [QuotationMainScreenState.resetLocalFilterFlags]; the creation-date filters
+/// use the month flags below.
 bool showCreationDate = false;
+/// Whether the "This Month" creation-date filter is selected.
 bool currentMonthBool = false;
+/// Whether the "Previous Month" creation-date filter is selected.
 bool previousMonthBool = false;
+/// Whether the "Two Months Ago" creation-date filter is selected.
 bool twoMonthsBefore = false;
+/// Label of the selected creation-date range: `This Month`, `Previous Month`,
+/// `Two Months Ago` or `All`.
 String selectedDateFilter = 'All';
+
+/// Whether a filter, custom filter, group-by or search narrows the quotation
+/// list, so its empty state offers "Clear All Filters".
+bool isQuotationListNarrowed(QuotationViewProvider provider) =>
+    provider.selectedFilters.isNotEmpty ||
+    provider.hasCustomFilters ||
+    provider.currentGroupBy != GroupByOption.none ||
+    provider.searchController.text.trim().isNotEmpty;
 
 /// Holds the state for [QuotationMainScreen].
 ///
 /// Manages UI state, filters, search, group by options, and interactions with
 /// `QuotationViewProvider` and `QuotationFormProvider`.
 class QuotationMainScreenState extends State<QuotationMainScreen> {
+  /// Index of the active view (list, kanban, calendar, graph, activity) in
+  /// [QuotationMainScreenState.widgets].
   int _selectedIndex = 0;
+
+  /// Position of the Graph view in [widgets] and the view selector.
+  static const int _graphTabIndex = 3;
+  /// Subscription to `CompanyRefreshBus`; reloads the quotations when the
+  /// active company changes.
   late final StreamSubscription _companySub;
 
   @override
@@ -117,6 +154,36 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
       twoMonthsBefore = false;
       selectedDateFilter = 'All';
     });
+  }
+
+  /// Clears the filters, group-by and search and reloads the quotations: the
+  /// "Clear All Filters" action of the views' empty states.
+  Future<void> clearAllFilters() async {
+    final quotationProvider =
+        Provider.of<QuotationViewProvider>(context, listen: false);
+    final clientProvider =
+        Provider.of<OdooClientManager>(context, listen: false);
+
+    // A search still waiting out its debounce would re-apply the old text.
+    _debounce?.cancel();
+    resetLocalFilterFlags();
+    quotationProvider.setGroupBy(GroupByOption.none);
+    quotationProvider.selectedFilters = [];
+    quotationProvider.clearCustomFilters();
+    quotationProvider.searchController.clear();
+    await quotationProvider.getQuotationsAndReport(
+      context: context,
+      loading: true,
+      session: clientProvider.currentsession,
+      isQuotation: false,
+      isSale: false,
+      isPipeline: true,
+      showCreationDate: false,
+      currentMonth: false,
+      previousMonth: false,
+      twoMonthsBefore: false,
+      customFilterRules: null,
+    );
   }
 
   @override
@@ -629,16 +696,17 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
         Provider.of<OdooClientManager>(context, listen: false);
 
     if (clientProvider.client != null) {
-      /// Both providers keep an independent isSaleInstalled flag — re-check
-      /// both on refresh, since the views gate on QuotationFormProvider's
-      /// flag while only QuotationViewProvider's data actually gets
-      /// re-fetched below.
+      // Both providers keep an independent isSaleInstalled flag — re-check
+      // both on refresh, since the views gate on QuotationFormProvider's
+      // flag while only QuotationViewProvider's data actually gets
+      // re-fetched below.
       await quotationFormProvider
           .checkSaleModuleInstallation(clientProvider.client!);
       await quotationProvider
           .checkSaleModuleInstallation(clientProvider.client!);
     }
 
+    if (!mounted) return;
     await quotationProvider.getQuotationsAndReport(
       loading: true,
       context: context,
@@ -677,6 +745,8 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     Icons.access_time,
   ];
 
+  /// Entries of the view selector in the same order as [widgets]: icon, label
+  /// and, for the list view, an optional SVG asset.
   List<Map<String, dynamic>> items = [
     {'icon': Icons.menu, 'label': 'List', 'assetUrl': 'assets/list.svg'},
     {
@@ -684,7 +754,8 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
       'label': 'Kanban',
     },
     {
-      'icon': Icons.calendar_month,
+      // The calendar-with-dots glyph the activity icon uses on the cards.
+      'icon': HugeIcons.strokeRoundedCalendar03,
       'label': 'Calendar',
     },
     {
@@ -697,6 +768,8 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     },
   ];
 
+  /// Returns the base64 avatar of the signed-in account from the stored account
+  /// list, or `null` when none is stored.
   Future<String?> getCurrentUserImage() async {
     final prefs = await SharedPreferences.getInstance();
     final userId = prefs.getInt('userId') ?? 0;
@@ -704,8 +777,6 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     final accounts = await storage.getAccounts();
 
     final currentUserId = userId;
-
-    if (currentUserId == null) return null;
 
     final currentAccount = accounts.firstWhere(
       (acc) => acc['userId'] == currentUserId,
@@ -715,13 +786,34 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     return currentAccount['image'];
   }
 
+  /// Whether the base64 string [base64String] decodes to SVG markup rather than
+  /// a raster image.
   bool isSvgBytes(String base64String) {
     final bytes = base64Decode(base64String);
     final content = String.fromCharCodes(bytes);
     return content.contains('<svg');
   }
 
-  /// Builds top pagination bar for grouped quotation list
+  /// The row under the search bar on the Graph tab: the measure, the view
+  /// selector and the line / bar switch. Paging and filter pills have no
+  /// meaning for a chart of every quotation.
+  Widget _buildGraphToolbar(QuotationViewProvider provider) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Flexible(child: _buildMeasureDropdown(provider)),
+          const Spacer(),
+          _buildViewSelector(provider),
+          const SizedBox(width: 8),
+          _buildGraphTypeToggles(provider),
+        ],
+      ),
+    );
+  }
+
+  /// The bar above the views: filter and group-by pills on the left, the view
+  /// selector and pagination on the right.
   Widget _buildTopPaginationBar(
       QuotationViewProvider provider, OdooClientManager odooInitProvider) {
     if (!provider.isLoading &&
@@ -730,182 +822,36 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
       return const SizedBox.shrink();
     }
 
+    final isGrouped = provider.currentGroupBy != GroupByOption.none;
+    final recordCount = isGrouped
+        ? provider.groupedQuotations.keys.length
+        : provider.totalCount;
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         children: [
           Expanded(
-            child: Builder(
-              builder: (context) {
-                final activeFilters = provider.selectedFilters;
-                final hasGroupBy =
-                    provider.currentGroupBy != GroupByOption.none;
-                final bool hasAnyActiveFilter = activeFilters.isNotEmpty ||
-                    provider.isDefaultPipelineFilterActive ||
-                    provider.hasCustomFilters;
-
-                if (!hasAnyActiveFilter && !hasGroupBy) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
-                    child: Text(
-                      "No filters applied",
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? Colors.grey[400]
-                            : Colors.grey[700],
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  );
-                }
-
-                List<Widget> chips = [];
-
-                if (activeFilters.isEmpty &&
-                    provider.isDefaultPipelineFilterActive) {
-                  chips.add(
-                    ActiveFiltersBadge(count: 1),
-                  );
-                }
-
-                if (activeFilters.isNotEmpty) {
-                  chips.add(
-                    ActiveFiltersBadge(count: activeFilters.length),
-                  );
-                }
-
-                if (hasGroupBy) {
-                  String groupName =
-                      provider.currentGroupBy.toString().split('.').last;
-                  groupName =
-                      groupName[0].toUpperCase() + groupName.substring(1);
-
-                  final displayNames = {
-                    'stage': 'Stage',
-                    'salesperson': 'Salesperson',
-                    'team': 'Team',
-                    'priority': 'Priority',
-                    'partner': 'Customer',
-                    'country': 'Country',
-                    'createDate': 'Creation Date',
-                    'expectedRevenue': 'Expected Revenue',
-                    'probability': 'Probability',
-                  };
-
-                  groupName =
-                      displayNames[groupName.toLowerCase()] ?? groupName;
-
-                  chips.add(
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: HugeIcons.strokeRoundedLayer,
-                            size: 14,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 5),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 50),
-                            child: Text(
-                              groupName,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: chips
-                        .expand((c) => [c, const SizedBox(width: 8)])
-                        .toList()
-                      ..removeLast(),
-                  ),
-                );
-              },
+            child: FilterStatusPills(
+              filterCount: _activeFilterCount(provider),
+              groupByLabel:
+                  isGrouped ? _groupByLabel(provider.currentGroupBy) : null,
             ),
           ),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               _buildViewSelector(provider),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.grey[900]
-                      : Colors.grey[100],
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? Colors.grey[700]!
-                          : Colors.grey[300]!,
-                      width: 1),
-                ),
-                child: Text(
-                  "${provider.startRecord}-${provider.endRecord} / ${provider.currentGroupBy == GroupByOption.none ? provider.totalCount : provider.groupedQuotations.keys.length}",
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white
-                          : Colors.black87),
-                ),
+              PaginationControls(
+                rangeText:
+                    "${provider.startRecord}-${provider.endRecord} / $recordCount",
+                totalCount: recordCount,
+                hasPrevious: provider.hasPreviousPage,
+                hasNext: provider.hasNextPage,
+                showArrows: provider.totalPages > 1,
+                onPrevious: () => _goToPreviousPage(provider, odooInitProvider),
+                onNext: () => _goToNextPage(provider, odooInitProvider),
               ),
-              if (provider.totalPages > 1) ...[
-                InkWell(
-                  onTap: provider.hasPreviousPage
-                      ? () => _goToPreviousPage(provider, odooInitProvider)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8.0, horizontal: 4.0),
-                    child: Icon(
-                      HugeIcons.strokeRoundedArrowLeft01,
-                      size: 20,
-                      color: provider.hasPreviousPage
-                          ? Colors.grey[700]
-                          : Colors.grey[400],
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: provider.hasNextPage
-                      ? () => _goToNextPage(provider, odooInitProvider)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8.0, horizontal: 4.0),
-                    child: Icon(
-                      HugeIcons.strokeRoundedArrowRight01,
-                      size: 20,
-                      color: provider.hasNextPage
-                          ? Colors.grey[700]
-                          : Colors.grey[400],
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ],
@@ -913,7 +859,39 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     );
   }
 
-  /// Go to next pagination page
+  /// The count on the "Active" pill: the applied quotation-type and date
+  /// filters, otherwise 1 for the default "My Quotations" filter or for
+  /// custom filters applied on their own.
+  int _activeFilterCount(QuotationViewProvider provider) {
+    if (provider.selectedFilters.isNotEmpty) {
+      return provider.selectedFilters.length;
+    }
+    if (provider.isDefaultPipelineFilterActive || provider.hasCustomFilters) {
+      return 1;
+    }
+    return 0;
+  }
+
+  /// The group-by field's name on the group pill.
+  ///
+  /// Quotations have no priority: [GroupByOption.priority] is the "Invoice
+  /// Status" grouping here (the provider groups it by `invoice_status`).
+  String _groupByLabel(GroupByOption option) {
+    const displayNames = {
+      'stage': 'Stage',
+      'salesperson': 'Salesperson',
+      'team': 'Team',
+      'priority': 'Invoice Status',
+      'partner': 'Customer',
+      'country': 'Country',
+      'createDate': 'Creation Date',
+      'expectedRevenue': 'Expected Revenue',
+      'probability': 'Probability',
+    };
+    return displayNames[option.name] ?? option.label;
+  }
+
+  /// Loads the next page of quotations, keeping the current filters.
   Future<void> _goToNextPage(QuotationViewProvider provider,
       OdooClientManager odooInitProvider) async {
     await provider.goToNextPage(
@@ -925,7 +903,7 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     );
   }
 
-  /// Go to previous pagination page
+  /// Loads the previous page of quotations, keeping the current filters.
   Future<void> _goToPreviousPage(QuotationViewProvider provider,
       OdooClientManager odooInitProvider) async {
     await provider.goToPreviousPage(
@@ -937,6 +915,8 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     );
   }
 
+  /// Builds the dropdown that switches between the list, kanban, calendar,
+  /// graph and activity views.
   Widget _buildViewSelector(QuotationViewProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -958,7 +938,6 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
         child: DropdownButton2<int>(
           value: _selectedIndex,
 
-          /// ✅ THIS replaces buttonStyleData
           customButton: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -995,7 +974,6 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
             }
           },
 
-          /// ✅ Dropdown styling
           dropdownStyleData: DropdownStyleData(
             maxHeight: 250,
             width: 160,
@@ -1008,7 +986,6 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
             ),
           ),
 
-          /// ✅ Items
           items: items.asMap().entries.map((entry) {
             final isSelected = _selectedIndex == entry.key;
 
@@ -1052,91 +1029,8 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     );
   }
 
-  Widget _buildPaginationControls(
-      QuotationViewProvider provider, OdooClientManager clientprovider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: isDark ? Colors.grey[900] : Colors.grey[100],
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isDark ? Colors.grey[700]! : Colors.grey[300]!,
-                width: 1,
-              ),
-            ),
-            child: Text(
-              "${provider.startRecord}-${provider.endRecord}/${provider.totalCount}",
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-          ),
-        ),
-        if (provider.totalPages > 1) ...[
-          const SizedBox(width: 2),
-          InkWell(
-            onTap: provider.hasPreviousPage
-                ? () => provider.getQuotationsAndReport(
-                      context: context,
-                      searchText: provider.searchController.text,
-                      isQuotation: isQuotation,
-                      isSale: isSale,
-                      isPipeline: isMyquotation,
-                      showCreationDate: showCreationDate,
-                      currentMonth: currentMonthBool,
-                      previousMonth: previousMonthBool,
-                      twoMonthsBefore: twoMonthsBefore,
-                      session: clientprovider.currentsession!,
-                      resetPagination: false,
-                    )
-                : null,
-            child: Icon(
-              HugeIcons.strokeRoundedArrowLeft01,
-              size: 18,
-              color: provider.hasPreviousPage
-                  ? (isDark ? Colors.white : Colors.grey[700])
-                  : Colors.grey[400],
-            ),
-          ),
-          const SizedBox(width: 2),
-          InkWell(
-            onTap: provider.hasNextPage
-                ? () => provider.getQuotationsAndReport(
-                      context: context,
-                      searchText: provider.searchController.text,
-                      isQuotation: isQuotation,
-                      isSale: isSale,
-                      isPipeline: isMyquotation,
-                      showCreationDate: showCreationDate,
-                      currentMonth: currentMonthBool,
-                      previousMonth: previousMonthBool,
-                      twoMonthsBefore: twoMonthsBefore,
-                      session: clientprovider.currentsession!,
-                      resetPagination: false,
-                      loading: true,
-                    )
-                : null,
-            child: Icon(
-              HugeIcons.strokeRoundedArrowRight01,
-              size: 18,
-              color: provider.hasNextPage
-                  ? (isDark ? Colors.white : Colors.grey[700])
-                  : Colors.grey[400],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
+  /// Builds the dropdown that picks the quantity plotted on the graph (count,
+  /// tax, total and so on).
   Widget _buildMeasureDropdown(QuotationViewProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -1207,9 +1101,8 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     );
   }
 
+  /// Builds the pair of buttons that switch the graph between line and bar charts.
   Widget _buildGraphTypeToggles(QuotationViewProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1228,6 +1121,7 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
     );
   }
 
+  /// Builds one square icon button of the graph-type switch, inverted when [selected].
   Widget _buildToggleIcon({
     required IconData icon,
     required bool selected,
@@ -1274,7 +1168,8 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
           backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF212121) : const Color(0xFFFAFAFA),
           floatingActionButton: (quotationformprovider.isSaleInstalled)
               ? FloatingActionButton(
-                  backgroundColor: Theme.of(context).primaryColor,
+                  backgroundColor: AppTheme.primaryColor,
+                  elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -1347,7 +1242,7 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
                           builder: (context) => const ConfigurationScreen(),
                         ),
                       ).then((_) async {
-                        if (!mounted) return;
+                        if (!mounted || !context.mounted) return;
                         await Provider.of<OdooClientManager>(context,
                                 listen: false)
                             .updateUserImage();
@@ -1458,7 +1353,9 @@ class QuotationMainScreenState extends State<QuotationMainScreen> {
                   right: 16.0,
                   bottom: 16.0,
                 ),
-                child: _buildTopPaginationBar(provider, clientprovider),
+                child: _selectedIndex == _graphTabIndex
+                    ? _buildGraphToolbar(provider)
+                    : _buildTopPaginationBar(provider, clientprovider),
               ),
               Expanded(
                 child: widgets[_selectedIndex],

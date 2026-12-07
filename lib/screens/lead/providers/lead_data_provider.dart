@@ -41,47 +41,73 @@ import '../../../utils/snackbar.dart';
 /// final leadsByStage = leadProvider.groupedLeads;
 /// ```
 class LeadDataProvider extends ChangeNotifier {
+  /// Id of the current user. Never assigned in this provider, so [userId] stays `null`.
   int? _userId;
+  /// Server URL placeholder; always empty.
   final String _url = "";
+  /// Leads of the current page (or, when grouped, of the whole result), as raw `crm.lead` read dictionaries.
   List<Map<dynamic, dynamic>> _leads = [];
+  /// Placeholder for a search-in-progress flag; always `false`. See [isSearchPending] for the live state.
   final bool _isSearching = false;
+  /// Whether a lead fetch that asked for a loading state is in progress; starts `true` so the first frame shows the skeleton.
   bool _isLoading = true;
+  /// Error from the latest failed [getLeads] call, or `null` when it succeeded.
   AppError? leadError;
+  /// Whether the latest [getLeads] call failed with nothing to show.
   bool hasError = false;
+  /// Controller of the search box on the leads screen; its text is the active search term.
   final TextEditingController searchController = TextEditingController();
+  /// Per-stage aggregates (`stage`, `count`, `total_expected_revenue` and the recurring and prorated totals) that feed the graph view.
   List<Map<String, dynamic>> _stageDatalead = [];
 
+  /// Per-stage aggregates for the graph view, or an empty list before the first fetch.
   List<Map<String, dynamic>>? get stageData => _stageDatalead;
+  /// Unused placeholder for a selected option; always empty.
   final String _selectedOption = '';
+  /// Unused placeholder for a status value; always empty.
   final String _valueStatus = '';
+  /// Measure the graph plots, for example `Count` or `Expected Revenue`; changed through [applyFilter].
   String selectedFilterLead = 'Count';
+  /// Unused priority selection; never set.
   int? _selectedPriority;
 
+  /// Search term of the latest [getLeads] call, used to tell whether the list on screen is a search result.
   String _lastSearchText = '';
 
   /// Id of the newest [getLeads] request; see the guard there.
   int _fetchSeq = 0;
 
+  /// Number of leads per page, and of groups per page when the list is grouped.
   final int limit = 40;
+  /// Zero-based index of the page being shown.
   int _currentPage = 0;
+  /// Number of leads the server reports for the current filters.
   int _totalCount = 0;
+  /// Selected chart type of the graph view: 0 line, 1 bar, 2 pie.
   int _graphViewIndex = 0;
 
+  /// Selected chart type of the graph view: 0 line, 1 bar, 2 pie.
   int get graphViewIndex => _graphViewIndex;
 
+  /// Selects the graph chart type ([index]: 0 line, 1 bar, 2 pie) and notifies listeners.
   void setGraphViewIndex(int index) {
     _graphViewIndex = index;
     notifyListeners();
   }
 
+  /// Id of the current user; `null` unless set elsewhere.
   int? get userId => _userId;
 
+  /// Server URL placeholder; always empty.
   String get url => _url;
 
+  /// Leads of the current page (or of the whole result when grouped) as raw `crm.lead` dictionaries.
   List<Map<dynamic, dynamic>> get leads => _leads;
 
+  /// Whether a lead fetch that asked for a loading state is in progress.
   bool get isLoading => _isLoading;
 
+  /// Backing field of [isSearchPending].
   bool _isSearchPending = false;
 
   /// True from the keystroke that starts a search until the matching fetch
@@ -105,14 +131,20 @@ class LeadDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Unused placeholder for a selected option; always empty.
   String get selectedOption => _selectedOption;
 
+  /// Unused search flag; always `false`. Use [isSearchPending] for the live state.
   bool get isSearching => _isSearching;
+  /// Navigation guard flag; nothing in the app changes it.
   bool canNavigate = true;
 
+  /// Unused placeholder for a status value; always empty.
   String get valueStatus => _valueStatus;
+  /// Unused list reserved for the full lead list used by pagination; never filled.
   List allleadpagination = [];
 
+  /// Group-by option applied to the list; [GroupByOption.none] for a flat list.
   GroupByOption _currentGroupBy = GroupByOption.none;
 
   /// Every group, built from every lead the grouped fetch returned.
@@ -120,30 +152,40 @@ class LeadDataProvider extends ChangeNotifier {
 
   /// The slice of [_groupedLeads] the current page shows.
   Map<String, List<Map<dynamic, dynamic>>> _visibleGroups = {};
-  Map<String, bool> _groupExpansionState = {};
+  /// Whether each group, keyed by its label, is expanded; groups default to expanded.
+  final Map<String, bool> _groupExpansionState = {};
 
+  /// Group-by option applied to the list; [GroupByOption.none] for a flat list.
   GroupByOption get currentGroupBy => _currentGroupBy;
 
+  /// Whether the list is grouped.
   bool get isGrouped => _currentGroupBy != GroupByOption.none;
 
   /// The groups on the current page. A grouped fetch loads every lead, so the
   /// pager pages through groups ([limit] per page) rather than through rows.
   Map<String, List<Map<dynamic, dynamic>>> get groupedLeads => _visibleGroups;
 
+  /// Expanded or collapsed state of each group, keyed by group label.
   Map<String, bool> get groupExpansionState => _groupExpansionState;
+  /// Labels of the filters applied, shown as pills and counted by the filter badge.
   List<String> _selectedFilters = [];
 
+  /// Labels of the filters currently applied.
   List<String> get selectedFilters => _selectedFilters;
 
+  /// Replaces the applied filter labels with [value] and notifies listeners.
   set selectedFilters(List<String> value) {
     _selectedFilters = value;
     notifyListeners();
   }
 
+  /// Zero-based index of the page being shown.
   int get currentPage => _currentPage;
 
+  /// Number of leads the server reports for the current filters.
   int get totalCount => _totalCount;
 
+  /// Whether there is a page before the current one.
   bool get hasPreviousPage => _currentPage > 0;
 
   /// What the pager counts: every lead the filters match for a flat list, or
@@ -152,8 +194,10 @@ class LeadDataProvider extends ChangeNotifier {
   /// (there are none, which printed "1-13 / 0").
   int get pagerTotal => isGrouped ? _groupedLeads.length : _totalCount;
 
+  /// Whether there is a page after the current one.
   bool get hasNextPage => (_currentPage + 1) * limit < pagerTotal;
 
+  /// One-based position of the first record on the page, or 0 when there is nothing to show.
   int get startRecord => pagerTotal == 0 ? 0 : (_currentPage * limit) + 1;
 
   /// Derived from the page and the total rather than from how many rows are
@@ -163,8 +207,10 @@ class LeadDataProvider extends ChangeNotifier {
     return pageEnd < pagerTotal ? pageEnd : pagerTotal;
   }
 
+  /// Number of pages needed for [pagerTotal] items at [limit] per page.
   int get totalPages => (pagerTotal / limit).ceil();
 
+  /// One-based number of the current page.
   int get currentPageNumber => _currentPage + 1;
 
   /// The current year as Odoo's "Created on" year filter bounds it: midnight
@@ -180,9 +226,12 @@ class LeadDataProvider extends ChangeNotifier {
     );
   }
 
+  /// Whether the current user belongs to the `base.group_system` group; set by [canManageSkills].
   bool isAdmin = false;
 
-  /// Clear all filters and optionally reload leads
+  /// Clears the filter labels, the loaded leads and groups and the page, and, when [reload] is true and a [context] is given, refetches the first page.
+  ///
+  /// A search typed by the user is kept.
   void clearFilters({bool reload = true, BuildContext? context}) async {
     selectedFilters = [];
     _leads.clear();
@@ -202,7 +251,7 @@ class LeadDataProvider extends ChangeNotifier {
     }
   }
 
-  /// Set the current group by option and refresh grouped leads
+  /// Applies group-by [option], returns to the first page and regroups the loaded leads.
   void setGroupBy(GroupByOption option) {
     _currentGroupBy = option;
     _currentPage = 0;
@@ -221,6 +270,9 @@ class LeadDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sets the priority of lead [leadId] to [newPriority] on the server (`crm.lead` `priority` write) and mirrors it into the loaded row.
+  ///
+  /// Failures are ignored and leave the row unchanged.
   Future<void> updatePriority({
     required int leadId,
     required int newPriority,
@@ -245,12 +297,13 @@ class LeadDataProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Toggle expanded/collapsed state of a group in UI
+  /// Expands or collapses the group [groupKey] in the grouped list; groups are expanded by default.
   void toggleGroupExpansion(String groupKey) {
     _groupExpansionState[groupKey] = !(_groupExpansionState[groupKey] ?? true);
     notifyListeners();
   }
 
+  /// Sums `expected_revenue` over [groupLeads], ignoring rows without a numeric value.
   double getGroupRevenue(List<Map<dynamic, dynamic>> groupLeads) {
     return groupLeads.fold(0.0, (sum, lead) {
       final revenue = lead['expected_revenue'];
@@ -314,7 +367,9 @@ class LeadDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Delete lead.
+  /// Deletes lead [id] on the server (`unlink`) and removes it from the loaded list and pager total.
+  ///
+  /// Shows a snackbar for success or failure.
   Future<void> deleteLead(int id, BuildContext context) async {
     try {
       await CompanySessionManager.callKwWithCompany({
@@ -367,36 +422,39 @@ class LeadDataProvider extends ChangeNotifier {
     searchController.clear();
   }
 
+  /// Unused priority selection; always `null`.
   int? get selectedPriority => _selectedPriority;
 
+  /// Names of the activity types (`mail.activity.type`), refreshed on each full fetch and cached for offline use.
   List<String> activityNames = [];
+  /// Colour used for each activity deadline state (`overdue`, `today`, `planned`).
   final Map<String, Color> activityStateColors = {
     "overdue": Colors.red,
     "today": Colors.orange,
     "planned": Colors.green,
   };
 
-  /// Initializes lead data by fetching from backend or cache
+  /// Initializes lead data by fetching from the backend or cache.
   ///
-  /// [context] - BuildContext for accessing providers.
-  /// [loading] - Optional flag to show loading indicator.
+  /// [context] gives access to the providers; [loading] shows the skeleton while fetching.
   Future<void> initlead(BuildContext context, {bool loading = false}) async {
     await getLeads(context: context, loading: loading);
   }
 
+  /// Empties the lead list and notifies listeners, without touching the pager or the groups.
   void clear() {
     leads.clear();
     notifyListeners();
   }
 
-  /// Apply a filter for counting or other aggregation
+  /// Selects the measure [filter] (for example `Count`) plotted by the graph view and notifies listeners.
   void applyFilter(String filter) {
     selectedFilterLead = filter;
 
     notifyListeners();
   }
 
-  /// Fetch leads from Odoo with optional filters, search, and pagination
+  /// Fetches leads from Odoo with optional filters, search and pagination.
   ///
   /// [context] - Optional BuildContext for accessing OdooClient.
   /// [leadfilter] - Apply lead-specific filters.
@@ -444,6 +502,9 @@ class LeadDataProvider extends ChangeNotifier {
       String searchText = "",
       int? page,
       bool resetPage = false}) async {
+    final clientManager = context == null
+        ? null
+        : Provider.of<OdooClientManager>(context, listen: false);
     hasError = false;
     leadError = null;
     searchText = searchText.trim();
@@ -505,12 +566,10 @@ class LeadDataProvider extends ChangeNotifier {
 
     try {
       OdooClient? client;
-      if (context == null) {
+      if (clientManager == null) {
         client = clientraw;
       } else {
-        final clientprovider =
-            Provider.of<OdooClientManager>(context, listen: false);
-        client = clientprovider.client;
+        client = clientManager.client;
       }
 
       // What Odoo's Leads Analysis opens on: Active or Inactive (the two
@@ -657,8 +716,7 @@ class LeadDataProvider extends ChangeNotifier {
         });
         _totalCount = countResponse ?? 0;
         countKnown = countResponse != null;
-      } catch (e) {
-        debugPrint('[LeadDataProvider] search_count failed: $e');
+      } catch (_) {
         _totalCount = 0;
       }
 
@@ -760,9 +818,8 @@ class LeadDataProvider extends ChangeNotifier {
                 ],
               },
             });
-          } catch (e) {
+          } catch (_) {
             // The page is still a fair picture; better than no graph.
-            debugPrint('[LeadDataProvider] graph fetch failed: $e');
           }
           if (fetchSeq != _fetchSeq) return;
         }
@@ -847,7 +904,7 @@ class LeadDataProvider extends ChangeNotifier {
         await IsarService.saveLeadsGraph(graphData);
 
         notifyListeners();
-      } else {}
+      }
 
       // The activity types do not change with the page. Reading them is a side
       // errand: a failure here must not throw away the leads already fetched.
@@ -869,8 +926,8 @@ class LeadDataProvider extends ChangeNotifier {
                 .toList();
             await IsarService.saveActivityNames(activityNames);
           }
-        } catch (e) {
-          debugPrint('[LeadDataProvider] activity types failed: $e');
+        } catch (_) {
+          // Activity types fall back to the cached names.
         }
       }
 
@@ -911,8 +968,7 @@ class LeadDataProvider extends ChangeNotifier {
           notifyListeners();
         }
       }
-    } catch (e, stack) {
-      debugPrint('[LeadDataProvider] getLeads failed: $e\n$stack');
+    } catch (e) {
       if (fetchSeq != _fetchSeq) return;
       bool success = false;
       if (_leads.isEmpty) {
@@ -928,9 +984,7 @@ class LeadDataProvider extends ChangeNotifier {
           if (clientraw != null) {
             client = clientraw;
           } else {
-            final clientprovider =
-                Provider.of<OdooClientManager>(context!, listen: false);
-            client = clientprovider.client;
+            client = clientManager!.client;
           }
 
           leadError =
@@ -999,6 +1053,7 @@ class LeadDataProvider extends ChangeNotifier {
     };
   }
 
+  /// Rebuilds [_groupedLeads] from [leads] for the current group-by option, sorted by group label, and refreshes the visible page of groups. New groups start expanded.
   void _applyGrouping() {
     _groupedLeads.clear();
     if (_currentGroupBy == GroupByOption.none) {
@@ -1026,6 +1081,7 @@ class LeadDataProvider extends ChangeNotifier {
     _updateVisibleGroups();
   }
 
+  /// Returns the label of the group [lead] falls into for [groupBy], for example the stage name, `No Team`, a `yyyy-MM` creation month or a revenue band.
   String _getGroupKey(Map<dynamic, dynamic> lead, GroupByOption groupBy) {
     switch (groupBy) {
       case GroupByOption.stage:
@@ -1094,12 +1150,11 @@ class LeadDataProvider extends ChangeNotifier {
         }
         return '0%';
       case GroupByOption.none:
-      default:
         return 'All';
     }
   }
 
-  /// Fetch aggregated graph data from Isar cache
+  /// Loads the cached per-stage graph aggregates from Isar into [stageData] for offline use.
   Future<void> getGraphDataFromIsar() async {
     final cachedGraphItems = await IsarService.getCachedLeadsGraph();
 
@@ -1119,9 +1174,9 @@ class LeadDataProvider extends ChangeNotifier {
     }).toList();
   }
 
-  /// Fetch leads from Isar cache for offline mode
+  /// Loads the cached first page of leads (and the activity type names) from Isar for offline use.
   ///
-  /// Returns true if leads were successfully fetched from cache
+  /// Returns `true` if leads were found in the cache.
   Future<bool> getLeadDataFromIsar() async {
     try {
       final cachedItems = await IsarService.getLeadsCache();
@@ -1195,7 +1250,7 @@ class LeadDataProvider extends ChangeNotifier {
     }
   }
 
-  /// Go to next page of leads (pagination)
+  /// Fetches the next page of leads with the given filters.
   Future<void> goToNextPage({
     required BuildContext context,
     bool leadfilter = false,
@@ -1255,7 +1310,7 @@ class LeadDataProvider extends ChangeNotifier {
     );
   }
 
-  /// Go to previous page of leads (pagination)
+  /// Fetches the previous page of leads with the given filters.
   Future<void> goToPreviousPage({
     required BuildContext context,
     bool leadfilter = false,

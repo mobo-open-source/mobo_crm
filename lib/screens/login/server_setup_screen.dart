@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/screens/login/login.dart';
 import 'package:mobo_crm/screens/login/login_layout.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
@@ -25,7 +24,10 @@ import '../../services/network_service.dart';
 /// - [serverUrl] — pre-filled server URL
 /// - [database] — pre-selected database name
 class ServerSetupScreen extends StatefulWidget {
+  /// Server address to prefill; a leading `http://` or `https://` selects the protocol. Its databases are fetched right away.
   final String? serverUrl;
+
+  /// Database to preselect when the server lists it.
   final String? database;
 
   const ServerSetupScreen({
@@ -67,24 +69,61 @@ class ServerSetupScreen extends StatefulWidget {
 /// - [LoginErrorDisplay] for showing validation errors
 /// - [LoginButton] to proceed to the login page
 class _ServerSetupScreenState extends State<ServerSetupScreen> {
+  /// Controller for the server address field (scheme excluded).
   final _urlController = TextEditingController();
 
+  /// Scheme chosen in the protocol selector, `https://` or `http://`.
   String _selectedProtocol = 'https://';
+
+  /// Database picked from [_databases], or null when none is picked.
   String? _selectedDatabase;
+
+  /// Database names the server listed for the current address; empty when none were listed.
   List<String> _databases = [];
-  Map<String, Map<String, String>> _urlHistory = {};
+
+  /// Saved history keyed by full address (scheme included), with the `db` and `username` last used there.
+  final Map<String, Map<String, String>> _urlHistory = {};
+
+  /// Full addresses from history offered as autocomplete options, without duplicates.
   List<String> _urlSuggestions = [];
+
+  /// Whether the address is being checked and its databases fetched.
   bool _isLoading = false;
+
+  /// Whether fields validate on every change; set once the user has tried to continue.
   bool _shouldValidate = false;
+
+  /// Whether the address is invalid, which draws the field in its error state.
   bool _urlHasError = false;
+
+  /// Whether the database is missing, which draws that field in its error state.
   bool _dbHasError = false;
+
+  /// Message shown under the form, or null when there is nothing to report.
   String? _errorMessage;
+
+  /// Timer that delays the address check until the user pauses typing.
   Timer? _debounceTimer;
+
+  /// Odoo client slot; not used by this screen.
   OdooClient? client;
+
+  /// Scheme the last successful database lookup used, or null when none has succeeded.
   String? _workingProtocol;
+
+  /// Whether the error panel is shown under the form.
   bool showError = false;
+
+  /// Holds a manual database name, filled in when the server does not list databases.
+  ///
+  /// The current form has no field bound to it.
   final TextEditingController _manualDbController = TextEditingController();
 
+  /// Whether the Next button looks enabled.
+  ///
+  /// True when an address is entered, no check is running, and either the server
+  /// listed no databases or one has been selected. The press handler itself
+  /// still requires a selected database.
   bool get _isNextButtonEnabled {
     final hasUrl = _urlController.text.trim().isNotEmpty;
     final hasValidState = _databases.isEmpty || _selectedDatabase != null;
@@ -124,6 +163,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     super.dispose();
   }
 
+  /// Reads the saved address history from `SharedPreferences` (`urlHistory`).
+  ///
+  /// Each entry is normally a JSON object with `protocol`, `url`, `db` and
+  /// `username`; an entry that is not JSON is kept as a plain address. Rebuilds
+  /// [_urlSuggestions] and [_urlHistory] and refreshes the UI.
   Future<void> _loadUrlHistory() async {
     final prefs = await SharedPreferences.getInstance();
     final urls = prefs.getStringList('urlHistory') ?? [];
@@ -151,6 +195,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     setState(() {});
   }
 
+  /// Switches to [protocol] and, if the address is valid, re-checks it after a 300 ms pause.
   void _setProtocol(String protocol) {
     setState(() {
       _selectedProtocol = protocol;
@@ -166,6 +211,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     }
   }
 
+  /// Whether [url] is a plausible server address.
+  ///
+  /// Prepends the selected protocol when [url] has no scheme, then requires a
+  /// host made only of letters, digits, dots and hyphens that does not begin or
+  /// end with a dot.
   bool _isValidUrl(String url) {
     try {
       String urlToValidate = url.trim();
@@ -198,6 +248,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     }
   }
 
+  /// Returns the validation message for [url], or null when it is empty or valid.
   String? _getUrlValidationError(String url) {
     if (url.trim().isEmpty) {
       return null;
@@ -210,6 +261,9 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     return null;
   }
 
+  /// Returns [input] trimmed, without a trailing slash and with a scheme.
+  ///
+  /// The selected protocol is added when [input] has none.
   String _normalizeUrl(String input) {
     String url = input.trim();
 
@@ -225,6 +279,14 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     return '$_selectedProtocol$url';
   }
 
+  /// Checks the address and fetches the database list from the server.
+  ///
+  /// Resets the database state first. An address that is empty or invalid only
+  /// sets the message. Otherwise asks [NetworkService] for the database list with a
+  /// 15 second timeout. A non-empty list preselects the database passed to the
+  /// screen, or the only one listed. An empty list means listing is disabled
+  /// (`list_db=false`); the message says so and the manual name is prefilled. Failures set an error message
+  /// and show the error panel. Skips updating the UI after the screen is disposed.
   Future<void> _validateUrlAndFetchDatabases() async {
     final rawUrl = _urlController.text.trim();
 
@@ -352,13 +414,18 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
         _errorMessage = _formatLoginError(error);
       });
     } finally {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
+  /// Maps a connection failure [error] to a user-facing message.
+  ///
+  /// Matches keywords in the error text, in order, and falls back to a generic
+  /// network error message.
   String _formatLoginError(dynamic error) {
     final errorStr = error.toString().toLowerCase();
     if (errorStr.contains('html instead of json') ||
@@ -396,7 +463,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: true,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           Navigator.of(context).pushReplacementNamed('/get_started');
         }
@@ -409,6 +476,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     );
   }
 
+  /// Builds the address field, the database dropdown, the error display and the Next button.
   Widget _buildServerSetupForm() {
     return GestureDetector(
       onTap: () {
@@ -421,7 +489,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
           LoginUrlTextField(
             controller: _urlController,
             hint: 'Enter Server Address',
-            prefixIcon: HugeIcons.strokeRoundedServerStack01,
+            prefixIcon: Icons.dns,
             enabled: true,
             hasError: _urlHasError,
             selectedProtocol: _selectedProtocol,
@@ -511,8 +579,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
               }
             },
           ),
+          const SizedBox(height: 16),
           if (_databases.isNotEmpty) ...[
-            const SizedBox(height: 16),
             LoginDropdownField(
               hint: _isLoading ? 'Loading...' : 'Select Database',
               value: _selectedDatabase,
@@ -537,20 +605,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                   ? AutovalidateMode.onUserInteraction
                   : AutovalidateMode.disabled,
             ),
+            const SizedBox(height: 16),
           ],
-          if (_errorMessage != null) ...[
-            SizedBox(
-              height: 10,
-            ),
-            LoginErrorDisplay(error: _errorMessage),
-            SizedBox(
-              height: 10,
-            ),
-          ] else ...[
-            SizedBox(
-              height: 20,
-            ),
-          ],
+          // Always holds its room, so a message appearing doesn't push the
+          // button down.
+          LoginErrorDisplay(error: _errorMessage),
           LoginButton(
               text: 'Next',
               isLoading: _isLoading,

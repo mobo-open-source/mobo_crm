@@ -19,19 +19,30 @@ part 'lead_model_isar_graph.g.dart';
 /// - Designed specifically for dashboard and reporting features.
 @collection
 class LeadModelIsarGraph {
+  /// Local Isar auto-increment primary key.
   Id id = Isar.autoIncrement;
 
+  /// Name of the pipeline stage the figures belong to, taken from `stage_id`.
   String? stageName;
 
+  /// Number of leads in the stage. Not read by [LeadModelIsarGraph.fromJson]; callers set it.
   int count = 0;
 
+  /// Total expected revenue (`expected_revenue`) of the stage.
   double expectedRevenue = 0;
+  /// Total expected monthly recurring revenue (`recurring_revenue_monthly`).
   double recurringRevenueMonthly = 0;
+  /// Total expected recurring revenue (`recurring_revenue`).
   double recurringRevenue = 0;
+  /// Probability aggregate (`probability`) of the stage.
   double probability = 0;
+  /// Days-to-close aggregate (`day_close`) of the stage.
   double dayClose = 0;
+  /// Prorated monthly recurring revenue (`recurring_revenue_monthly_prorated`).
   double recurringRevenueMonthlyProrated = 0;
+  /// Prorated recurring revenue (`recurring_revenue_prorated`).
   double recurringRevenueProrated = 0;
+  /// Prorated revenue (`prorated_revenue`).
   double proratedRevenue = 0;
 
   LeadModelIsarGraph();
@@ -59,9 +70,7 @@ class LeadModelIsarGraph {
       ..proratedRevenue = _asDouble(json['prorated_revenue']) ?? 0;
   }
 
-  /// Safely converts numeric values to double.
-  ///
-  /// Returns `null` if the value is not a number.
+  /// Returns [val] as a `double` when it is numeric, otherwise `null`.
   static double? _asDouble(dynamic val) {
     if (val is num) return val.toDouble();
     return null;

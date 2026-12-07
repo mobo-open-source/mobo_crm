@@ -32,31 +32,38 @@ import 'package:flutter_svg/flutter_svg.dart';
 /// FullScreenImage.svg(svgString: rawSvgContent);
 /// ```
 class FullScreenImage extends StatefulWidget {
+  /// Raster image to display; null in the [FullScreenImage.svg] constructor.
   final ImageProvider? imageProvider;
+
+  /// Raw SVG markup to display; null for raster images.
   final String? svgString;
+
+  /// Hero tag shared with the thumbnail for the open/close transition; null disables the Hero.
   final String? tag;
 
-  FullScreenImage({
-    Key? key,
+  const FullScreenImage({
+    super.key,
     required this.imageProvider,
     this.tag,
-  })  : svgString = null,
-        super(key: key) {}
+  })  : svgString = null;
 
   const FullScreenImage.svg({
-    Key? key,
+    super.key,
     required this.svgString,
     this.tag,
-  })  : imageProvider = null,
-        super(key: key);
+  })  : imageProvider = null;
 
   @override
   State<FullScreenImage> createState() => _FullScreenImageState();
 }
 
+/// State for [FullScreenImage]: owns the zoom controller and the last double-tap position.
 class _FullScreenImageState extends State<FullScreenImage>
     with SingleTickerProviderStateMixin {
+  /// Controller of the interactive viewer; reset or scaled by the double-tap handler.
   late TransformationController _transformationController;
+
+  /// Position of the latest double-tap-down, used to centre the zoom.
   TapDownDetails? _doubleTapDetails;
 
   @override
@@ -71,9 +78,7 @@ class _FullScreenImageState extends State<FullScreenImage>
     super.dispose();
   }
 
-  /// Handles double-tap gesture:
-  ///   - If already zoomed → reset to identity
-  ///   - If at identity → zoom in 3× centered on tap position
+  /// Handles a double tap: resets the zoom when already zoomed, otherwise zooms in 3x around the tap position.
   void _handleDoubleTap() {
     if (_transformationController.value != Matrix4.identity()) {
       _transformationController.value = Matrix4.identity();
@@ -81,8 +86,8 @@ class _FullScreenImageState extends State<FullScreenImage>
       if (_doubleTapDetails != null) {
         final position = _doubleTapDetails!.localPosition;
         _transformationController.value = Matrix4.identity()
-          ..translate(-position.dx * 2, -position.dy * 2)
-          ..scale(3.0);
+          ..translateByDouble(-position.dx * 2, -position.dy * 2, 0, 1)
+          ..scaleByDouble(3.0, 3.0, 3.0, 1);
       }
     }
   }

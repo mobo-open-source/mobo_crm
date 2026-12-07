@@ -5,17 +5,38 @@ import '../../../core/company/widgets/mobo_checkbox.dart';
 import '../../../utils/app_theme.dart';
 import '../forms/mobo_dropdown_styles.dart';
 
-/// A searchable dropdown supporting single or multiple selection of items of type [T].
+/// A searchable multi-select dropdown for items of type [T] that shows the picked values as removable chips.
+///
+/// Used for many2many-style fields such as lead tags.
 class MultiSelectSearchableDropdown<T> extends StatefulWidget {
+  /// All selectable items; selected ones are listed first in the popup.
   final List<T> items;
+
+  /// Returns the text shown for an item in chips and rows.
   final String Function(T) displayText;
+
+  /// Called with the full list of selected items whenever it changes, including when a chip's (x) or the clear button is used.
   final void Function(List<T>) onSelectionChanged;
+
+  /// Placeholder shown while nothing is selected.
   final String hintText;
+
+  /// Width of the field; defaults to as wide as available.
   final double width;
+
+  /// Accepted for API compatibility; the dropdown is always multi-select.
   final bool multiselectable;
+
+  /// Whether the selection can be changed; when false the field is greyed and chips have no remove button.
   final bool iseditable;
+
+  /// Items selected initially; a later change by the parent replaces the selection.
   final List<T>? initialValue;
+
+  /// Returns a stable id for an item so items are compared by id instead of equality.
   final dynamic Function(T)? idSelector;
+
+  /// Accepted for API compatibility; not read by the current implementation.
   final VoidCallback? onTap;
 
   const MultiSelectSearchableDropdown({
@@ -37,10 +58,16 @@ class MultiSelectSearchableDropdown<T> extends StatefulWidget {
       _MultiSelectSearchableDropdownState<T>();
 }
 
+/// State for [MultiSelectSearchableDropdown]: keeps the local selection and the popup's search box.
 class _MultiSelectSearchableDropdownState<T>
     extends State<MultiSelectSearchableDropdown<T>> {
+  /// Items currently selected.
   late List<T> _selectedItems;
+
+  /// Key of the inner `DropdownSearch`, used to close its popup from the Done button.
   final _key = GlobalKey<DropdownSearchState<T>>();
+
+  /// Controller of the search box in the popup header; cleared when the popup opens or closes.
   final _searchController = TextEditingController();
 
   @override
@@ -65,11 +92,13 @@ class _MultiSelectSearchableDropdownState<T>
     super.dispose();
   }
 
+  /// Returns a rounded outline border of [color] and [width] for the field's states.
   OutlineInputBorder _outline(Color color, double width) => OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: BorderSide(color: color, width: width),
       );
 
+  /// Whether [a] and [b] are the same item, by `idSelector` when provided, otherwise by equality.
   bool _isSame(T a, T b) {
     if (widget.idSelector != null) {
       return widget.idSelector!(a) == widget.idSelector!(b);
@@ -77,6 +106,7 @@ class _MultiSelectSearchableDropdownState<T>
     return a == b;
   }
 
+  /// Items reordered so that the selected ones come first, keeping the original order within each group.
   List<T> get _itemsSortedBySelection {
     final selected = _selectedItems;
     return [
@@ -131,27 +161,20 @@ class _MultiSelectSearchableDropdownState<T>
                     runSpacing: 6,
                     children: [
                       ...visibleItems.map((item) {
+                        // A pale chip in light mode, a deeper one in dark.
                         return Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryTint,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color:
-                                  AppTheme.primaryColor.withValues(alpha: 0.35),
-                              width: 1,
-                            ),
-                          ),
+                          decoration: AppTheme.tagDecoration(isDark),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
                                 widget.displayText(item),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w500,
-                                  color: AppTheme.primaryColor,
+                                  color: AppTheme.tagForeground(isDark),
                                 ),
                               ),
                               if (widget.iseditable) ...[
@@ -167,10 +190,10 @@ class _MultiSelectSearchableDropdownState<T>
                                         () => _selectedItems = updated);
                                     widget.onSelectionChanged(updated);
                                   },
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.close,
                                     size: 14,
-                                    color: AppTheme.primaryColor,
+                                    color: AppTheme.tagForeground(isDark),
                                   ),
                                 ),
                               ],
@@ -178,20 +201,19 @@ class _MultiSelectSearchableDropdownState<T>
                           ),
                         );
                       }),
+                      // Plain text with no chip, so it reads as a count rather than one more value.
                       if (extraCount > 0)
-                        Container(
+                        Padding(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.grey[200],
-                            borderRadius: BorderRadius.circular(20),
-                          ),
                           child: Text(
                             '+$extraCount more',
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.grey[700],
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.white
+                                  : AppTheme.primaryColor,
                             ),
                           ),
                         ),
@@ -222,6 +244,7 @@ class _MultiSelectSearchableDropdownState<T>
         ),
 
         popupProps: PopupPropsMultiSelection.menu(
+          containerBuilder: MoboDropdownStyles.popupContainer,
           showSearchBox: false,
           searchFieldProps: TextFieldProps(controller: _searchController),
           showSelectedItems: true,

@@ -1,16 +1,16 @@
-import 'package:mobo_crm/global_methods/widgets/active_filters_badge.dart';
 import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
+import 'package:mobo_crm/global_methods/widgets/no_results_empty_state.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
+import 'package:mobo_crm/screens/lead/lead_main_screen.dart';
 import 'package:mobo_crm/screens/lead/new_lead_form.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_data_provider.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:shimmer/shimmer.dart';
 import '../../global_methods/widgets/shimmer/custom_shimmer.dart';
 import '../../global_methods/widgets/group_by_dropdown.dart';
 import '../../initilisation.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 
 /// Displays a grouped list view of Leads with expandable sections.
@@ -38,218 +38,8 @@ class GroupedLeadListView extends StatefulWidget {
   State<GroupedLeadListView> createState() => _GroupedLeadListViewState();
 }
 
+/// State for [GroupedLeadListView]: renders the grouped leads from [LeadDataProvider] with pull-to-refresh and loading/empty states.
 class _GroupedLeadListViewState extends State<GroupedLeadListView> {
-  /// Builds the top bar showing:
-  /// - Active filters count
-  /// - Current group-by selection
-  /// - Loading indicator
-  Widget _buildTopPaginationBar(
-      LeadDataProvider provider, OdooClientManager odooInitProvider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    if (provider.isLoading) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: Theme.of(context).primaryColor,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'Loading...',
-            style: TextStyle(
-                fontSize: 14,
-                color: isDark ? Colors.grey[400] : Colors.grey[600]),
-          ),
-        ],
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Builder(
-              builder: (context) {
-                final groupBy = provider.currentGroupBy;
-                final filters = provider.selectedFilters;
-
-                final hasActiveFilters = filters.isNotEmpty;
-                final hasGrouping = groupBy != GroupByOption.none;
-
-                if (!hasActiveFilters && !hasGrouping) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
-                    child: Text(
-                      "No filters applied",
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: isDark ? Colors.grey[400] : Colors.grey[700],
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  );
-                }
-
-                List<Widget> chips = [];
-
-                if (hasActiveFilters) {
-                  chips.add(
-                    ActiveFiltersBadge(count: filters.length),
-                  );
-                }
-
-                if (hasGrouping) {
-                  String groupName = groupBy.toString().split('.').last;
-                  groupName =
-                      groupName[0].toUpperCase() + groupName.substring(1);
-
-                  final displayNames = {
-                    'stage': 'Stage',
-                    'salesperson': 'Salesperson',
-                    'team': 'Team',
-                    'priority': 'Priority',
-                    'partner': 'Customer',
-                    'country': 'Country',
-                    'createDate': 'Creation Date',
-                    'expectedRevenue': 'Expected Revenue',
-                    'probability': 'Probability',
-                  };
-
-                  groupName =
-                      displayNames[groupName.toLowerCase()] ?? groupName;
-
-                  chips.add(
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: HugeIcons.strokeRoundedLayer,
-                            size: 14,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 5),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 50),
-                            child: Text(
-                              groupName,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: chips
-                        .expand((c) => [c, const SizedBox(width: 8)])
-                        .toList()
-                      ..removeLast(),
-                  ),
-                );
-              },
-            ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.grey[800] : Colors.grey[100],
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: isDark ? Colors.grey[600]! : Colors.grey[300]!,
-                      width: 1),
-                ),
-                child: Text(
-                  "${provider.startRecord}-${provider.endRecord} / ${provider.groupedLeads.keys.length}",
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? Colors.white : Colors.black87),
-                ),
-              ),
-              InkWell(
-                onTap: provider.hasPreviousPage
-                    ? () => _goToPreviousPage(provider, odooInitProvider)
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      vertical: 8.0, horizontal: 4.0),
-                  child: Icon(
-                    HugeIcons.strokeRoundedArrowLeft01,
-                    size: 20,
-                    color: provider.hasPreviousPage
-                        ? (isDark ? Colors.grey[300] : Colors.grey[700])
-                        : (isDark ? Colors.grey[600] : Colors.grey[400]),
-                  ),
-                ),
-              ),
-              InkWell(
-                onTap: provider.hasNextPage
-                    ? () => _goToNextPage(provider, odooInitProvider)
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      vertical: 8.0, horizontal: 4.0),
-                  child: Icon(
-                    HugeIcons.strokeRoundedArrowRight01,
-                    size: 20,
-                    color: provider.hasNextPage
-                        ? (isDark ? Colors.grey[300] : Colors.grey[700])
-                        : (isDark ? Colors.grey[600] : Colors.grey[400]),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Navigates to the previous page of leads.
-  void _goToPreviousPage(
-      LeadDataProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToPreviousPage(
-      context: context,
-      searchText: provider.searchController.text,
-    );
-  }
-
-  /// Navigates to the next page of leads.
-  void _goToNextPage(
-      LeadDataProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToNextPage(
-      context: context,
-      searchText: provider.searchController.text,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Consumer2<LeadDataProvider, OdooClientManager>(
@@ -263,24 +53,28 @@ class _GroupedLeadListViewState extends State<GroupedLeadListView> {
         if (provider.isBusy) {
           content = const _GroupedLeadShimmer();
         } else if (provider.groupedLeads.isEmpty) {
-          content = SingleChildScrollView(
+          content = ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            child: SizedBox(
-              height: MediaQuery.of(context).size.height * 0.6,
-              child: const Center(
-                child: Text(
-                  'No leads found',
-                  style: TextStyle(fontSize: 16, color: Colors.grey),
-                ),
+            children: [
+              NoResultsEmptyState(
+                emptyTitle: 'No Leads Found',
+                showClearFilters:
+                    provider.searchController.text.trim().isNotEmpty ||
+                        provider.selectedFilters.isNotEmpty ||
+                        provider.currentGroupBy != GroupByOption.none,
+                onClearFilters: () => context
+                    .findAncestorStateOfType<LeadMainScreenState>()
+                    ?.clearFiltersGroupingAndSearch(),
               ),
-            ),
+            ],
           );
         } else {
           content = Column(
             children: [
               Expanded(
                 child: ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  padding: const EdgeInsets.fromLTRB(
+                      16, 4, 16, AppSpacing.fabClearance),
                   itemCount: provider.groupedLeads.length,
                   itemBuilder: (context, index) {
                     final groupKey =
@@ -293,14 +87,16 @@ class _GroupedLeadListViewState extends State<GroupedLeadListView> {
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.grey[850] : Colors.white,
+                        // grey[900], not the cards' grey[850], so the lead
+                        // cards nested inside stay visible in dark mode.
+                        color: isDark ? Colors.grey[900] : Colors.white,
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
                             blurRadius: 16,
                             spreadRadius: 2,
                             offset: const Offset(0, 6),
-                            color: Colors.black.withOpacity(0.08),
+                            color: Colors.black.withValues(alpha: 0.08),
                           ),
                         ],
                       ),
@@ -331,17 +127,18 @@ class _GroupedLeadListViewState extends State<GroupedLeadListView> {
                               Padding(
                                 padding: const EdgeInsets.all(16.0),
                                 child: Column(
-                                  children: groupLeads.asMap().entries
-                                      .map((entry) {
-                                    final leadIndex = entry.key;
-                                    final lead = entry.value;
-
-                                    return Column(
-                                      children: [
-                                        _buildLeadTile(context, lead),
-                                      ],
-                                    );
-                                  }).toList(),
+                                  children: [
+                                    for (var i = 0; i < groupLeads.length; i++)
+                                      Padding(
+                                        padding: EdgeInsets.only(
+                                          bottom: i == groupLeads.length - 1
+                                              ? 0
+                                              : 8,
+                                        ),
+                                        child: _buildLeadTile(
+                                            context, groupLeads[i]),
+                                      ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -408,7 +205,6 @@ class _GroupedLeadListViewState extends State<GroupedLeadListView> {
       },
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
           color: isDark ? Colors.grey[850] : Colors.white,
           borderRadius: BorderRadius.circular(10),
@@ -497,7 +293,7 @@ class _GroupedLeadListViewState extends State<GroupedLeadListView> {
                             '\$${NumberFormat('#,##0.00').format(lead['expected_revenue'])}',
                             style: const TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: Colors.green,
+                              color: StatusColors.statusGreen,
                             ),
                           ),
                         ],
@@ -561,45 +357,6 @@ class _GroupedLeadListViewState extends State<GroupedLeadListView> {
     );
   }
 
-  /// Returns initials for the lead name to display inside the avatar.
-  ///
-  /// Examples:
-  /// - "John Doe" → "JD"
-  /// - "Acme" → "A"
-  /// - Empty name → "?"
-  String _getLeadInitials(Map<dynamic, dynamic> lead) {
-    final name = lead['name']?.toString() ?? '';
-    if (name.isEmpty) return '?';
-
-    final words = name.split(' ');
-    if (words.length >= 2) {
-      return '${words[0][0]}${words[1][0]}'.toUpperCase();
-    }
-    return name[0].toUpperCase();
-  }
-
-  /// Maps lead priority to a color used for the avatar background.
-  ///
-  /// Priority mapping:
-  /// - 0 → Grey (low)
-  /// - 1 → Blue (normal)
-  /// - 2 → Orange (high)
-  /// - 3 → Red (urgent)
-  Color _getPriorityColor(dynamic priority) {
-    switch (priority?.toString()) {
-      case '0':
-        return Colors.grey;
-      case '1':
-        return Colors.blue;
-      case '2':
-        return Colors.orange;
-      case '3':
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
-
   /// Formats a backend date string into a readable UI format.
   ///
   /// Converts:
@@ -632,14 +389,14 @@ class _GroupedLeadShimmer extends StatelessWidget {
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           decoration: BoxDecoration(
-            color: isDark ? Colors.grey[850] : Colors.white,
+            color: isDark ? Colors.grey[900] : Colors.white,
             borderRadius: BorderRadius.circular(12),
             boxShadow: [
               BoxShadow(
                 blurRadius: 16,
                 spreadRadius: 2,
                 offset: const Offset(0, 6),
-                color: Colors.black.withOpacity(0.08),
+                color: Colors.black.withValues(alpha: 0.08),
               ),
             ],
           ),
@@ -648,9 +405,7 @@ class _GroupedLeadShimmer extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
+                ThemedShimmer(
                   child: Row(
                     children: [
                       Container(

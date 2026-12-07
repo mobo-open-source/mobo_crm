@@ -22,6 +22,8 @@ import 'package:shimmer/shimmer.dart';
 /// - [QuotationFormProvider] for quotation state and edit mode.
 /// - [QuotationViewProvider] for additional quotation view context.
 class QuoteBuilderWidget extends StatelessWidget {
+  /// Optional callback intended to report edits to the parent; it is not
+  /// currently invoked.
   final VoidCallback? onFormChanged;
 
   const QuoteBuilderWidget({super.key, this.onFormChanged});
@@ -342,7 +344,7 @@ class QuoteBuilderWidget extends StatelessWidget {
                     const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? theme.primaryColor.withOpacity(0.15)
+                      ? theme.primaryColor.withValues(alpha: 0.15)
                       : (isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
@@ -354,7 +356,7 @@ class QuoteBuilderWidget extends StatelessWidget {
                   boxShadow: isSelected
                       ? [
                           BoxShadow(
-                            color: theme.primaryColor.withOpacity(0.2),
+                            color: theme.primaryColor.withValues(alpha: 0.2),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
                           )
@@ -377,7 +379,6 @@ class QuoteBuilderWidget extends StatelessWidget {
                       ),
                     ),
 
-                    /// Custom fields display for selected file
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
                       padding: const EdgeInsets.all(4),

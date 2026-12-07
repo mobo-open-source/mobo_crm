@@ -43,8 +43,12 @@ class ActivityOverlay extends StatefulWidget {
   State<ActivityOverlay> createState() => _ActivityOverlayState();
 }
 
+/// State for [ActivityOverlay]: loads the record's `mail.activity` list through an
+/// [ActivityProvider] and handles mark-done, edit and delete actions.
 class _ActivityOverlayState extends State<ActivityOverlay> {
+  /// Provider that fetches and mutates the activities of the record in [ActivityOverlay.resId].
   late ActivityProvider _activityProvider;
+  /// Whether the current user belongs to `base.group_system`, resolved by [canManageSkills].
   bool isAdmin = false;
 
   @override

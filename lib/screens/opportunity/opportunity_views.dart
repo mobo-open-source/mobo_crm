@@ -8,24 +8,47 @@ import 'package:mobo_crm/global_methods/views/global_kanban_view.dart';
 import 'package:mobo_crm/global_methods/views/global_pivot_view.dart';
 import 'package:mobo_crm/global_methods/widgets/custom_list_tile.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
-import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/lead/new_lead_form.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:provider/provider.dart';
 
-import 'package:shimmer/shimmer.dart';
 
 import '../../global_methods/services/global_error_handler.dart';
+import '../../global_methods/widgets/group_by_dropdown.dart';
+import '../../global_methods/widgets/no_results_empty_state.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import 'opportunity_main_screen.dart';
 
-/// ## OpportunityKanbanView
+/// Whether a filter, custom filter, group-by or search text is narrowing the
+/// opportunity list, so an empty list offers a way to clear them.
+bool opportunityFiltersNarrowList(
+    BuildContext context, OpportunityDataProvider provider) {
+  final mainState =
+      context.findAncestorStateOfType<OpportunityMainScreenState>();
+  return provider.selectedFilters.isNotEmpty ||
+      (mainState?.hasCustomFilters ?? false) ||
+      provider.currentGroupBy != GroupByOption.none ||
+      provider.searchController.text.trim().isNotEmpty;
+}
+
+/// Clears the opportunity filters, group-by and search, and reloads the list.
+void clearOpportunityFilters(BuildContext context) {
+  final provider = Provider.of<OpportunityDataProvider>(context, listen: false);
+
+  provider.clearFilters(reload: true, context: context);
+
+  final mainState =
+      context.findAncestorStateOfType<OpportunityMainScreenState>();
+  mainState?.resetLocalFilterFlags();
+}
+
+/// Kanban view of the opportunities, one column per stage.
 ///
-/// Displays the opportunities in a **Kanban board view**.
-/// Supports filtering, grouping, empty states, and error handling.
-/// Can also support pull-to-refresh via `onRefresh`.
+/// Shows a shimmer while loading, an error screen with retry, or an empty state;
+/// pull-to-refresh is enabled when [onRefresh] is given.
 class OpportunityKanbanView extends StatelessWidget {
   final Future<void> Function()? onRefresh;
 
@@ -39,7 +62,6 @@ class OpportunityKanbanView extends StatelessWidget {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         Widget content = Column(
           children: [
-            /// Kanban Board display
             Expanded(
               child: provider.isBusy && provider.opportunities.isEmpty
                   ? const KanbanShimmer()
@@ -257,51 +279,18 @@ class OpportunityKanbanView extends StatelessWidget {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                    color: isDark ? Colors.grey[600]! : AppStyle.primaryColor,
-                    width: 1.5),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final provider = Provider.of<OpportunityDataProvider>(context,
-                    listen: false);
-
-                provider.clearFilters(reload: true, context: context);
-
-                final mainState = context
-                    .findAncestorStateOfType<State<OpportunityMainScreen>>();
-                if (mainState is OpportunityMainScreenState) {
-                  mainState.resetLocalFilterFlags();
-                }
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
+          ? ClearAllFiltersButton(
+              onPressed: () => clearOpportunityFilters(context),
             )
           : null,
     );
   }
 }
 
-/// ## OpportunityPivot
+/// Pivot table view of the opportunities, with the view selector above it.
 ///
-/// Displays opportunities in a **Pivot table view**.
-/// Supports row/column/value mapping for analytical reporting.
-/// Handles loading, errors, and empty states.
+/// Shows a progress indicator while loading, an error screen with retry, or an
+/// empty state.
 class OpportunityPivot extends StatelessWidget {
   const OpportunityPivot({super.key});
 
@@ -371,6 +360,7 @@ class OpportunityPivot extends StatelessWidget {
     );
   }
 
+  /// Builds a centred Lottie animation [lottie] with [title], optional [subtitle] and [button].
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -413,6 +403,7 @@ class OpportunityPivot extends StatelessWidget {
     );
   }
 
+  /// Builds the "No Opportunities Found" state, with a clear-filters button when filters are applied.
   Widget _buildEmptyState(
       BuildContext context, OpportunityDataProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -426,51 +417,15 @@ class OpportunityPivot extends StatelessWidget {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark ? Colors.grey[600]! : AppStyle.primaryColor,
-                  width: 1.5,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final provider = Provider.of<OpportunityDataProvider>(context,
-                    listen: false);
-
-                provider.clearFilters(reload: true, context: context);
-
-                final mainState = context
-                    .findAncestorStateOfType<State<OpportunityMainScreen>>();
-                if (mainState is OpportunityMainScreenState) {
-                  mainState.resetLocalFilterFlags();
-                }
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
+          ? ClearAllFiltersButton(
+              onPressed: () => clearOpportunityFilters(context),
             )
           : null,
     );
   }
 }
 
-/// ## OpportunityCalendar
-///
-/// Displays opportunities in a **calendar view**.
-/// Pull-to-refresh supported.
+/// Calendar view of the opportunities by date, with pull-to-refresh when [onRefresh] is given.
 class OpportunityCalendar extends StatelessWidget {
   final Future<void> Function()? onRefresh;
 
@@ -501,11 +456,10 @@ class OpportunityCalendar extends StatelessWidget {
   }
 }
 
-/// ## OpportunityActivity
+/// Activity view of the opportunities, a grid of their next activity by activity type and state.
 ///
-/// Displays opportunities as an **activity feed**.
-/// Each activity shows assigned user avatar, stage, revenue, and clickable for details.
-/// Supports grouping, filters, errors, empty state, and pull-to-refresh.
+/// Shows a progress indicator while loading, an error screen with retry, or an
+/// empty state; pull-to-refresh is enabled when [onRefresh] is given.
 class OpportunityActivity extends StatelessWidget {
   final Future<void> Function()? onRefresh;
 
@@ -617,6 +571,7 @@ class OpportunityActivity extends StatelessWidget {
     );
   }
 
+  /// Builds a centred Lottie animation [lottie] with [title], optional [subtitle] and [button].
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -659,6 +614,7 @@ class OpportunityActivity extends StatelessWidget {
     );
   }
 
+  /// Builds the "No Opportunities Found" state, with a clear-filters button when filters are applied.
   Widget _buildEmptyState(
       BuildContext context, OpportunityDataProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -672,49 +628,18 @@ class OpportunityActivity extends StatelessWidget {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark ? Colors.grey[600]! : AppStyle.primaryColor,
-                  width: 1.5,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final provider = Provider.of<OpportunityDataProvider>(context,
-                    listen: false);
-                provider.clearFilters(reload: true, context: context);
-                final mainState = context
-                    .findAncestorStateOfType<State<OpportunityMainScreen>>();
-                if (mainState is OpportunityMainScreenState) {
-                  mainState.resetLocalFilterFlags();
-                }
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
+          ? ClearAllFiltersButton(
+              onPressed: () => clearOpportunityFilters(context),
             )
           : null,
     );
   }
 }
 
-/// ## OpportunityListView
+/// List view of the opportunities.
 ///
-/// Displays opportunities in a **list view**.
-/// Supports pagination, filters, grouping, errors, empty state, and pull-to-refresh.
+/// Shows shimmers while loading, an error screen with retry, or an empty state;
+/// pull-to-refresh uses [onRefresh].
 class OpportunityListView extends StatefulWidget {
   final bool isPipeline;
   final Future<void> Function()? onRefresh;
@@ -726,6 +651,7 @@ class OpportunityListView extends StatefulWidget {
   State<OpportunityListView> createState() => _OpportunityListViewState();
 }
 
+/// State for [OpportunityListView].
 class _OpportunityListViewState extends State<OpportunityListView> {
   @override
   void dispose() {
@@ -761,11 +687,23 @@ class _OpportunityListViewState extends State<OpportunityListView> {
                           },
                         )
                       : provider.opportunities.isEmpty
-                          ? Center(child: _buildEmptyState(context, provider))
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: [
+                                NoResultsEmptyState(
+                                  emptyTitle: 'No Opportunities Found',
+                                  showClearFilters:
+                                      opportunityFiltersNarrowList(
+                                          context, provider),
+                                  onClearFilters: () =>
+                                      clearOpportunityFilters(context),
+                                ),
+                              ],
+                            )
                           : ListView.builder(
                               itemCount: provider.opportunities.length,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
+                              padding: const EdgeInsets.fromLTRB(
+                                  16, 0, 16, AppSpacing.fabClearance),
                               itemBuilder: (context, index) {
                                 final opportunity =
                                     provider.opportunities[index];
@@ -908,113 +846,15 @@ class _OpportunityListViewState extends State<OpportunityListView> {
       },
     );
   }
-
-  Widget _buildCenteredLottie({
-    required String lottie,
-    required String title,
-    String? subtitle,
-    Widget? button,
-    required bool isDark,
-  }) {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 60),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Lottie.asset(lottie, width: 260),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isDark ? Colors.white60 : Colors.black54,
-                ),
-              ),
-            ],
-            if (button != null) ...[const SizedBox(height: 16), button],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(
-      BuildContext context, OpportunityDataProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final filters = provider.selectedFilters;
-
-    final hasActiveFilters = filters.isNotEmpty;
-
-    return _buildCenteredLottie(
-      lottie: 'assets/empty_ghost.json',
-      title: 'No Opportunities Found',
-      subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
-      isDark: isDark,
-      button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark ? Colors.grey[600]! : AppStyle.primaryColor,
-                  width: 1.5,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final provider = Provider.of<OpportunityDataProvider>(context,
-                    listen: false);
-                provider.clearFilters(reload: true, context: context);
-                final mainState = context
-                    .findAncestorStateOfType<State<OpportunityMainScreen>>();
-                if (mainState is OpportunityMainScreenState) {
-                  mainState.resetLocalFilterFlags();
-                }
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
-            )
-          : null,
-    );
-  }
 }
 
-/// ## ListtileShimmer
-///
-/// Shimmer animation placeholder for list tiles while data is loading.
+/// Shimmer placeholder for one list tile while data is loading.
 class ListtileShimmer extends StatelessWidget {
   const ListtileShimmer({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Shimmer.fromColors(
-      baseColor: isDark ? Colors.grey[800]! : Colors.grey[300]!,
-      highlightColor: isDark ? Colors.grey[700]! : Colors.grey[100]!,
+    return ThemedShimmer(
       child: ListTile(
         leading: Container(
           width: 50,
@@ -1036,6 +876,7 @@ class ListtileShimmer extends StatelessWidget {
   }
 }
 
+/// Builds the compact dropdown button that switches between the opportunity views (kanban, list, calendar, graph, activity) of [provider].
 Widget buildViewSelector(
     BuildContext context, OpportunityDataProvider provider) {
   final isDark = Theme.of(context).brightness == Brightness.dark;

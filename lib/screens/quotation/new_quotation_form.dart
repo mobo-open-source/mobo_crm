@@ -5,8 +5,8 @@ import 'package:mobo_crm/global_methods/widgets/date_picker/custom_date_picker.d
 import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
 import 'package:mobo_crm/global_methods/widgets/forms/mobo_form_card.dart';
 import 'package:mobo_crm/global_methods/widgets/forms/mobo_submit_button.dart';
+import 'package:mobo_crm/global_methods/widgets/pinned_action_bar.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
-import 'package:mobo_crm/global_methods/widgets/stage_widget.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/future_single_selection_textfield.dart';
 import 'package:mobo_crm/global_methods/widgets/textfields/single_selection_textfield.dart';
@@ -21,6 +21,7 @@ import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart
 import 'package:mobo_crm/screens/quotation/provider/quotation_view_provider.dart';
 import 'package:mobo_crm/screens/quotation/provider/quotebuilder_provider.dart';
 import 'package:mobo_crm/screens/quotation/widgets/quotation_tab_bar.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
 import 'package:mobo_crm/utils/globals.dart';
 import 'package:mobo_crm/utils/snackbar.dart';
 import 'package:provider/provider.dart';
@@ -53,8 +54,14 @@ import '../../core/navigation/data_loss_warning_dialog.dart';
 /// )
 /// ```
 class NewQuotationForm extends StatefulWidget {
+  /// Opportunity (`crm.lead`) the quotation is created for; `null` when it is
+  /// not started from the pipeline.
   final int? leadid;
+  /// Id of the existing `sale.order` to show or edit; `null` when a new
+  /// quotation is being created.
   final int? ordersaleid;
+  /// Whether the form was opened to create a quotation; a `null` [ordersaleid]
+  /// also implies creation.
   final bool isNew;
 
   const NewQuotationForm({
@@ -71,8 +78,14 @@ class NewQuotationForm extends StatefulWidget {
 /// The state class for [NewQuotationForm] handling form logic, UI, and
 /// data fetching.
 class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
+  /// Ids of the invoices linked to the order (`invoice_ids`), fetched when an
+  /// existing order is opened.
   List<int> invoiceIds = [];
+  /// Whether the linked invoice ids are still being fetched; the form shows its
+  /// loader meanwhile.
   bool isFetchingInvoices = false;
+  /// Whether the form creates a new quotation (no existing sale order) rather
+  /// than editing one.
   bool isCreate = false;
 
   @override
@@ -159,12 +172,16 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
         });
       }
     } catch (e) {
-      CustomSnackbar.showError(context, 'Failed to fetch invoices: $e');
+      if (mounted) {
+        CustomSnackbar.showError(context, 'Failed to fetch invoices: $e');
+      }
     } finally {
       setState(() => isFetchingInvoices = false);
     }
   }
 
+  /// Whether a new quotation has been touched (customer, reference, document or
+  /// address filled in), so leaving the form should ask for confirmation.
   bool _hasCreateChanges(QuotationFormProvider provider) {
     return provider.selectedpartnerid != null ||
         provider.referenceController.text.trim().isNotEmpty ||
@@ -181,7 +198,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
 
       if (shouldDiscard && mounted) {
         provider.isEdit = false;
-        provider.notifyListeners();
+        provider.refresh();
       }
       return;
     }
@@ -257,10 +274,11 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
             },
           );
         } else {
-          return WillPopScope(
-            onWillPop: () async {
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, result) async {
+              if (didPop) return;
               await _handleBack();
-              return false;
             },
             child: Scaffold(
               resizeToAvoidBottomInset: true,
@@ -295,7 +313,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                       IconButton(
                         icon: Icon(
                           HugeIcons.strokeRoundedPencilEdit02,
-                          color: isDark ? Colors.white : Colors.black,
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
                           size: 22,
                         ),
                         onPressed: () async {
@@ -309,7 +327,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                     IconButton(
                       icon: Icon(
                         HugeIcons.strokeRoundedMessageMultiple01,
-                        color: isDark ? Colors.white : Colors.black,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
                         size: 22,
                       ),
                       onPressed: () => _openChatter(
@@ -318,7 +336,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                   if(!isCreate)
                     PopupMenuButton<String>(
                       position: PopupMenuPosition.under,
-                    icon: Icon(Icons.more_vert, color: isDark ? Colors.white : Colors.black),
+                    icon: Icon(Icons.more_vert, color: isDark ? Colors.grey[400] : Colors.grey[600]),
                     color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                     onSelected: (value) async {
                       if (value == 'Send Message' && provider.saleId != null) {
@@ -330,6 +348,16 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                       } else if (value == 'Cancel' &&
                           provider.currentStatus != 'cancel' &&
                           provider.saleId != null) {
+                        final confirmed = await DataLossWarningDialog.show(
+                          context: context,
+                          title: 'Cancel Quotation?',
+                          message:
+                              'This quotation will be cancelled. You can set '
+                              'it back to a quotation later.',
+                          confirmText: 'Cancel Quotation',
+                          cancelText: 'Keep',
+                        );
+                        if (confirmed != true || !context.mounted) return;
                         await provider.handleCancelOnChange(
                           clientprovider.client!,
                           context,
@@ -395,13 +423,6 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                       final itemTextColor =
                           isDark ? Colors.white : Colors.black87;
                       return [
-                        if (provider.currentStatus != 'cancel' &&
-                            provider.saleId != null)
-                          PopupMenuItem<String>(
-                            value: 'Cancel',
-                            child: Text('Cancel',
-                                style: TextStyle(color: itemTextColor)),
-                          ),
                         if (provider.currentStatus != 'sale' &&
                             provider.currentStatus != 'cancel')
                           PopupMenuItem<String>(
@@ -445,6 +466,15 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                                 style: TextStyle(color: itemTextColor)),
                           ),
                         ],
+                        // Last, apart from the everyday actions above it.
+                        if (provider.currentStatus != 'cancel' &&
+                            provider.saleId != null)
+                          const PopupMenuItem<String>(
+                            value: 'Cancel',
+                            child: Text('Cancel',
+                                style:
+                                    TextStyle(color: StatusColors.statusRed)),
+                          ),
                       ];
                     },
                   ),
@@ -452,18 +482,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
               ),
               bottomNavigationBar: provider.isLoading || !provider.isEdit
                   ? null
-                  : Container(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.08),
-                            blurRadius: 8,
-                            offset: const Offset(0, -2),
-                          ),
-                        ],
-                      ),
+                  : PinnedActionBar(
                       child: MoboSubmitButton(
                           label: isCreate ? "Create Quotation" : "Save Changes",
                           isReady: !(provider.selectedpartnerid == null ||
@@ -487,7 +506,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                                       clientprovider.currentsession!,
                                       context,
                                     );
-                                    if (result) {
+                                    if (result && context.mounted) {
                                       setState(() {
                                         isCreate = false;
                                       });
@@ -543,7 +562,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                               borderRadius: BorderRadius.circular(16),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withOpacity(0.06),
+                                  color: Colors.black.withValues(alpha: 0.06),
                                   blurRadius: 12,
                                   offset: const Offset(0, 4),
                                 ),
@@ -557,30 +576,18 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      provider.quotationName ?? 'New',
-                                      style: TextStyle(
+                                      provider.quotationName,
+                                      style: const TextStyle(
                                         fontSize: 20,
                                         fontWeight: FontWeight.bold,
-                                        color: isDark
-                                            ? Colors.white
-                                            : AppStyle.primaryColor,
+                                        color: AppStyle.primaryColor,
                                       ),
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: Colors.green[50],
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Text(
-                                        provider.label ?? 'Quotation',
-                                        style: TextStyle(
-                                          color: Colors.green[700],
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
+                                    StatusColors.buildStatusBadge(
+                                      provider.label,
+                                      StatusColors.getStatusColor(
+                                          provider.currentStatus),
+                                      isDark: isDark,
                                     ),
                                   ],
                                 ),
@@ -621,9 +628,9 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                                 if (provider.formatDateexpire.text.isNotEmpty)
                                   Text(
                                     provider.formatDateexpire.text,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       fontSize: 13,
-                                      color: Colors.blue[600],
+                                      color: StatusColors.statusBlue,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -659,7 +666,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                               return Container(
                                 width: double.infinity,
                                 color: AppStyle.primaryColor
-                                    .withOpacity(0.10),
+                                    .withValues(alpha: 0.10),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [

@@ -6,10 +6,10 @@ import 'package:html/parser.dart';
 import 'package:mobo_crm/global_methods/services/isar_caching_service.dart';
 import 'package:mobo_crm/screens/lead/isar/lead_form_data_model.dart';
 import 'package:mobo_crm/global_methods/services/global_error_handler.dart';
+import 'package:mobo_crm/global_methods/services/global_method.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/models/models.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/models/chat_models/chat_model.dart';
 import 'package:mobo_crm/screens/lead/components/bottomsheet_lost.dart';
@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/company/services/company_session_service.dart';
 import '../../../core/company/session/company_session_manager.dart';
 import '../../../global_methods/widgets/forms/mobo_dropdown_styles.dart';
+import '../../../utils/odoo_failure.dart';
 import '../../../utils/snackbar.dart';
 
 /// Provider (ChangeNotifier) that manages the state and business logic
@@ -38,7 +39,15 @@ import '../../../utils/snackbar.dart';
 /// This provider is typically used together with a form UI that consumes its
 /// TextEditingControllers, selected* fields, and loading/error states.
 class LeadFormProvider extends ChangeNotifier {
+
+  /// Notifies listeners so widgets that depend on this provider rebuild.
+  ///
+  /// Screens edit controller-backed fields directly and call this to re-render;
+  /// `notifyListeners` itself is protected and cannot be called from a widget.
+  void refresh() => notifyListeners();
+  /// Company-aware RPC session used to post chatter messages and to look up the partners notified by a message.
   final CompanySessionService sessionService;
+  /// Isar cache service used to store the loaded lead form for offline fallback.
   final IsarService isarService;
 
   LeadFormProvider({
@@ -46,145 +55,237 @@ class LeadFormProvider extends ChangeNotifier {
     required this.isarService,
   });
 
+  /// Id of the current user; reset by [clearAll] but never assigned elsewhere, so [userId] stays `null`.
   int? _userId;
 
+  /// Server URL placeholder; always empty.
   final String _url = "";
+  /// Tags (`crm.tag`) of the loaded record, resolved from the local tag cache.
   List<LeadTag> _leadTags = [];
 
+  /// Conversion mode chosen in the conversion dialog: `convert` or `merge`.
   String _conversionAction = "convert";
+  /// Customer handling chosen in the conversion dialog: `create`, `exist` or `nothing`.
   String _customerOption = "create";
+  /// Names of merge candidates; declared for the merge picker but never filled.
   final List<String> _availableLeadNames = [];
+  /// Ids of merge candidates; declared for the merge picker but never filled.
   final List<int> _availableLeadIds = [];
+  /// Whether the record is being loaded or saved; starts `true` so screens show a skeleton until the first load finishes.
   bool isloading = true;
+  /// Whether the chatter messages are being fetched.
   bool isMessageLoading = false;
+  /// Whether the chatter messages of the current record have been loaded; reset when the record is reloaded.
   bool messageAlreadyLoaded = false;
 
   /// Set when the chatter failed to load, so the Messages screen can show a
   /// retry instead of silently looking like an empty, message-free chatter.
   String? messageError;
+  /// Customer ids; declared but never filled.
   final List<int> _customerIds = [];
+  /// Value of `active` for the loaded record; `false` means archived.
   bool? _active;
+  /// Value of `probability` (percent) for the loaded record.
   double? _probablity;
+  /// Salesperson id picked in the conversion dialog.
   int? _personValue;
+  /// Sales team id taken from the lead when the conversion dialog opens.
   int? _teamValue;
+  /// Display name of the customer picked in the conversion dialog.
   String? _selectedCustomer;
-  String? _otherDetails;
-  String? _errorMessage;
+  /// Loaded record in the app's own key naming (for example `name`, `emailFrom`, `stage`, `deadline`); also the baseline [hasFormChanged] compares against.
   final Map<String, dynamic> _data = {};
 
+  /// Loaded record's values, keyed as described on [_data].
   Map<String, dynamic> get data => _data;
+  /// Id of the record's stage (`stage_id`), or `null` when it has none.
   int? _stageid;
+  /// Error from the latest failed load, or `null` when the load succeeded.
   AppError? leadError;
+  /// Whether the latest load of the record failed and nothing could be shown.
   bool hasError = false;
 
   /// Bumped whenever the form switches record (load or reset), so a failed
   /// load's delayed error state can't land on a form opened after it.
   int _loadGeneration = 0;
 
+  /// Id of the record's current stage.
   int? get stageId => _stageid;
+  /// Duplicate leads offered in the conversion dialog and the ones picked to be merged with the current lead.
   List<LeadItem> selectedLeads = [];
+  /// Whether the form is in edit mode rather than read-only view mode.
   bool isEdit = false;
 
+  /// Id of the current user; `null` unless set elsewhere.
   int? get userId => _userId;
 
+  /// Probability (percent) of the loaded record, as edited through [updateProbability].
   double? get probablity => _probablity;
 
+  /// Server URL placeholder; always empty.
   String get url => _url;
+  /// Name of the record's stage as loaded; `Won` marks a won opportunity (see [isWon]).
   String? initialState = 'New';
+  /// Name of the sales team shown in the conversion dialog.
   String? _teamname;
+  /// Chatter messages of the current record, newest as returned by Odoo.
   List<Message> messageList = [];
 
+  /// Tags of the loaded record.
   List<LeadTag> get leadTags => _leadTags;
 
+  /// Conversion mode selected in the dialog: `convert` or `merge`.
   String get conversionAction => _conversionAction;
 
+  /// Customer handling selected in the dialog: `create`, `exist` or `nothing`.
   String get customerOption => _customerOption;
 
+  /// Whether the loaded record is active; `false` means archived, `null` before a load.
   bool? get active => _active;
 
+  /// Names of merge candidates; always empty.
   List<String> get availableLeadNames => _availableLeadNames;
 
+  /// Ids of merge candidates; always empty.
   List<int> get availableLeadIds => _availableLeadIds;
 
+  /// Customer ids; always empty.
   List<int> get customerIds => _customerIds;
 
+  /// Salesperson id picked in the conversion dialog. Throws when none is picked yet.
   int get personValue => _personValue!;
 
+  /// Sales team id of the lead being converted. Throws when it is not set.
   int get teamValue => _teamValue!;
 
+  /// Display name of the customer picked in the conversion dialog.
   String? get selectedCustomer => _selectedCustomer;
+  /// Expected revenue (`expected_revenue`) of the record, as a number.
   double expectedRevenue = 0;
+  /// Id of the selected salesperson (`user_id`).
   int? selectedSalespersonId;
+  /// Id of the selected sales team (`team_id`).
   int? selectedSalesTeamId;
+  /// Id of the selected customer (`partner_id`).
   int? selectedPartnerId;
+  /// Selected country (`country_id`).
   Country? selectedCountryId;
+  /// Raw `mail.tracking.value` rows used to render the changes shown in the chatter.
   List<Map<String, dynamic>> trackingValueList = [];
+  /// Selected state (`state_id`).
   StateClass? selectedStateId;
+  /// Set to `true` after a successful save or create and reset on load; nothing in the lead screens reads it.
   bool isChanged = false;
+  /// Controller of the `phone` field.
   TextEditingController phoneController = TextEditingController();
+  /// Controller of the `mobile` field.
   TextEditingController mobileController = TextEditingController();
+  /// Controller of the `email_from` field.
   TextEditingController emailController = TextEditingController();
+  /// Controller of the job position (`function`) field.
   TextEditingController jobPositionController = TextEditingController();
+  /// Controller of the `contact_name` field.
   TextEditingController contactNameController = TextEditingController();
+  /// Controller of the `description` (internal notes) field.
   TextEditingController descriptionController = TextEditingController();
+  /// Controller of the record `name` field.
   TextEditingController nameController = TextEditingController();
 
+  /// Controller of the `referred` field.
   TextEditingController referredController = TextEditingController();
+  /// Controller of the `expected_revenue` field.
   TextEditingController expectedRevenueController = TextEditingController();
+  /// Controller of the `street` field.
   TextEditingController streetController = TextEditingController();
+  /// Controller of the `city` field.
   TextEditingController cityController = TextEditingController();
+  /// Controller of the `zip` field.
   TextEditingController zipController = TextEditingController();
+  /// Controller of the `website` field.
   TextEditingController websiteController = TextEditingController();
+  /// Declared for a language field; unused.
   TextEditingController languageController = TextEditingController();
+  /// Controller of the `probability` field, in percent.
   TextEditingController probablityController = TextEditingController();
+  /// Controller of the company name (`partner_name`) field.
   TextEditingController compnayNameController = TextEditingController();
+  /// Controller of the read-only `day_open` (days to assign) field.
   TextEditingController dayOpenController = TextEditingController();
+  /// Controller of the read-only `day_close` (days to close) field.
   TextEditingController dayCloseController = TextEditingController();
+  /// Controller of the `message_bounce` (email bounce count) field.
   TextEditingController messageBounceController = TextEditingController();
+  /// Controller of a search field; disposed with the provider.
   final TextEditingController searchcontroller = TextEditingController();
+  /// Ids of the tags (`tag_ids`) selected on the form.
   List<int> selectedTagIds = [];
+  /// Id of the selected campaign (`campaign_id`).
   int? selectedCampaignId;
 
+  /// Id of the selected medium (`medium_id`).
   int? selectedMediumId;
+  /// Id of the selected source (`source_id`).
   int? selectedSourceId;
+  /// Expected closing date (`date_deadline`) as shown on the form, in Odoo's date format.
   String? expectedClosing;
+  /// Assignment date (`date_open`) as shown on the form.
   String? assignmentDate;
+  /// Closing date (`date_closed`) as shown on the form.
   String? closingDate;
+  /// Selected campaign (`utm.campaign`).
   Campaign? selectedCampaign;
+  /// Selected medium (`utm.medium`).
   Medium? selectedMedium;
+  /// Selected source (`utm.source`).
   Source? selectedSource;
+  /// Campaign options; declared but never filled here.
   List campaignList = [];
+  /// Country options; declared but never filled here.
   List countries = [];
+  /// State options; declared but never filled here.
   List stateList = [];
+  /// Stages (`crm.stage` `id` and `name`) loaded by [fetchStages].
   List stagesList = [];
+  /// Medium options; declared but never filled here.
   List mediumList = [];
+  /// Source options; declared but never filled here.
   List sourceList = [];
 
-  /// Compares current form values against original loaded data
+  /// Whether any form value differs from the data loaded for the record.
   bool hasFormChanged() {
     if (nameController.text.trim() != (data['name'] ?? '').trim()) return true;
-    if (mobileController.text.trim() != (data['mobile'] ?? '').trim())
+    if (mobileController.text.trim() != (data['mobile'] ?? '').trim()) {
       return true;
-    if (phoneController.text.trim() != (data['phone'] ?? '').trim())
+    }
+    if (phoneController.text.trim() != (data['phone'] ?? '').trim()) {
       return true;
-    if (emailController.text.trim() != (data['emailFrom'] ?? '').trim())
+    }
+    if (emailController.text.trim() != (data['emailFrom'] ?? '').trim()) {
       return true;
-    if (contactNameController.text.trim() != (data['contactName'] ?? '').trim())
+    }
+    if (contactNameController.text.trim() != (data['contactName'] ?? '').trim()) {
       return true;
-    if (descriptionController.text.trim() != (data['description'] ?? '').trim())
+    }
+    if (descriptionController.text.trim() != (data['description'] ?? '').trim()) {
       return true;
-    if (jobPositionController.text.trim() != (data['function'] ?? '').trim())
+    }
+    if (jobPositionController.text.trim() != (data['function'] ?? '').trim()) {
       return true;
-    if (streetController.text.trim() != (data['street'] ?? '').trim())
+    }
+    if (streetController.text.trim() != (data['street'] ?? '').trim()) {
       return true;
+    }
     if (cityController.text.trim() != (data['city'] ?? '').trim()) return true;
     if (zipController.text.trim() != (data['zip'] ?? '').trim()) return true;
-    if (websiteController.text.trim() != (data['website'] ?? '').trim())
+    if (websiteController.text.trim() != (data['website'] ?? '').trim()) {
       return true;
-    if (referredController.text.trim() != (data['referred'] ?? '').trim())
+    }
+    if (referredController.text.trim() != (data['referred'] ?? '').trim()) {
       return true;
-    if (compnayNameController.text.trim() != (data['companyName'] ?? '').trim())
+    }
+    if (compnayNameController.text.trim() != (data['companyName'] ?? '').trim()) {
       return true;
+    }
 
     final currentProb = double.tryParse(probablityController.text) ?? 0.0;
     if (currentProb != (probablity ?? 0.0)) return true;
@@ -196,40 +297,58 @@ class LeadFormProvider extends ChangeNotifier {
     if (selectedSalespersonId !=
         ((data['userId'] is List && data['userId'].isNotEmpty)
             ? data['userId'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
     if (selectedSalesTeamId !=
         ((data['teamId'] is List && data['teamId'].isNotEmpty)
             ? data['teamId'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
     if (selectedPartnerId !=
         ((data['partnerId'] is List && data['partnerId'].isNotEmpty)
             ? data['partnerId'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
     if (selectedCountryId?.id !=
         ((data['country'] is List && data['country'].isNotEmpty)
             ? data['country'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
     if (selectedStateId?.id !=
         ((data['state'] is List && data['state'].isNotEmpty)
             ? data['state'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
     if (selectedCampaign?.id !=
         ((data['campaign_id'] is List && data['campaign_id'].isNotEmpty)
             ? data['campaign_id'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
     if (selectedMedium?.id !=
         ((data['medium_id'] is List && data['medium_id'].isNotEmpty)
             ? data['medium_id'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
     if (selectedSource?.id !=
         ((data['source_id'] is List && data['source_id'].isNotEmpty)
             ? data['source_id'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
 
     if (stageId !=
         ((data['stage'] is List && data['stage'].isNotEmpty)
             ? data['stage'][0] as int?
-            : null)) return true;
+            : null)) {
+      return true;
+    }
 
     if (expectedClosing != data['deadline']) return true;
     if (assignmentDate != data['dateOpen']) return true;
@@ -244,7 +363,7 @@ class LeadFormProvider extends ChangeNotifier {
     return false;
   }
 
-  /// Initialize provider for new lead or existing record
+  /// Prepares the form for [lead]: loads stages and the record when [isNew] is false, or opens a blank form in edit mode when it is true.
   Future<void> init(dynamic lead, BuildContext context, bool isNew) async {
     final client =
         Provider.of<OdooClientManager>(context, listen: false).client;
@@ -283,7 +402,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Reset all form fields and state (used when creating new record)
+  /// Resets every form field and the loaded state for a new record of [type]; always returns `true`.
   bool clearAll(String type) {
     messageBounceController.text = "";
     compnayNameController.text = "";
@@ -344,10 +463,13 @@ class LeadFormProvider extends ChangeNotifier {
     return true;
   }
 
+  /// Name of the record's current stage.
   String? _currentStageName;
 
+  /// Name of the record's current stage, or `null` before a load.
   String? get currentStageName => _currentStageName;
 
+  /// Sets the stage to [id], looks its name up in [stagesList] (`Unknown` when missing), and marks the form as edited.
   void updateStageId(int id) {
     _stageid = id;
 
@@ -385,16 +507,20 @@ class LeadFormProvider extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Switches the form to edit mode and notifies listeners.
   void changeToEdit() {
     isEdit = true;
     notifyListeners();
   }
 
+  /// Whether the user has changed the form since it was loaded; enables the Save button.
   bool _formEdited = false;
+  /// Whether the field listeners count as user edits; stays off until the first microtask after [startTrackingChanges] so loading values is not seen as editing.
   bool _listenersActive = false;
+  /// Whether the user has changed the form since it was loaded.
   bool get formEdited => _formEdited;
 
-  /// Call this whenever any form field is changed by the user
+  /// Marks the form as edited by the user and notifies listeners the first time.
   void markFormEdited() {
     if (!_formEdited) {
       _formEdited = true;
@@ -421,6 +547,7 @@ class LeadFormProvider extends ChangeNotifier {
         compnayNameController,
       ];
 
+  /// Listener of the tracked controllers: marks the form as edited once tracking is active.
   void _onFieldEdited() {
     if (_listenersActive) {
       markFormEdited();
@@ -428,7 +555,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Start listening for form changes (call AFTER data is loaded)
+  /// Starts treating changes to the tracked controllers as user edits; call it after the data has been loaded.
   void startTrackingChanges() {
     _listenersActive = false;
     for (final c in _formControllers) {
@@ -440,6 +567,7 @@ class LeadFormProvider extends ChangeNotifier {
     });
   }
 
+  /// Stops treating controller changes as user edits and detaches the listeners.
   void stopTrackingChanges() {
     _listenersActive = false;
     for (final c in _formControllers) {
@@ -447,6 +575,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Sets the probability to [newValue] percent and notifies listeners.
   void updateProbability(double newValue) {
     _probablity = newValue;
     notifyListeners();
@@ -610,8 +739,8 @@ class LeadFormProvider extends ChangeNotifier {
         closedOn: text('date_closed'),
         expectedClosing: text('date_deadline'),
       );
-    } catch (e) {
-      debugPrint('[LeadFormProvider] conversion check for $leadId failed: $e');
+    } catch (_) {
+      // Conversion details are optional; treat a failed check as unknown.
       return null;
     }
   }
@@ -622,7 +751,7 @@ class LeadFormProvider extends ChangeNotifier {
       probabilityError ??
       (_data['type'] != 'opportunity' ? analysisDateError : null);
 
-  /// Load stages list (usually called once per session)
+  /// Loads the `crm.stage` list into [stagesList]; failures are ignored.
   Future<void> fetchStages(OdooClient client) async {
     try {
       final stages = await CompanySessionManager.callKwWithCompany({
@@ -638,7 +767,9 @@ class LeadFormProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Load chatter messages (with fallback when tracking_value_ids fails)
+  /// Loads the chatter messages of record [resId] on model [redModel].
+  ///
+  /// Falls back to a fetch without `tracking_value_ids` when the server rejects that field, and sets [messageError] when both fail. [loading] shows the loading state first.
   Future<void> fetchMessages(OdooClient client, String redModel, int resId,
       {bool loading = false}) async {
     if (loading) {
@@ -648,18 +779,14 @@ class LeadFormProvider extends ChangeNotifier {
     }
     try {
       await _fetchMessagesWithTracking(client, redModel, resId);
-    } catch (e, stack) {
+    } catch (e) {
       if (e.toString().contains('tracking_value_ids')) {
         try {
           await _fetchMessagesWithoutTracking(client, redModel, resId);
           return;
-        } catch (e2, stack2) {
-          debugPrint(
-              '[LeadFormProvider] fetchMessages($redModel, $resId) without-tracking fallback failed: $e2\n$stack2');
+        } catch (_) {
+          // Both fetches failed; the generic error below is reported instead.
         }
-      } else {
-        debugPrint(
-            '[LeadFormProvider] fetchMessages($redModel, $resId) failed: $e\n$stack');
       }
       // Keep whatever was already on screen rather than wiping it out from
       // under the user — only report that the refresh itself failed.
@@ -710,12 +837,13 @@ class LeadFormProvider extends ChangeNotifier {
         if (text.isNotEmpty) result[row['id'] as int] = text;
       }
       return result;
-    } catch (e) {
-      debugPrint('[LeadFormProvider] subtype descriptions failed: $e');
+    } catch (_) {
+      // Subtype descriptions are cosmetic; show messages without them.
       return {};
     }
   }
 
+  /// Fetches the record's chatter messages without `tracking_value_ids`, for servers that reject that field, and stores them in [messageList].
   Future<void> _fetchMessagesWithoutTracking(
       OdooClient client, String redModel, int resId) async {
     final response = await CompanySessionManager.callKwWithCompany({
@@ -763,6 +891,7 @@ class LeadFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Fetches the record's chatter messages together with their `mail.tracking.value` rows, and stores them in [messageList] and [trackingValueList].
   Future<void> _fetchMessagesWithTracking(
       OdooClient client, String redModel, int resId) async {
     final response = await CompanySessionManager.callKwWithCompany({
@@ -839,9 +968,7 @@ class LeadFormProvider extends ChangeNotifier {
         };
 
         trackingValueList = List<Map<String, dynamic>>.from(trackingResponse);
-      } catch (e, stack) {
-        debugPrint(
-            '[LeadFormProvider] tracking value enrichment failed, showing messages without it: $e\n$stack');
+      } catch (_) {
         trackingValueList = [];
       }
     }
@@ -858,7 +985,9 @@ class LeadFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Main fetch method — loads lead/opportunity + tags + messages
+  /// Loads the record [lead] (`crm.lead` `search_read`, archived included), its tags and the form values, and caches the form in Isar.
+  ///
+  /// A [lead] without an integer `id` (the create form) has nothing to load. [loading] shows the skeleton while fetching; a failure sets [hasError] and [leadError].
   Future<void> fetchStatus(OdooClient client, dynamic lead,
       {bool loading = false}) async {
     final generation = ++_loadGeneration;
@@ -1094,8 +1223,7 @@ class LeadFormProvider extends ChangeNotifier {
       }
       isloading = false;
       notifyListeners();
-    } catch (e, stack) {
-      debugPrint('[LeadFormProvider] fetchStatus($leadId) failed: $e\n$stack');
+    } catch (e) {
       final error = await ErrorHandler.handleException(e);
       // The form moved on to another record (or a new one) meanwhile.
       if (generation != _loadGeneration) return;
@@ -1122,7 +1250,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Fallback: load previously cached data from Isar
+  /// Fills the form from the Isar copy of lead [leadId]; returns `false` when none is cached.
   Future<bool> loadLeadFormDataById(int leadId) async {
     final prefs = await SharedPreferences.getInstance();
     int version = prefs.getInt('version') ?? 0;
@@ -1237,6 +1365,7 @@ class LeadFormProvider extends ChangeNotifier {
     return true;
   }
 
+  /// Maps Odoo's `false` placeholder for an empty value to `null`.
   dynamic _sanitize(dynamic value) {
     return value == false ? null : value;
   }
@@ -1249,11 +1378,13 @@ class LeadFormProvider extends ChangeNotifier {
   List<dynamic>? _relation(int? id, String? name) =>
       id == null ? null : [id, name ?? ''];
 
+  /// Sets the priority of the loaded record to [newPriority] locally and notifies listeners; it is written to Odoo on save.
   void updatePriority(int newPriority) {
     _data['priority'] = newPriority.toString();
     notifyListeners();
   }
 
+  /// Returns every `utm.campaign` (`id` and `name`), or an empty list when the call fails.
   Future<List<Campaign>> fetchCampaigns(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -1273,6 +1404,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns every `utm.medium` (`id` and `name`), or an empty list when the call fails.
   Future<List<Medium>> fetchMediums(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -1292,6 +1424,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns every `utm.source` (`id` and `name`), or an empty list when the call fails.
   Future<List<Source>> fetchSources(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -1311,6 +1444,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns every `res.country` (`id` and `name`), or an empty list when the call fails.
   Future<List<Country>> fetchCountries(OdooClient client) async {
     try {
       final countrylist = await CompanySessionManager.callKwWithCompany({
@@ -1330,6 +1464,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Moves lead [leadId] to the stage named `Won` and reloads [lead]; returns `false` when no such stage exists or a call fails.
   Future<bool> markLeadAsWon(
       int leadId, BuildContext context, dynamic lead) async {
     try {
@@ -1370,6 +1505,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Clears the loaded record's data, stage, probability and active flag, and notifies listeners.
   void clear() {
     _probablity = null;
     _stageid = null;
@@ -1378,7 +1514,6 @@ class LeadFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Save changes to existing lead/opportunity
   /// Writes the edited lead and reloads it.
   ///
   /// Stays in edit mode with the user's input intact when the write fails,
@@ -1515,8 +1650,7 @@ class LeadFormProvider extends ChangeNotifier {
         }
       }
       return true;
-    } catch (e, stack) {
-      debugPrint('[LeadFormProvider] saveChanges failed: $e\n$stack');
+    } catch (e) {
       if (context.mounted) {
         final reason = _odooErrorReason(e);
         CustomSnackbar.showError(
@@ -1544,19 +1678,24 @@ class LeadFormProvider extends ChangeNotifier {
     return 'Please try again.';
   }
 
+  /// Returns the plain text of the HTML fragment [htmlString], or an empty string when it has no body.
   String parseHtmlString(String htmlString) {
     final document = parse(htmlString);
     return document.body?.text ?? '';
   }
 
-  /// Create brand new lead or opportunity
+  /// Creates a new record of [type] from the form; returns `true` on success.
+  ///
+  /// Refuses an empty name or an invalid form with a snackbar.
   Future<bool> createOpportunity(
       OdooClient client, BuildContext context, String type) async {
     final prefs = await SharedPreferences.getInstance();
     int version = prefs.getInt('version') ?? 0;
 
     if (nameController.text.trim().isEmpty) {
-      CustomSnackbar.showWarning(context, 'Name cant be empty');
+      if (context.mounted) {
+        CustomSnackbar.showWarning(context, 'Name cant be empty');
+      }
 
       return false;
     }
@@ -1616,21 +1755,14 @@ class LeadFormProvider extends ChangeNotifier {
         'kwargs': {},
       });
 
-      if (response != null && response is int) {
-        if (context.mounted) {
-          CustomSnackbar.showSuccess(context, 'New $type Created successfully');
-        }
-        isChanged = true;
-        await fetchStatus(client, {'id': response});
-        notifyListeners();
-        return true;
-      }
       if (context.mounted) {
-        CustomSnackbar.showError(context, 'Error creating $type');
+        CustomSnackbar.showSuccess(context, 'New $type Created successfully');
       }
-      return false;
-    } catch (e, stack) {
-      debugPrint('[LeadFormProvider] createOpportunity failed: $e\n$stack');
+      isChanged = true;
+      await fetchStatus(client, {'id': response});
+      notifyListeners();
+      return true;
+    } catch (e) {
       if (context.mounted) {
         CustomSnackbar.showError(
             context, 'Could not create the $type: ${_odooErrorReason(e)}');
@@ -1642,7 +1774,9 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Show dialog → convert lead to opportunity (create/merge customer)
+  /// Opens the dialog that converts [lead] to an opportunity, with the options to create or link a customer and to merge duplicates.
+  ///
+  /// A lead that cannot be converted is refused with a snackbar instead.
   void showConversionPopup(BuildContext context, lead) {
     // Every entry point ends up here, so a dead or closed lead is refused
     // whichever menu it was opened from.
@@ -1686,16 +1820,15 @@ class LeadFormProvider extends ChangeNotifier {
     _conversionAction = 'convert';
     _customerOption = selectedPartnerId != null ? 'exist' : 'create';
 
-    final ScrollController _chipScrollController = ScrollController();
     // The dialog is height-capped and its body scrolls, so what a Customer
     // choice reveals (the picker for "Existing", the name box for "New") sits
     // below the fold. Choosing an option scrolls that part into view, or it
     // looks as if nothing happened.
-    final ScrollController _contentScrollController = ScrollController();
-    final GlobalKey _customerDetailKey = GlobalKey();
+    final ScrollController contentScrollController = ScrollController();
+    final GlobalKey customerDetailKey = GlobalKey();
     void revealCustomerDetail() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final detailContext = _customerDetailKey.currentContext;
+        final detailContext = customerDetailKey.currentContext;
         if (detailContext == null || !detailContext.mounted) return;
         Scrollable.ensureVisible(
           detailContext,
@@ -1706,8 +1839,8 @@ class LeadFormProvider extends ChangeNotifier {
       });
     }
 
-    final _mergeSearchController = TextEditingController();
-    final _mergeDropdownKey = GlobalKey<DropdownSearchState<LeadItem>>();
+    final mergeSearchController = TextEditingController();
+    final mergeDropdownKey = GlobalKey<DropdownSearchState<LeadItem>>();
 
     // Odoo builds the new customer from the lead's contact name, falling back
     // to the company name and then the lead name, so the box starts on the
@@ -1723,7 +1856,7 @@ class LeadFormProvider extends ChangeNotifier {
     showDialog(
       context: context,
       builder: (BuildContext context) {
-        bool _isLoading = false;
+        bool isLoading = false;
         String? newCustomerError;
         final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -1785,7 +1918,7 @@ class LeadFormProvider extends ChangeNotifier {
                       ),
                       Flexible(
                         child: SingleChildScrollView(
-                          controller: _contentScrollController,
+                          controller: contentScrollController,
                           padding: EdgeInsets.all(8),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1910,7 +2043,7 @@ class LeadFormProvider extends ChangeNotifier {
                                   constraints:
                                       const BoxConstraints(maxHeight: 300),
                                   child: DropdownSearch<LeadItem>.multiSelection(
-                                    key: _mergeDropdownKey,
+                                    key: mergeDropdownKey,
                                     compareFn: (a, b) => a.id == b.id,
                                     items: () {
                                       final seen = <int>{};
@@ -1959,7 +2092,7 @@ class LeadFormProvider extends ChangeNotifier {
                                                       border: Border.all(
                                                         color: const Color(
                                                                 0xFFC03355)
-                                                            .withOpacity(0.35),
+                                                            .withValues(alpha: 0.35),
                                                         width: 1,
                                                       ),
                                                     ),
@@ -2005,7 +2138,7 @@ class LeadFormProvider extends ChangeNotifier {
                                                       ],
                                                     ),
                                                   );
-                                                  }).toList(),
+                                                  }),
                                                   if (selectedItems.length > 2)
                                                     Container(
                                                       padding: const EdgeInsets
@@ -2037,7 +2170,7 @@ class LeadFormProvider extends ChangeNotifier {
                                     popupProps: PopupPropsMultiSelection.menu(
                                       showSearchBox: false,
                                       searchFieldProps: TextFieldProps(
-                                          controller: _mergeSearchController),
+                                          controller: mergeSearchController),
                                       showSelectedItems: true,
                                       menuProps: MenuProps(
                                         backgroundColor: isDark ? Colors.grey[850] : Colors.white,
@@ -2096,7 +2229,7 @@ class LeadFormProvider extends ChangeNotifier {
                                                       horizontal: 12),
                                               child: TextField(
                                                 controller:
-                                                    _mergeSearchController,
+                                                    mergeSearchController,
                                                 decoration: InputDecoration(
                                                   hintText: 'Search...',
                                                   filled: true,
@@ -2129,9 +2262,9 @@ class LeadFormProvider extends ChangeNotifier {
                                                     Alignment.centerRight,
                                                 child: GestureDetector(
                                                   onTap: () {
-                                                    _mergeSearchController
+                                                    mergeSearchController
                                                         .clear();
-                                                    _mergeDropdownKey
+                                                    mergeDropdownKey
                                                         .currentState
                                                         ?.closeDropDownSearch();
                                                   },
@@ -2315,7 +2448,7 @@ class LeadFormProvider extends ChangeNotifier {
                                       return Container(
                                         color: isCurrent
                                             ? Theme.of(context).primaryColor
-                                                .withOpacity(0.1)
+                                                .withValues(alpha: 0.1)
                                             : Colors.transparent,
                                         child: ListTile(
                                           title: Text(
@@ -2473,7 +2606,7 @@ class LeadFormProvider extends ChangeNotifier {
                                 ),
                                 if (_customerOption == "create")
                                   Column(
-                                    key: _customerDetailKey,
+                                    key: customerDetailKey,
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       const SizedBox(height: 12),
@@ -2547,7 +2680,7 @@ class LeadFormProvider extends ChangeNotifier {
                                   ),
                                 if (_customerOption == "exist")
                                   Column(
-                                    key: _customerDetailKey,
+                                    key: customerDetailKey,
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       const SizedBox(height: 12),
@@ -2621,7 +2754,7 @@ class LeadFormProvider extends ChangeNotifier {
                                                 color: isCurrent
                                                     ? Theme.of(context)
                                                         .primaryColor
-                                                        .withOpacity(0.1)
+                                                        .withValues(alpha: 0.1)
                                                     : Colors.transparent,
                                                 child: ListTile(
                                                   title: Text(
@@ -2718,7 +2851,7 @@ class LeadFormProvider extends ChangeNotifier {
                           width: double.infinity,
                           height: 54,
                           child: ElevatedButton(
-                            onPressed: _isLoading
+                            onPressed: isLoading
                                 ? null
                                 : () {
                                     final isConvert =
@@ -2742,7 +2875,7 @@ class LeadFormProvider extends ChangeNotifier {
                                     }
 
                                     setState(() {
-                                      _isLoading = true;
+                                      isLoading = true;
                                     });
                                     void handleConvertOpportunity() async {
                                       final nav = Navigator.of(context);
@@ -2778,7 +2911,7 @@ class LeadFormProvider extends ChangeNotifier {
                                         }
                                       } else if (context.mounted) {
                                         setState(() {
-                                          _isLoading = false;
+                                          isLoading = false;
                                         });
                                       }
                                     }
@@ -2794,7 +2927,7 @@ class LeadFormProvider extends ChangeNotifier {
                               elevation: 0,
                               shadowColor: Colors.transparent,
                             ),
-                            child: _isLoading
+                            child: isLoading
                                 ? const SizedBox(
                                     width: 24,
                                     height: 24,
@@ -2863,11 +2996,11 @@ class LeadFormProvider extends ChangeNotifier {
     throw lastError ?? Exception('Could not restore lead $id');
   }
 
+  /// Restores the archived lead [lead] and, on success, reloads it and refreshes the lead and pipeline lists; failures are reported with a snackbar.
   void restore(OdooClient client, dynamic lead, BuildContext context) async {
     try {
       await _restoreRecord(lead['id']);
     } catch (e) {
-      debugPrint('[LeadFormProvider] restore failed: $e');
       if (context.mounted) {
         CustomSnackbar.showError(context, 'Failed to restore lead');
       }
@@ -2887,8 +3020,8 @@ class LeadFormProvider extends ChangeNotifier {
         await Provider.of<OpportunityDataProvider>(context, listen: false)
             .refreshOpportunities(context);
       }
-    } catch (e) {
-      debugPrint('[LeadFormProvider] refresh after restore failed: $e');
+    } catch (_) {
+      // Best-effort refresh; the restore itself already succeeded.
     }
 
     if (context.mounted) {
@@ -2896,7 +3029,9 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Odoo model of the single-lead conversion wizard.
   static const _singleConvertWizard = 'crm.lead2opportunity.partner';
+  /// Odoo model of the mass conversion wizard, the only one left on Odoo 20.
   static const _massConvertWizard = 'crm.lead2opportunity.partner.mass';
 
   /// Odoo 20 dropped the single-lead conversion wizard; only the mass one
@@ -2917,6 +3052,7 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the leads that duplicate [leadId], as reported by the conversion wizard, into [selectedLeads] (cleared first); returns `false` when any call fails.
   Future<bool> getDuplicatedLeads(int leadId, BuildContext context) async {
     try {
       final single = await _hasSingleConvertWizard();
@@ -3047,6 +3183,9 @@ class LeadFormProvider extends ChangeNotifier {
     return partnerId;
   }
 
+  /// Converts lead [id] to an opportunity through the `crm.lead2opportunity.partner` wizard using the choices in [opportunityList] (`name`, `action`, `partner_id`, `user_id`, `team_id`, `customer_name`, merged lead ids).
+  ///
+  /// Re-checks on the server whether the lead may be converted and refuses a dead or closed lead. Returns `true` on success; on failure it shows the server's reason and removes any customer it created for the attempt.
   Future<bool> _convertOpportunity(int id, Map<String, dynamic> opportunityList,
       BuildContext context) async {
     int? createdPartnerId;
@@ -3200,8 +3339,17 @@ class LeadFormProvider extends ChangeNotifier {
     } catch (e) {
       await _discardCreatedCustomer(createdPartnerId);
       if (context.mounted) {
-        CustomSnackbar.showError(
-            context, 'Failed to convert lead to opportunity');
+        // Odoo's own wording when it refuses (e.g. "Select at least two
+        // Leads/Opportunities from the list to merge them."); the generic
+        // toast only when the server said nothing readable, such as offline.
+        final serverMessage =
+            describeOdooFailure(e, action: 'convert this lead').fullMessage;
+        if (serverMessage != null) {
+          GlobalMethod.showErrorDialog(error: serverMessage, ctx: context);
+        } else {
+          CustomSnackbar.showError(
+              context, 'Failed to convert lead to opportunity');
+        }
       }
       return false;
     }
@@ -3223,6 +3371,7 @@ class LeadFormProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Reasons offered for losing a record in the legacy lost dialog.
   final List<String> options = [
     "Too expensive",
     "We don't have people/skills",
@@ -3230,10 +3379,14 @@ class LeadFormProvider extends ChangeNotifier {
     "Technical reasons",
     "Something else"
   ];
+  /// Reason picked in the legacy lost dialog.
   String? selectedValue;
+  /// Controller of the search field of the legacy lost dialog.
   TextEditingController searchController = TextEditingController();
+  /// Whether the legacy lost dialog accepts a typed reason.
   bool isCustomInput = false;
 
+  /// Shows the lost-reason bottom sheet ([CustomDropdownLost]) for [leadData] and returns whether the record was marked as lost.
   Future<bool> showBottomSheet(BuildContext context, dynamic leadData) async {
     try {
       final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -3272,12 +3425,19 @@ class LeadFormProvider extends ChangeNotifier {
 
 /// Small stateless tile used in merge-lead selection dropdown
 class OpportunityTile extends StatelessWidget {
+  /// Title line: the opportunity name.
   final String? opportunity;
+  /// Contact person name.
   final String? contactName;
+  /// Contact email address.
   final String? email;
+  /// Background colour of the tile.
   final Color cardColor;
+  /// Salesperson display name.
   final String? salesperson;
+  /// Whether the close button is shown.
   final bool close;
+  /// Called when the close button is tapped.
   final void Function()? onPressed;
 
   const OpportunityTile({
@@ -3359,16 +3519,18 @@ Widget _buildCustomerOption({
       ),
       child: Row(
         children: [
-          Radio<String>(
-            value: value,
+          RadioGroup<String>(
             groupValue: groupValue,
             onChanged: onChanged,
-            fillColor: WidgetStatePropertyAll(
-              isSelected
-                  ? Theme.of(context).primaryColor
-                  : Colors.grey.shade400,
+            child: Radio<String>(
+              value: value,
+              fillColor: WidgetStatePropertyAll(
+                isSelected
+                    ? Theme.of(context).primaryColor
+                    : Colors.grey.shade400,
+              ),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -3382,50 +3544,6 @@ Widget _buildCustomerOption({
             ),
           ),
         ],
-      ),
-    ),
-  );
-}
-
-/// Builds a single equal-width pill/capsule toggle button used in the
-/// "Customer" section of the Convert to Opportunity dialog.
-Widget _buildCapsuleBtn(
-  String label,
-  String value,
-  String selectedValue,
-  bool isDark,
-  VoidCallback onTap,
-) {
-  final isSelected = selectedValue == value;
-  return Expanded(
-    child: GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 44,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF000000)
-              : (isDark ? Colors.grey[800] : Colors.white),
-          border: Border.all(
-            color: isSelected
-                ? const Color(0xFF000000)
-                : (isDark ? Colors.grey[600]! : Colors.grey[300]!),
-            width: 1,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: isSelected
-                ? Colors.white
-                : (isDark ? Colors.grey[300] : Colors.grey[700]),
-          ),
-        ),
       ),
     ),
   );

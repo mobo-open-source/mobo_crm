@@ -92,12 +92,13 @@ class CustomSnackbar {
     WidgetsBinding.instance.addPostFrameCallback((_) => tryShow());
   }
 
-  // ── above dialogs, sheets and menus ──────────────────────────────────────
-
   /// The toast currently on screen, so a new one can replace it (as showing a
   /// new SnackBar replaces the previous one).
   static OverlayEntry? _toastEntry;
 
+  /// The root [Navigator] for [context], or `null` if none can be found.
+  ///
+  /// The root navigator is the one whose overlay is drawn above dialogs and sheets.
   static NavigatorState? _rootNavigator(BuildContext context) {
     try {
       return Navigator.maybeOf(context, rootNavigator: true);
@@ -182,6 +183,9 @@ class CustomSnackbar {
     }
   }
 
+  /// Removes the on-screen toast from the overlay, if any, and clears [_toastEntry].
+  ///
+  /// Safe to call when no toast is showing.
   static void _removeToast() {
     final entry = _toastEntry;
     _toastEntry = null;
@@ -194,8 +198,10 @@ class CustomSnackbar {
     } catch (_) {}
   }
 
-  // ── regular SnackBar ─────────────────────────────────────────────────────
-
+  /// Shows the regular floating `SnackBar` through [messenger], replacing any current one.
+  ///
+  /// [themeContext] only decides dark or light styling and may be `null`, in
+  /// which case light styling is used. Never throws.
   static void _showWithMessenger(
       ScaffoldMessengerState messenger,
       BuildContext? themeContext,
@@ -291,7 +297,9 @@ class CustomSnackbar {
     );
   }
 
-  /// Internal helper: returns icon + colors for each snackbar type
+  /// Returns the icon and colours used for snackbars of [type].
+  ///
+  /// [isDark] picks between the dark and light background tint.
   static _SnackbarColors _getColorsForType(SnackbarType type, bool isDark) {
     switch (type) {
       case SnackbarType.info:
@@ -333,6 +341,7 @@ class CustomSnackbar {
     }
   }
 
+  /// Shows a success snackbar titled `Success` with [message].
   static void showSuccess(BuildContext context, String message) {
     show(
       context: context,
@@ -342,6 +351,7 @@ class CustomSnackbar {
     );
   }
 
+  /// Shows an error snackbar titled `Error` with [message].
   static void showError(BuildContext context, String message) {
     show(
       context: context,
@@ -351,6 +361,7 @@ class CustomSnackbar {
     );
   }
 
+  /// Shows an informational snackbar titled `Info` with [message].
   static void showInfo(BuildContext context, String message) {
     show(
       context: context,
@@ -360,6 +371,7 @@ class CustomSnackbar {
     );
   }
 
+  /// Shows a warning snackbar titled `Warning` with [message].
   static void showWarning(BuildContext context, String message) {
     show(
       context: context,
@@ -396,11 +408,16 @@ class _ToastCard extends StatefulWidget {
   State<_ToastCard> createState() => _ToastCardState();
 }
 
+/// State of [_ToastCard]: runs the slide/fade animation and the auto-dismiss timer.
 class _ToastCardState extends State<_ToastCard>
     with SingleTickerProviderStateMixin {
+  /// Drives the entrance and exit animation.
   late final AnimationController _controller;
+  /// Slides the card down from above the screen edge as the animation advances.
   late final Animation<Offset> _slide;
+  /// Fires after the card's visible duration to dismiss it; cancelled on early close.
   Timer? _timer;
+  /// Whether the exit animation has started, so a tap and the timer cannot both close it.
   bool _closing = false;
 
   @override
@@ -419,6 +436,9 @@ class _ToastCardState extends State<_ToastCard>
     _timer = Timer(widget.visibleFor, _close);
   }
 
+  /// Plays the exit animation, then reports closure through `onClosed`.
+  ///
+  /// Ignored if the card is already closing or unmounted.
   Future<void> _close() async {
     if (_closing || !mounted) return;
     _closing = true;
@@ -478,11 +498,15 @@ class _ToastCardState extends State<_ToastCard>
   }
 }
 
-/// Internal color/icon bundle for each snackbar type
+/// Icon and colour bundle describing how one [SnackbarType] is drawn.
 class _SnackbarColors {
+  /// Icon shown in the circular badge.
   final IconData icon;
+  /// Colour of the icon.
   final Color iconColor;
+  /// Background tint of the icon badge.
   final Color iconBackgroundColor;
+  /// Background colour of the whole snackbar, taken from the info/success/warning/error palette.
   final Color backgroundColor;
 
   _SnackbarColors({

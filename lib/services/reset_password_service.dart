@@ -1,8 +1,25 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+/// Requests an Odoo password-reset email by driving the server's web reset form.
+///
+/// Odoo exposes no stable JSON-RPC call for "forgot password", so this service
+/// posts to the same HTML endpoints the web login page uses (`/web/reset_password`
+/// and `/auth_signup/reset_password`) and infers the outcome from the response
+/// status and page text. It sends no credentials; the user only supplies the login
+/// (email) to reset. Because the outcome is inferred from page text, a reported
+/// success means the server accepted the request, not that an email was delivered.
 class ResetPasswordService {
+  /// Asks the server at [serverUrl] to send a reset email for [login] on [database].
+  ///
+  /// Prepends `https://` when [serverUrl] has no scheme and strips a trailing
+  /// slash. Tries the web-form flow first, then probes a list of known reset
+  /// endpoints, and finally falls back to a signup-style JSON request. Gives up
+  /// with a failure message when the server shows a reCAPTCHA, since that cannot
+  /// be completed automatically.
+  ///
+  /// Never throws: returns a map with `success` (bool) and a user-facing
+  /// `message` (String), including for timeouts and network errors.
   static Future<Map<String, dynamic>> sendResetPasswordEmail({
     required String serverUrl,
     required String database,
@@ -304,6 +321,7 @@ class ResetPasswordService {
     }
   }
 
+  /// Whether the lower-cased [responseBody] contains wording that confirms a reset email was sent.
   static bool _containsSuccessIndicators(String responseBody) {
     return responseBody.contains('password reset') ||
         responseBody.contains('email sent') ||
@@ -313,6 +331,10 @@ class ResetPasswordService {
         responseBody.contains('email has been sent');
   }
 
+  /// Whether the lower-cased [responseBody] contains wording that indicates the user or email was rejected.
+  ///
+  /// The bare word `error` is included, so this is a loose heuristic and is
+  /// always checked after [_containsSuccessIndicators].
   static bool _containsErrorIndicators(String responseBody) {
     return responseBody.contains('user not found') ||
         responseBody.contains('invalid email') ||
@@ -321,12 +343,21 @@ class ResetPasswordService {
         responseBody.contains('invalid user');
   }
 
+  /// Whether [email] has a plausible address shape (`name@domain.tld`).
+  ///
+  /// A syntax check only; it does not confirm that the mailbox exists.
   static bool isValidEmail(String email) {
     return RegExp(
       r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
     ).hasMatch(email);
   }
 
+  /// Builds the form fields to post to the reset page from its [html].
+  ///
+  /// Always includes `login` ([login]), `db` (when [database] is not empty) and
+  /// `redirect`. Adds any hidden input whose name contains `token` or `csrf`, and
+  /// the CSRF token found in a `csrf-token` meta tag or inline script, which takes
+  /// precedence over hidden inputs.
   static Map<String, String> _extractAllFormData(
     String html,
     String login,
@@ -398,6 +429,10 @@ class ResetPasswordService {
     return formData;
   }
 
+  /// Extracts the CSRF token from the reset form [html], or null when none is found.
+  ///
+  /// Tries a hidden `csrf_token` input, the `csrf-token` meta tag and inline
+  /// script assignments, in that order, and returns the first non-empty match.
   static String? _extractCsrfToken(String html) {
     final patterns = [
       RegExp(
@@ -428,6 +463,7 @@ class ResetPasswordService {
     return null;
   }
 
+  /// Whether the page [responseBody] embeds a reCAPTCHA challenge.
   static bool _detectRecaptcha(String responseBody) {
     final body = responseBody.toLowerCase();
 
@@ -449,6 +485,10 @@ class ResetPasswordService {
     return false;
   }
 
+  /// Fallback reset attempt that posts a JSON-RPC request to `/auth_signup/signup` with `type: reset`.
+  ///
+  /// Returns a success map when the server answers 200 without an error. In any
+  /// other case, including exceptions, defers to [_tryWebInterfaceReset].
   static Future<Map<String, dynamic>> _tryDirectApiReset(
     String cleanUrl,
     String database,
@@ -502,6 +542,13 @@ class ResetPasswordService {
     }
   }
 
+  /// Resets the password by replaying the browser flow against `/web/reset_password`.
+  ///
+  /// Loads the login page and then the reset form, collecting session cookies and
+  /// the CSRF token along the way, and posts the form without following the
+  /// redirect. A 302 or 303 answer is read as success; a 200 answer is classified
+  /// by its page text. Returns a failure map when the form cannot be loaded or an
+  /// exception occurs. Always returns a map with `success` and `message`.
   static Future<Map<String, dynamic>> _tryWebInterfaceReset(
     String cleanUrl,
     String database,
@@ -514,23 +561,15 @@ class ResetPasswordService {
 
       final Map<String, String> cookies = {};
 
-      final initialGet = await _getFollowingRedirects(
+      await _getFollowingRedirects(
         '$loginUrl?redirect=/web/login$dbQuery',
         cookies,
-      );
-
-      debugPrint(
-        '[ResetPassword] initialGet final statusCode=${initialGet.statusCode}',
       );
 
       final resetGet = await _getFollowingRedirects(
         '$resetUrl?redirect=/web/login$dbQuery',
         cookies,
         referer: '$loginUrl?redirect=/web/login$dbQuery',
-      );
-
-      debugPrint(
-        '[ResetPassword] resetGet final statusCode=${resetGet.statusCode}',
       );
 
       if (resetGet.statusCode != 200) {
@@ -549,12 +588,6 @@ class ResetPasswordService {
 
       formData['login'] = login;
       formData['redirect'] = '/web/login';
-
-      debugPrint(
-        '[ResetPassword] resetGet.statusCode=${resetGet.statusCode} '
-        'csrfToken=${csrfToken == null ? 'NOT FOUND' : 'found (${csrfToken.length} chars)'} '
-        'formData keys=${formData.keys.toList()}',
-      );
 
       final postHeaders = {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -585,11 +618,6 @@ class ResetPasswordService {
       } finally {
         postClient.close();
       }
-
-      debugPrint(
-        '[ResetPassword] postResponse.statusCode=${postResponse.statusCode} '
-        'body(first 500 chars)=${postResponse.body.substring(0, postResponse.body.length < 500 ? postResponse.body.length : 500)}',
-      );
 
       if (postResponse.statusCode == 302 || postResponse.statusCode == 303) {
         return {
@@ -627,8 +655,7 @@ class ResetPasswordService {
         'message':
             'Unable to reset password automatically. Please try again later or contact your administrator.',
       };
-    } catch (e) {
-      debugPrint('[ResetPassword] exception in _tryWebInterfaceReset: $e');
+    } catch (_) {
       return {
         'success': false,
         'message':
@@ -637,6 +664,13 @@ class ResetPasswordService {
     }
   }
 
+  /// GETs [url] while following redirects by hand so cookies are kept across hops.
+  ///
+  /// Cookies set by each response are merged into [cookies], which the caller
+  /// owns, and sent on the next request. [referer] is sent on the first request.
+  /// Throws [http.ClientException] after more than [maxHops] redirects or when the
+  /// same URL is revisited with identical cookies. Each request times out after
+  /// 15 seconds.
   static Future<http.Response> _getFollowingRedirects(
     String url,
     Map<String, String> cookies, {
@@ -690,11 +724,6 @@ class ResetPasswordService {
         cookies.addAll(_parseCookies(setCookie));
       }
 
-      debugPrint(
-        '[ResetPassword] GET $currentUrl -> ${response.statusCode}'
-        '${response.statusCode >= 300 && response.statusCode < 400 ? ' Location=${response.headers['location']}' : ''}',
-      );
-
       if (response.statusCode < 300 || response.statusCode >= 400) {
         return response;
       }
@@ -713,6 +742,11 @@ class ResetPasswordService {
     throw http.ClientException('Too many redirects', Uri.parse(currentUrl));
   }
 
+  /// Parses a `Set-Cookie` header value into a name-to-value map.
+  ///
+  /// Reads only the first `name=value` pair of each cookie (the start of the
+  /// header, or the text after a comma and space), so attributes such as `Path`
+  /// or `Expires` are ignored.
   static Map<String, String> _parseCookies(String cookieHeader) {
     final cookies = <String, String>{};
     final cookiePattern = RegExp(

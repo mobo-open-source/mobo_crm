@@ -59,10 +59,16 @@ class AddressTabWidget extends StatefulWidget {
   State<AddressTabWidget> createState() => _AddressTabWidgetState();
 }
 
+/// State for [AddressTabWidget]: holds the country list loaded from Odoo and builds the address form.
 class _AddressTabWidgetState extends State<AddressTabWidget> {
+  /// Whether the `res.country` list is currently being fetched by [fetchCountries].
   bool isCountryLoading = false;
+  /// Countries fetched from `res.country`, used as the options of the country dropdown.
   List<Country> countryList = [];
 
+  /// Loads `id` and `name` of every `res.country` record into [countryList], toggling [isCountryLoading].
+  ///
+  /// Failures are swallowed, leaving the list as it was. [clientprovider] is not used.
   Future<void> fetchCountries(OdooClientManager clientprovider) async {
     try {
       setState(() => isCountryLoading = true);
@@ -110,8 +116,6 @@ class _AddressTabWidgetState extends State<AddressTabWidget> {
             Divider(
               height: 1,
               color: isDark ? Colors.grey[700] : Colors.grey.shade200,
-              indent: 10,
-              endIndent: 10,
             ),
             Padding(
               padding: const EdgeInsets.all(16.0),

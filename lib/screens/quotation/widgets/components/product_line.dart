@@ -173,7 +173,6 @@ class OrderLinesTabState extends State<OrderLinesTab> {
 /// OptionalProductsList()
 /// ```
 class OptionalProductsList extends StatefulWidget {
-  /// Creates a widget for displaying optional products in a quotation.
   const OptionalProductsList({super.key});
 
   @override

@@ -121,10 +121,10 @@ void main() async {
                 sessionService: CompanySessionServiceImpl())),
         ChangeNotifierProvider(create: (context) => ActivityCreateProvider()),
         ChangeNotifierProvider(create: (context) => DiscussProvider()),
-        ChangeNotifierProvider(create: (context) => MailDataProvider()),
-        ChangeNotifierProvider(create: (context) => StageProvider()),
-        ChangeNotifierProvider(
-            create: (context) => ProfileConfigurationProvider()),
+          ChangeNotifierProvider(create: (context) => MailDataProvider()),
+          ChangeNotifierProvider(create: (context) => StageProvider()),
+          ChangeNotifierProvider(
+              create: (context) => ProfileConfigurationProvider()),
       ],
       child: RestartApp(
         child: MyApp(
@@ -140,6 +140,7 @@ void main() async {
 /// Configures the [MaterialApp] with theme support (light/dark),
 /// named routes, global keys, and network status initialization.
 class MyApp extends StatelessWidget {
+  /// Login flag read from SharedPreferences at startup; currently not used when building the app.
   final bool isLoggedIn;
 
   const MyApp({super.key, required this.isLoggedIn});
@@ -164,7 +165,7 @@ class MyApp extends StatelessWidget {
         // Tapping anywhere that isn't a field or a button puts the keyboard
         // away, on every screen, dialog and sheet. Translucent so it also
         // sees taps on empty space; a text field or button underneath still
-        // wins the tap, so typing and pressing are unaffected.Open with his setup (5 minutes): which modules, who uses the standard mobile version and what they find lacking, how many users and locations.
+        // wins the tap, so typing and pressing are unaffected.
 
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
@@ -196,10 +197,14 @@ class MyApp extends StatelessWidget {
 /// Useful when changing language, server URL, theme that requires full rebuild,
 /// or after login/logout in some architectures.
 class RestartApp extends StatefulWidget {
+  /// Subtree rebuilt from scratch whenever [restart] is called.
   final Widget child;
 
   const RestartApp({super.key, required this.child});
 
+  /// Rebuilds the whole widget tree below the nearest [RestartApp], discarding all widget state.
+  ///
+  /// Does nothing if [context] has no [RestartApp] ancestor.
   static void restart(BuildContext context) {
     context.findAncestorStateOfType<_RestartAppState>()?.restartApp();
   }
@@ -208,9 +213,12 @@ class RestartApp extends StatefulWidget {
   State<RestartApp> createState() => _RestartAppState();
 }
 
+/// State of [RestartApp]: replaces its key to force a full rebuild of the child.
 class _RestartAppState extends State<RestartApp> {
+  /// Key of the wrapped subtree; replacing it makes Flutter discard and recreate the subtree.
   Key key = UniqueKey();
 
+  /// Gives the subtree a new key, which rebuilds it from scratch.
   void restartApp() {
     setState(() {
       key = UniqueKey();

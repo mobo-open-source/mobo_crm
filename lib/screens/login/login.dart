@@ -12,7 +12,6 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/company/services/company_session_service_impl.dart';
-import '../../global_methods/services/global_error_handler.dart';
 import '../../global_methods/services/isar_caching_service.dart';
 import '../customers/provider/customer_data_provider.dart';
 import '../discuss/providers/discuss_provider.dart';
@@ -40,9 +39,16 @@ import '../../utils/globals.dart';
 /// - TOTP required → TotpPage
 /// - Module missing → Server setup
 class LoginPage extends StatefulWidget {
+  /// Whether to clear the cached Odoo client state when the screen opens.
   final bool clearAll;
+
+  /// Server address (without scheme) chosen on the setup screen; sign-in is blocked when empty.
   final String? serverUrl;
+
+  /// Database chosen on the setup screen; sign-in is blocked when empty.
   final String? database;
+
+  /// URL scheme, `https://` or `http://`, found to work on the setup screen.
   final String? protocol;
 
   const LoginPage(
@@ -65,21 +71,35 @@ class LoginPage extends StatefulWidget {
 /// - Password visibility
 /// - Server URL & database from previous screen
 class LoginPageState extends State<LoginPage> {
+  /// Key used to validate the username and password fields.
   final _loginFormKey = GlobalKey<FormState>();
+
+  /// Controller for the username (Odoo login) field.
   final _usernameController = TextEditingController();
+
+  /// Controller for the password field.
   final _passwordController = TextEditingController();
 
+  /// Whether a sign-in request is running, which disables the form and shows progress.
   bool _isLoading = false;
+
+  /// Whether the user has pressed Sign In, so field errors are only shown after a first attempt.
   bool _submitted = false;
+
+  /// Error message shown under the form, or null when there is none.
   String? _errorMessage;
 
   /// Set when the database has expired, so signing in is refused.
   DatabaseExpiredException? _expiredDatabase;
+
+  /// Whether the password is shown in clear text.
   bool _isPasswordVisible = false;
 
+  /// Server address taken from [LoginPage.serverUrl]; empty when none was given.
   late String serverUrl;
+
+  /// Database taken from [LoginPage.database]; empty when none was given.
   late String database;
-  final _storageService = StorageService();
 
   @override
   void initState() {
@@ -112,7 +132,7 @@ class LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: true,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           if (Navigator.of(context).canPop()) {
             Navigator.of(context).pop();
@@ -150,6 +170,8 @@ class LoginPageState extends State<LoginPage> {
     );
   }
 
+  /// Builds the username and password fields, the Forgot Password link, the error or
+  /// expired-database notice and the Sign In button.
   Widget _buildLoginForm() {
     return AutofillGroup(
       child: Column(
@@ -201,9 +223,16 @@ class LoginPageState extends State<LoginPage> {
                 ? AutovalidateMode.onUserInteraction
                 : AutovalidateMode.disabled,
           ),
+          const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: _isLoading
                   ? null
                   : () {
@@ -220,7 +249,7 @@ class LoginPageState extends State<LoginPage> {
               child: Text(
                 'Forgot Password?',
                 style: GoogleFonts.manrope(
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: _isLoading ? Colors.white54 : Colors.white70,
                   decorationColor: _isLoading ? Colors.white54 : Colors.white,
@@ -228,6 +257,7 @@ class LoginPageState extends State<LoginPage> {
               ),
             ),
           ),
+          const SizedBox(height: 8),
           if (_expiredDatabase != null) ...[
             LoginBlockedNotice(
               title: _expiredDatabase!.title,
@@ -235,12 +265,9 @@ class LoginPageState extends State<LoginPage> {
             ),
             const SizedBox(height: 14),
           ],
-          if (_errorMessage != null) ...[
-            LoginErrorDisplay(error: _errorMessage),
-            SizedBox(
-              height: 10,
-            ),
-          ],
+          // Always holds its room, so a message appearing doesn't push the
+          // button down.
+          LoginErrorDisplay(error: _errorMessage),
           LoginButton(
             text: 'Sign In',
             isLoading: _isLoading,
@@ -470,6 +497,14 @@ class LoginPageState extends State<LoginPage> {
     return (widget.protocol ?? 'https://') + baseUrl;
   }
 
+  /// Validates the form and signs in through [LoginService], then routes on the outcome.
+  ///
+  /// On success it clears the previous account's cache, saves the server to the URL
+  /// history and replaces the screen with `/init`. A missing module returns to
+  /// `/server_setup` with a dialog, a TOTP requirement opens [TotpPage], an access
+  /// refusal shows a dialog, and an expired database or a failure sets an inline
+  /// message so the user stays on this screen. Does nothing after the form fails
+  /// validation or the screen is disposed.
   Future<void> _performLogin() async {
     setState(() {
       _submitted = true;
@@ -492,6 +527,7 @@ class LoginPageState extends State<LoginPage> {
       password: _passwordController.text.trim(),
     );
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
     switch (result.status) {
@@ -503,6 +539,7 @@ class LoginPageState extends State<LoginPage> {
           database: database,
           username: _usernameController.text.trim(),
         );
+        if (!mounted) return;
         Navigator.pushReplacementNamed(context, '/init');
         break;
 

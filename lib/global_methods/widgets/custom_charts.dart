@@ -17,9 +17,16 @@ import '../../utils/globals.dart';
 ///   - Category X-axis and numeric Y-axis
 ///   - Single solid color bars (primary theme color)
 class BarChartWidget extends StatelessWidget {
+  /// Rows returned by the dashboard/forecast query, one per stage, month or quotation.
   final List<Map<String, dynamic>> stageData;
+
+  /// Metric label chosen in the filter dropdown (e.g. "Expected Revenue"); mapped to a row key by `_getDataKey`.
   final String selectedFilter;
+
+  /// Which dataset is plotted (`forecast`, `activities`, `quotation` or a pipeline stage chart); decides which row field names the bars.
   final String label;
+
+  /// Whether the chart data is still being fetched; with no rows yet a spinner is shown.
   final bool isGrapgnLoading;
 
   const BarChartWidget({
@@ -30,7 +37,7 @@ class BarChartWidget extends StatelessWidget {
     required this.label,
   });
 
-  /// Builds centered empty state with Lottie animation
+  /// Builds a top-centered empty state with a Lottie animation, title and optional subtitle and button.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -72,7 +79,7 @@ class BarChartWidget extends StatelessWidget {
     );
   }
 
-  /// Default empty state widget
+  /// Builds the "No Leads Found" empty state shown when there is nothing to plot.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return _buildCenteredLottie(
@@ -116,6 +123,7 @@ class BarChartWidget extends StatelessWidget {
     );
   }
 
+  /// Builds the fl_chart configuration for the bars: a Y range up to 10% above the highest value, rotated truncated X labels, dashed grid lines and a tooltip with stage and value.
   BarChartData _buildBarChartData(bool isDark) {
     final barDataList = _getBarChartData();
 
@@ -204,8 +212,8 @@ class BarChartWidget extends StatelessWidget {
         horizontalInterval: (maxY - minY) / 5,
         getDrawingHorizontalLine: (value) => FlLine(
           color: isDark
-              ? Colors.grey.shade700.withOpacity(0.5)
-              : Colors.grey.shade400.withOpacity(0.7),
+              ? Colors.grey.shade700.withValues(alpha: 0.5)
+              : Colors.grey.shade400.withValues(alpha: 0.7),
           strokeWidth: 1.0,
           dashArray: [7, 5],
         ),
@@ -245,6 +253,7 @@ class BarChartWidget extends StatelessWidget {
     );
   }
 
+  /// Returns true when every row's selected metric is zero, so an empty state is shown instead of a flat chart.
   bool _areAllValuesZero() {
     String dataKey = _getDataKey(selectedFilter);
     List<dynamic> values = stageData.map((data) {
@@ -253,6 +262,7 @@ class BarChartWidget extends StatelessWidget {
     return values.every((value) => value == 0.0);
   }
 
+  /// Maps [stageData] to [BarData] entries (value from the selected metric, label from `month`, `name` or `stage` depending on [label]) sorted by label.
   List<BarData> _getBarChartData() {
     String dataKey = _getDataKey(selectedFilter);
     return stageData.map((data) {
@@ -280,6 +290,7 @@ class BarChartWidget extends StatelessWidget {
       ..sort((a, b) => a.stage.compareTo(b.stage));
   }
 
+  /// Returns the row key for the metric chosen in the filter, falling back to `count`.
   String _getDataKey(String filter) {
     Map<String, String> filterKeyMap = {
       "Days to Close": "total_day_close",
@@ -300,6 +311,7 @@ class BarChartWidget extends StatelessWidget {
     return filterKeyMap[filter] ?? "count";
   }
 
+  /// Returns a palette colour for the bar at [index], cycling through the list.
   Color _getGradientColor(int index) {
     List<Color> gradientColors = [
       Colors.blue.shade400,
@@ -316,9 +328,16 @@ class BarChartWidget extends StatelessWidget {
 
 /// Data point for a bar chart: a pipeline [stage] with its [value], [color] and record [id].
 class BarData {
+  /// Category label shown on the X axis and in the tooltip.
   final String stage;
+
+  /// Numeric value of the selected metric for this category.
   final double value;
+
+  /// Colour assigned to the data point; the bar chart currently paints every bar in the primary colour.
   final Color color;
+
+  /// Id of the underlying record; unused by the chart (always 0 here).
   final int id;
 
   BarData({
@@ -339,9 +358,16 @@ class BarData {
 ///   - Category X-axis and numeric Y-axis
 ///   - Color from theme primaries (cycling)
 class LineChartWidgetCustom extends StatelessWidget {
+  /// Rows returned by the dashboard/forecast query, one per stage, month or quotation.
   final List<Map<String, dynamic>> stageData;
+
+  /// Metric label chosen in the filter dropdown; mapped to a row key by `_getDataKey`.
   final String selectedFilter;
+
+  /// Which dataset is plotted (`forecast`, `activities`, `quotation` or a pipeline stage chart); decides which row field names the points.
   final String label;
+
+  /// Whether the chart data is still being fetched; with no rows yet a spinner is shown.
   final bool isGrapgnLoading;
 
   const LineChartWidgetCustom({
@@ -352,7 +378,7 @@ class LineChartWidgetCustom extends StatelessWidget {
     required this.label,
   });
 
-  /// Builds centered empty state with Lottie animation
+  /// Builds a top-centered empty state with a Lottie animation, title and optional subtitle and button.
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -394,7 +420,7 @@ class LineChartWidgetCustom extends StatelessWidget {
     );
   }
 
-  /// Default empty state widget
+  /// Builds the "No Leads Found" empty state shown when there is nothing to plot.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return _buildCenteredLottie(
@@ -442,6 +468,7 @@ class LineChartWidgetCustom extends StatelessWidget {
     );
   }
 
+  /// Builds the fl_chart configuration for the curved line: padded Y range, dotted points, rotated truncated X labels, dashed grid and a tooltip with stage and value.
   LineChartData _buildLineChartData(bool isDark, List<LineData> lineData) {
     if (lineData.isEmpty) return LineChartData();
 
@@ -459,8 +486,8 @@ class LineChartWidgetCustom extends StatelessWidget {
       isCurved: true,
       curveSmoothness: 0.35,
       color: isDark
-          ? Colors.white.withOpacity(0.7)
-          : AppStyle.primaryColor.withOpacity(0.7),
+          ? Colors.white.withValues(alpha: 0.7)
+          : AppStyle.primaryColor.withValues(alpha: 0.7),
       barWidth: 3,
       isStrokeCapRound: true,
       dotData: FlDotData(
@@ -487,8 +514,8 @@ class LineChartWidgetCustom extends StatelessWidget {
         horizontalInterval: (maxY - minY) / 5,
         getDrawingHorizontalLine: (value) => FlLine(
           color: isDark
-              ? Colors.grey.shade700.withOpacity(0.5)
-              : Colors.grey.shade400.withOpacity(0.7),
+              ? Colors.grey.shade700.withValues(alpha: 0.5)
+              : Colors.grey.shade400.withValues(alpha: 0.7),
           strokeWidth: 1.0,
           dashArray: [7, 5],
         ),
@@ -585,6 +612,7 @@ class LineChartWidgetCustom extends StatelessWidget {
     );
   }
 
+  /// Returns true when every row's selected metric is zero.
   bool _areAllValuesZero() {
     final dataKey = _getDataKey(selectedFilter);
     final values =
@@ -592,6 +620,7 @@ class LineChartWidgetCustom extends StatelessWidget {
     return values.every((v) => v == 0.0);
   }
 
+  /// Maps [stageData] to [LineData] points sorted by label; the label comes from `month`, `name` or `stage` depending on [label].
   List<LineData> _getLineChartData() {
     final dataKey = _getDataKey(selectedFilter);
     final list = stageData.map((data) {
@@ -619,6 +648,7 @@ class LineChartWidgetCustom extends StatelessWidget {
     return list;
   }
 
+  /// Returns the row key for the metric chosen in the filter, falling back to `count`.
   String _getDataKey(String filter) {
     const filterKeyMap = {
       "Days to Close": "total_day_close",
@@ -642,8 +672,13 @@ class LineChartWidgetCustom extends StatelessWidget {
 
 /// Data point for a line chart: a pipeline [stage] with its [value] and [color].
 class LineData {
+  /// Category label shown on the X axis and in the tooltip.
   final String stage;
+
+  /// Numeric value of the selected metric.
   final double value;
+
+  /// Colour assigned from the Material primaries; the line itself is painted in the app colour.
   final Color color;
 
   LineData({

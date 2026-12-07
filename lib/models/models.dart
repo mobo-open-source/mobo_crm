@@ -5,12 +5,19 @@ import 'package:animated_custom_dropdown/custom_dropdown.dart';
 /// Implements [CustomDropdownListFilter] to enable
 /// search filtering inside dropdown lists.
 class LeadItem with CustomDropdownListFilter {
+  /// Database id of the `crm.lead` record, or `null` if unknown.
   final int? id;
+  /// Name of the lead's contact (`contact_name`), if any.
   final String? contactname;
+  /// Lead or opportunity name (`name`); shown by [toString] and matched by [filter].
   final String? name;
+  /// Contact email address (`email_from`), if any.
   final String? email;
+  /// Name of the pipeline stage (`stage_id`), if any.
   final String? stage;
+  /// Name of the assigned salesperson (`user_id`), if any.
   final String? salesperson;
+  /// Creation timestamp (`create_date`) as text, if any.
   final String? createdon;
 
   /// Creates a [LeadItem] instance.
@@ -44,9 +51,13 @@ class LeadItem with CustomDropdownListFilter {
 
 /// Represents a customer (partner) record.
 class CustomerItem {
+  /// Database id of the `res.partner` record.
   final int id;
+  /// Partner name (`name`); empty string when missing.
   final String name;
+  /// Partner full display name including parent company (`complete_name`); empty string when missing.
   final String fullname;
+  /// Partner email address (`email`); empty string when missing.
   final String email;
 
   /// Creates a [CustomerItem] instance.
@@ -73,9 +84,13 @@ class CustomerItem {
 
 /// Represents a salesperson user.
 class SalesPersonItem {
+  /// Database id of the `res.users` record, or `null` if unknown.
   final int? id;
+  /// Name of the user (`name`); empty string when missing.
   final String name;
+  /// Id of the user's sales team (`sale_team_id`), or `null` if the user has no team.
   final int? teamid;
+  /// Name of the user's sales team, or `null` if the user has no team.
   final String? teamName;
 
   /// Creates a [SalesPersonItem] instance.
@@ -113,7 +128,9 @@ class SalesPersonItem {
 
 /// Represents a sales team.
 class SalesTeam {
+  /// Database id of the `crm.team` record.
   final int id;
+  /// Name of the sales team (`name`); empty string when missing.
   final String name;
 
   /// Creates a [SalesTeam] instance.
@@ -135,9 +152,13 @@ class SalesTeam {
 
 /// Represents a tax configuration.
 class Tax {
+  /// Database id of the `account.tax` record.
   final int id;
+  /// Name of the tax (`name`).
   final String name;
+  /// Tax rate or fixed amount (`amount`); a percentage for percent-type taxes.
   final double amount;
+  /// Where the tax applies (`type_tax_use`), for example `sale` or `purchase`.
   final String typeTaxUse;
 
   /// Creates a [Tax] instance.
@@ -161,16 +182,27 @@ class Tax {
 
 /// Represents CRM lead analytics data.
 class LeadCrmModel {
+  /// Database id of the `crm.lead` record, or 0 if missing.
   final int id;
+  /// Creation time (`create_date`); falls back to the current time when it cannot be parsed.
   final DateTime createDate;
+  /// Name of the pipeline stage (`stage_id`), or `Unknown` when unset.
   final String stageName;
+  /// Days between creation and closing (`day_close`).
   final double dayClose;
+  /// Expected revenue of the lead (`expected_revenue`); 0 when unset.
   final double expectedRevenue;
+  /// Monthly recurring revenue (`recurring_revenue_monthly`); 0 when unset.
   final double recurringRevenueMonthly;
+  /// Win probability in percent (`probability`); 0 when unset.
   final double probability;
+  /// Prorated monthly recurring revenue (`recurring_revenue_monthly_prorated`); 0 when unset.
   final double recurringRevenueMonthlyProrated;
+  /// Prorated recurring revenue (`recurring_revenue_prorated`); 0 when unset.
   final double recurringRevenueProrated;
+  /// Probability-weighted expected revenue (`prorated_revenue`); 0 when unset.
   final double proratedRevenue;
+  /// Total recurring revenue (`recurring_revenue`); 0 when unset.
   final double recurringRevenue;
 
   /// Creates a [LeadCrmModel] instance.
@@ -214,17 +246,28 @@ class LeadCrmModel {
 
 /// Represents a CRM opportunity (`crm.lead`) with pipeline stage and revenue metrics.
 class OpportunityModel {
+  /// Database id of the `crm.lead` record, or 0 if missing.
   final int id;
 
+  /// Creation time (`create_date`).
   final DateTime createDate;
+  /// Name of the pipeline stage (`stage_id`), or `Unknown` when unset.
   final String stageName;
+  /// Days between creation and closing (`day_close`).
   final double dayClose;
+  /// Expected revenue (`expected_revenue`); 0 when unset.
   final double expectedRevenue;
+  /// Monthly recurring revenue (`recurring_revenue_monthly`); 0 when unset.
   final double recurringRevenueMonthly;
+  /// Win probability in percent (`probability`); 0 when unset.
   final double probability;
+  /// Prorated monthly recurring revenue (`recurring_revenue_monthly_prorated`); 0 when unset.
   final double recurringRevenueMonthlyProrated;
+  /// Prorated recurring revenue (`recurring_revenue_prorated`); 0 when unset.
   final double recurringRevenueProrated;
+  /// Probability-weighted expected revenue (`prorated_revenue`); 0 when unset.
   final double proratedRevenue;
+  /// Total recurring revenue (`recurring_revenue`); 0 when unset.
   final double recurringRevenue;
 
   OpportunityModel({
@@ -265,10 +308,15 @@ class OpportunityModel {
 
 /// Represents a forecasted opportunity grouped by stage, with expected and prorated revenue.
 class ForecastModel {
+  /// Database id of the `crm.lead` record, or 0 if missing.
   final int id;
+  /// Name of the pipeline stage (`stage_id`), or `Unknown` when unset.
   final String stageName;
+  /// Expected revenue of the opportunity (`expected_revenue`); 0 when unset.
   final double expectedRevenue;
+  /// Probability-weighted expected revenue (`prorated_revenue`); 0 when unset.
   final double proratedRevenue;
+  /// Expected closing date (`date_deadline`) as text, or `null` when no deadline is set.
   final String? dateDeadline;
 
   ForecastModel({
@@ -295,10 +343,15 @@ class ForecastModel {
 
 /// A selectable filter option used to build list and kanban filter chips.
 class FilterOption {
+  /// Text shown on the filter chip.
   final String label;
+  /// Identifier of the filter, used to look it up and to build its domain.
   final String key;
+  /// Optional payload attached to the filter (for example a domain triple), or `null` when the filter needs none.
   final List? value;
+  /// Whether the user has currently selected this filter.
   bool isSelected;
+  /// Group the filter belongs to; filters in the same category are shown together. Defaults to `default`.
   String filtercategory;
 
   FilterOption(
@@ -311,7 +364,9 @@ class FilterOption {
 
 /// Represents a CRM lead tag (`crm.tag`).
 class LeadTag {
+  /// Database id of the `crm.tag` record.
   final int id;
+  /// Name of the tag (`name`).
   final String name;
 
   LeadTag({required this.id, required this.name});
@@ -326,7 +381,9 @@ class LeadTag {
 
 /// Represents a country (`res.country`).
 class Country {
+  /// Database id of the `res.country` record.
   final int id;
+  /// Name of the country (`name`).
   final String name;
 
   Country({required this.id, required this.name});
@@ -341,7 +398,9 @@ class Country {
 
 /// Represents a state or province (`res.country.state`).
 class StateClass {
+  /// Database id of the `res.country.state` record.
   final int id;
+  /// Name of the state or province (`name`).
   final String name;
 
   StateClass({required this.id, required this.name});
@@ -356,7 +415,9 @@ class StateClass {
 
 /// Represents a marketing campaign (`utm.campaign`).
 class Campaign {
+  /// Database id of the `utm.campaign` record.
   final int id;
+  /// Name of the campaign (`name`).
   final String name;
 
   Campaign({required this.id, required this.name});
@@ -371,7 +432,9 @@ class Campaign {
 
 /// Represents a UTM medium (`utm.medium`).
 class Medium {
+  /// Database id of the `utm.medium` record.
   final int id;
+  /// Name of the medium (`name`).
   final String name;
 
   Medium({required this.id, required this.name});
@@ -386,7 +449,9 @@ class Medium {
 
 /// Represents a UTM source (`utm.source`).
 class Source {
+  /// Database id of the `utm.source` record.
   final int id;
+  /// Name of the source (`name`).
   final String name;
 
   Source({required this.id, required this.name});
@@ -401,9 +466,13 @@ class Source {
 
 /// Represents a hierarchical product or partner category.
 class Category {
+  /// Database id of the category record.
   final int id;
+  /// Name of the category (`name`); empty string when missing.
   final String name;
+  /// Id of the parent category (`parent_id`), or `null` for a top-level category.
   final int? parentId;
+  /// Name of the parent category, or `null` for a top-level category.
   final String? parentName;
 
   Category({
@@ -437,7 +506,9 @@ class Category {
 
 /// Represents an accounting fiscal position (`account.fiscal.position`).
 class FiscalPosition {
+  /// Database id of the `account.fiscal.position` record.
   final int id;
+  /// Name of the fiscal position (`name`).
   final String name;
 
   FiscalPosition({required this.id, required this.name});
@@ -449,6 +520,7 @@ class FiscalPosition {
     );
   }
 
+  /// Parses a list of JSON maps into [FiscalPosition] objects.
   static List<FiscalPosition> fromJsonList(List<dynamic> jsonList) {
     return jsonList
         .map((json) => FiscalPosition.fromJson(json as Map<String, dynamic>))
@@ -461,7 +533,9 @@ class FiscalPosition {
 
 /// Represents an accounting journal (`account.journal`).
 class AccountJournal {
+  /// Database id of the `account.journal` record.
   final int id;
+  /// Name of the journal (`name`).
   final String name;
 
   AccountJournal({
@@ -482,11 +556,17 @@ class AccountJournal {
 
 /// Represents a scheduled activity (`mail.activity`) linked to a record.
 class MailActivity {
+  /// Database id of the `mail.activity` record.
   final int id;
+  /// Technical name of the model the activity is attached to (`res_model`).
   final String resModel;
+  /// Id of the record the activity is attached to (`res_id`).
   final int resId;
+  /// Short summary of the activity (`summary`); empty when `false`.
   final String summary;
+  /// Due date (`date_deadline`) as text.
   final String dateDeadline;
+  /// Id of the user the activity is assigned to (`user_id`), or 0 if unassigned.
   final int userId;
 
   MailActivity({

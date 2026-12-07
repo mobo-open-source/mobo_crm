@@ -15,12 +15,17 @@ import '../../../core/company/session/company_session_manager.dart';
 /// stageProvider.fetchCrmStages(context);
 /// ```
 class StageProvider with ChangeNotifier {
+  /// The `crm.stage` records (`id`, `name`) in stage order.
   List<Map<String, dynamic>> _stages = [];
+  /// Whether a fetch is in progress; true until the first fetch finishes.
   bool _isLoading = true;
+  /// Whether the stages have been loaded successfully, which stops later fetches.
   bool _hasFetched = false;
 
+  /// The loaded `crm.stage` records, empty until [fetchCrmStages] succeeds.
   List<Map<String, dynamic>> get stages => _stages;
 
+  /// Whether [fetchCrmStages] is currently loading.
   bool get isLoading => _isLoading;
 
   /// Fetches CRM stages from the backend if not already fetched.

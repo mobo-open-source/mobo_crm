@@ -11,7 +11,6 @@ import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/global_methods/dialog%20boxes/loading_dialog.dart';
 import 'package:mobo_crm/global_methods/services/global_error_handler.dart';
 import 'package:mobo_crm/global_methods/services/isar_caching_service.dart';
-import 'package:mobo_crm/global_methods/widgets/textfields/custom_editing_fields.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/global_methods/widgets/buttons/custom_button.dart';
@@ -30,11 +29,13 @@ import '../../../core/company/session/company_session_manager.dart';
 import '../../../models/LoginPage/session_model.dart';
 import '../../../services/app_install_check.dart';
 import '../../../utils/globals.dart';
+import '../../../utils/odoo_failure.dart';
 import '../../../utils/snackbar.dart';
 import '../../invoice/invoice_form.dart';
 
 /// Provider class that manages the complete state and business logic for creating,
-/// editing, viewing, and processing quotations / sale orders in an Odoo-based CRM/ERP system.
+/// editing, viewing, and processing quotations / sale orders in an Odoo-based
+/// CRM/ERP system.
 ///
 /// This provider handles:
 /// - Form state (customer, dates, products, taxes, signature, etc.)
@@ -45,102 +46,205 @@ import '../../invoice/invoice_form.dart';
 /// - PDF/report generation triggers
 /// - Email sending & wizard flows
 ///
-/// Most public methods are designed to be called from widgets (forms, buttons, bottom sheets).
+/// Most public methods are designed to be called from widgets (forms, buttons,
+/// bottom sheets).
 class QuotationFormProvider extends ChangeNotifier {
+
+  /// Notifies listeners so widgets that depend on this provider rebuild.
+  ///
+  /// Screens edit controller-backed fields directly and call this to re-render;
+  /// `notifyListeners` itself is protected and cannot be called from a widget.
+  void refresh() => notifyListeners();
+  /// Session service used to issue RPC calls scoped to the active company.
   final CompanySessionService sessionService;
 
   QuotationFormProvider({required this.sessionService});
 
+  /// Index of the selected tab of the quotation form (order lines, other info,
+  /// signature, ...).
   int selectedIndex = 0;
+  /// Raw `crm.lead` rows (with `partner_id`) read by [fetchSaleAndPartnerData].
   List partnerdata = [];
+  /// Id of the selected customer (`res.partner`), `null` until one is picked.
   int? selectedpartnerid;
 
   /// Name of [selectedpartnerid], for when the app's customer list doesn't
   /// hold it — see [selectedCustomerItem].
   String? selectedPartnerName;
+  /// Id of the selected sales team (`crm.team`), sent as `team_id` on save.
   int? selectedTeamId;
+  /// Raw `res.partner` rows (name, address fields) of the selected customer, as
+  /// read by [setpartnerid].
   List partnerdetails = [];
+  /// Choice made in the customer dialog: `create`, `exist` or `nothing`.
   String selectedAction = 'create';
+  /// Whether the order is read-only because it was confirmed or cancelled
+  /// (`state` is `sale` or `cancel`).
   bool isAbsorbed = false;
+  /// Whether the order's `invoice_status` is `to invoice`, i.e. something can
+  /// still be invoiced.
   bool isInvoiced = false;
+  /// Data of the loaded order used by the email dialog and the PDF actions;
+  /// assigned when an order is fetched.
   late SaleOrderData saleOrderDataPdf;
+  /// Validation message shown under the customer field, `null` when valid.
   String? customerError;
+  /// Validation message shown under the quotation date field, `null` when valid.
   String? quotationDateError;
+  /// `state` of the loaded order (`draft`, `sent`, `sale`, `done`, `cancel`).
   String currentStatus = 'draft';
+  /// Order reference shown in the form header; `New` before the quotation is created.
   String quotationName = "New";
+  /// Header label derived from [currentStatus] by [setupState].
   String label = "Quotation";
+  /// Whether the order on screen was loaded from the local Isar cache because
+  /// the server could not be reached.
   bool isOffline = false;
+  /// Order total including tax, as computed locally.
   double totalIncluded = 0.0;
+  /// Order total excluding tax, as computed locally.
   double totalExcluded = 0.0;
+  /// Total tax amount, as computed locally.
   double totalTaxed = 0.0;
+  /// Raw `sale.order` row of the last successful fetch, kept to build the Isar
+  /// cache entry.
   Map<String, dynamic>? tempIsarData;
 
+  /// Controller of the quotation expiration date field (`validity_date`).
   TextEditingController formatDateexpire = TextEditingController();
+  /// Controller of the delivery date field (`commitment_date`).
   TextEditingController formatDateDelivery = TextEditingController();
+  /// Controller of the signature date field (`signed_on`).
   TextEditingController formatDateSignature = TextEditingController();
+  /// Controller of the quotation date field (`date_order`).
   TextEditingController formatDateQuotation = TextEditingController();
+  /// Selected payment terms (`payment_term_id`).
   PaymentTerm? selectedPaymentTermId;
+  /// Order lines (products, sections and notes) currently shown in the form.
   List<ProductLine> productlinedata = [];
+  /// Id of the order's currency (`currency_id`).
   int? currencycode;
+  /// Symbol of the order's currency.
   String? currencySymbol;
+  /// Quotation template (`sale_order_template_id`) currently applied, `null` when none.
   SaleOrderTemplate? selectedTemplate;
+  /// Whether the form is loading or saving; drives the full-screen loader.
   bool isLoading = false;
+  /// Reset by [clearAll] but not otherwise used.
   Map<String, dynamic> selectedproductlinevalue = {};
+  /// Reset by [clearAll] but not otherwise used.
   List paymenttemplate = [];
+  /// Reset by [clearAll] but not otherwise used.
   bool isDropdownOpen = false;
+  /// Reset by [clearAll] but not otherwise used.
   int? activeDropdownIndex;
+  /// Backing field of [isChanged].
   bool _isChanged = false;
 
   /// Whether the form holds edits that aren't saved yet; it enables the Save
   /// button. Setting it notifies, so the button follows an edit made anywhere
   /// (a tab's own `setState` never reaches the form's bottom bar).
   bool get isChanged => _isChanged;
+  /// Sets [isChanged] and notifies listeners only when the value actually changes.
   set isChanged(bool value) {
     if (_isChanged == value) return;
     _isChanged = value;
     notifyListeners();
   }
 
+  /// Reset by [clearAll] but not otherwise used.
   List alltemplateresponse = [];
+  /// Reset by [clearAll] but not otherwise used.
   List<dynamic> selectedTaxIds = [];
+  /// Sale taxes available for the order's company and country, loaded for the
+  /// tax pickers.
   List<Tax> taxList = [];
+  /// Id of the tax country (`res.country`) used to filter [taxList].
   int? countryId;
+  /// Id of the `sale.order` being viewed or edited, `null` for a quotation that
+  /// is not saved yet.
   int? saleId;
+  /// Id of the `crm.lead` opportunity linked to the quotation (`opportunity_id`).
   int? currentopportunityId;
+  /// Product template ids of the applied quotation template's lines.
   List<int> producttemplateIdsList = [];
+  /// Optional products (`sale.order.option` rows or template options) shown on
+  /// the form, as maps with `id`, `product_id`, `product_name`, `quantity`,
+  /// `price`, `description` and `taxes`.
   List optionalProductData = [];
+  /// Whether the server has a `sale.order.option` model; set to `false` the
+  /// first time reading it fails so later syncs are skipped.
   bool _hasOptionalProductsModel = true;
+  /// Selected product documents keyed by order line id.
   Map<int, List<int>> selectedProductDocuments = {};
+  /// Ids of the selected quotation tags (`tag_ids`).
   List selectedTagIds = [];
+  /// Selected marketing campaign (`campaign_id`).
   Campaign? selectedcampaignId;
+  /// Selected marketing medium (`medium_id`).
   Medium? selectedMediumId;
+  /// Selected marketing source (`source_id`).
   Source? selectedSourceId;
+  /// Selected fiscal position (`fiscal_position_id`).
   FiscalPosition? selectedFiscalId;
+  /// Selected invoicing journal (`journal_id`).
   AccountJournal? journalId;
+  /// Reset by [clearAll] and [fetchSaleAndPartnerData] but not otherwise used.
   String? jsonData;
+  /// Ids of the attachments ticked for the quotation PDF; see
+  /// [toggleAttachmentSelection].
   List<int> selectedDocumentids = [];
+  /// Structured error of the last failed load, shown by the error screen.
   AppError? quoteError;
+  /// Whether the last load failed and no cached copy could be shown.
   bool hasError = false;
+  /// Plain-text message of the last error; only ever reset by [clearAll] and
+  /// [clearVariables].
   String? errorMessage;
+  /// Name of the tax field on `sale.order.line` (`tax_ids` or `tax_id`); see
+  /// [fetchTaxFieldName]. Not assigned by this provider.
   String? taxIdFieldName;
+  /// Id of the selected salesperson (`user_id`).
   int? orderpersonValue;
+  /// Whether the form is in edit mode; `false` while an existing order is shown
+  /// read-only.
   bool isEdit = false;
+  /// Ids of the invoices linked to the order (`invoice_ids`).
   List<int> invoiceIds = [];
+  /// Reset by [clearAll] but not otherwise used.
   String? orderteamname;
+  /// Id of the order's company (`company_id`).
   int? companyid;
+  /// Reset by [clearAll] but not otherwise used; [currentopportunityId] holds
+  /// the opportunity link.
   int? opportunityid;
+  /// Whether the customer must sign online to confirm (`require_signature`).
   bool onlineSignature = true;
+  /// Whether the customer must pay online to confirm (`require_payment`).
   bool onlinePayment = true;
+  /// Message shown by the loading dialog, updated while an invoice is created.
   String loadingMessage = "Loading...";
+  /// Controller of the "signed by" field (`signed_by`).
   TextEditingController signedByController = TextEditingController();
+  /// Signature image picked from the gallery, `null` when none.
   XFile? pickedFile;
+  /// File of the picked signature image.
   File? image;
+  /// Base64 encoding of the picked signature image, sent as `signature`.
   String? imageBase64;
+  /// Controller of the customer reference field (`client_order_ref`).
   TextEditingController referenceController = TextEditingController();
+  /// Controller of the source document field (`origin`).
   TextEditingController documentController = TextEditingController();
+  /// Controller of the customer address text shown under the customer field.
   TextEditingController addressController = TextEditingController();
+  /// Whether the `sale` or `sale_management` module is installed; assumed
+  /// `true` when the check is inconclusive.
   bool isSaleInstalled = false;
+  /// Whether the `sale_management` module (quotation templates, optional
+  /// products) is installed.
   bool isSaleManagementInstalled = false;
+  /// Whether the signed-in user belongs to `base.group_system`.
   bool isAdmin = false;
 
   /// Starts a new quotation on a blank sheet, then loads Odoo's defaults
@@ -183,6 +287,12 @@ class QuotationFormProvider extends ChangeNotifier {
         client: client, context: context, currentCountryId: currentCountryId);
   }
 
+  /// Resets the form to a blank, editable quotation: clears the order id,
+  /// customer, template, payment terms, lines, address, dates, totals and
+  /// errors, then notifies listeners.
+  ///
+  /// Unlike [clearAll] it leaves the loading flag, tags and UTM fields
+  /// untouched; [prepareNewQuotation] resets those.
   void resetForCreate() {
     saleId = null;
     quotationName = '';
@@ -261,6 +371,13 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Checks whether `sale` or `sale_management` is installed and updates
+  /// [isSaleInstalled] and [isSaleManagementInstalled].
+  ///
+  /// An access-denied answer counts as not installed; any other failure
+  /// (expired session, offline) is treated as inconclusive and leaves the
+  /// module marked as installed so the real error surfaces later. Notifies
+  /// listeners.
   Future<void> checkSaleModuleInstallation(OdooClient client) async {
     try {
       final checker = AppInstallCheck();
@@ -287,6 +404,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return value.toString();
   }
 
+  /// Converts [value] to an `int`, returning `null` for `null`, `false` or
+  /// unparseable input.
   int? _safeInt(dynamic value) {
     if (value == null || value == false) return null;
     if (value is int) return value;
@@ -295,6 +414,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Converts [value] to a `double`, returning `null` for `null`, `false` or
+  /// unparseable input.
   double? _safeDouble(dynamic value) {
     if (value == null || value == false) return null;
     if (value is double) return value;
@@ -303,6 +424,7 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Converts [value] to a `bool`; `null` and unrecognised types are `false`.
   bool _safeBool(dynamic value) {
     if (value == null) return false;
     if (value is bool) return value;
@@ -311,6 +433,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return false;
   }
 
+  /// Returns the entry at [index] of the list [value] as an `int`, or `null`
+  /// when [value] is not a list or is too short.
   int? _safeListInt(dynamic value, int index) {
     if (value is List && value.length > index) {
       return _safeInt(value[index]);
@@ -318,6 +442,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Returns the entry at [index] of the list [value] as a string, or `null`
+  /// when [value] is not a list or is too short.
   String? _safeListString(dynamic value, int index) {
     if (value is List && value.length > index) {
       return _safeString(value[index]);
@@ -325,6 +451,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Converts [value] to a list of `int`s, dropping entries that are not
+  /// integers; returns an empty list for non-lists.
   List<int> _safeIntList(dynamic value) {
     if (value is List) {
       return value
@@ -336,6 +464,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return [];
   }
 
+  /// Builds a [FiscalPosition] from an Odoo `[id, name]` many2one value, or
+  /// `null` when it is `false` or malformed.
   FiscalPosition? _createFiscalPosition(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -347,6 +477,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds an [AccountJournal] from an Odoo `[id, name]` many2one value, or
+  /// `null` when it is `false` or malformed.
   AccountJournal? _createAccountJournal(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -358,6 +490,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [Campaign] from an Odoo `[id, name]` many2one value, or `null`
+  /// when it is `false` or malformed.
   Campaign? _createCampaign(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -369,6 +503,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [Medium] from an Odoo `[id, name]` many2one value, or `null` when
+  /// it is `false` or malformed.
   Medium? _createMedium(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -380,6 +516,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [Source] from an Odoo `[id, name]` many2one value, or `null` when
+  /// it is `false` or malformed.
   Source? _createSource(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -391,6 +529,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [SaleOrderTemplate] (without mail templates) from an Odoo `[id,
+  /// name]` many2one value, or `null` when it is `false` or malformed.
   SaleOrderTemplate? _createSaleOrderTemplate(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -402,6 +542,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Builds a [PaymentTerm] from an Odoo `[id, name]` many2one value, or `null`
+  /// when it is `false` or malformed.
   PaymentTerm? _createPaymentTerm(dynamic value) {
     if (value is List && value.length >= 2) {
       final id = _safeInt(value[0]);
@@ -413,6 +555,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return null;
   }
 
+  /// Returns the display name for an order line: the product name for normal
+  /// lines, the line `name` for down payment, section and note lines.
   String? _getProductName(Map<String, dynamic> line) {
     try {
       if (_safeBool(line['is_downpayment']) == false &&
@@ -425,7 +569,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Clears almost all form-related state variables to prepare for a new quotation
+  /// Resets almost all form state (customer, dates, lines, template, UTM fields,
+  /// signature, flags) to the defaults of a new quotation and notifies listeners.
+  ///
+  /// Leaves [isLoading] set to `true` for the load that normally follows.
   void clearAll() {
     currentStatus = 'draft';
     quotationName = "New";
@@ -481,6 +628,11 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Checks that the `sale.order` [quotationId] still exists on the server.
+  ///
+  /// Returns `true` when it exists or when the check itself fails, so a network
+  /// error never reads as a deleted record. See the in-body note on why a
+  /// second, company-agnostic count is made.
   Future<bool> validateQuotationExists(
       int quotationId, OdooClient client) async {
     try {
@@ -526,7 +678,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Resets error/loading flags
+  /// Clears the error state ([hasError], [errorMessage], [quoteError]) and [isLoading].
   void clearVariables() {
     hasError = false;
     errorMessage = null;
@@ -550,6 +702,8 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Switches the form into edit mode: sets [isEdit], clears [isChanged] and
+  /// [isAbsorbed], and notifies listeners.
   void changeToEdit() {
     isEdit = true;
     isChanged = false;
@@ -573,17 +727,22 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Selects tab [index] of the quotation form and notifies listeners.
   void indexSelection(int index) {
     selectedIndex = index;
     notifyListeners();
   }
 
+  /// Replaces the text of the section or note line at [index] and marks the
+  /// form as changed.
   void updateSectionText(int index, String newText) {
     productlinedata[index] = productlinedata[index].copyWith(product: newText);
     isChanged = true;
     notifyListeners();
   }
 
+  /// Sets [label] from [currentStatus] (`Quotation`, `Quotation Sent`, `Sale
+  /// Order` or `Cancelled`) and notifies listeners.
   void setupState() {
     switch (currentStatus) {
       case 'draft':
@@ -682,6 +841,7 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// In-flight tax load shared by concurrent [ensureTaxList] callers, `null` when idle.
   Future<void>? _taxLoad;
 
   /// Loads [taxList] once for the inline line cards' tax pickers.
@@ -698,12 +858,14 @@ class QuotationFormProvider extends ChangeNotifier {
     }();
   }
 
+  /// Removes the order line at [index] and marks the form as changed.
   void removeProductLine(int index) {
     productlinedata.removeAt(index);
     isChanged = true;
     notifyListeners();
   }
 
+  /// Debounce timer of [_syncOptionalProducts]; cancelled on dispose.
   Timer? _optionalSyncTimer;
 
   /// Pushes optional products to a saved quotation. [debounce] batches the
@@ -772,12 +934,16 @@ class QuotationFormProvider extends ChangeNotifier {
     _syncOptionalProducts(client, debounce: true);
   }
 
+  /// Removes the optional product at [index] and syncs the change to a saved quotation.
   void removeOptionalProduct(int index, OdooClient client) {
     optionalProductData.removeAt(index);
     notifyListeners();
     _syncOptionalProducts(client);
   }
 
+  /// Adds an optional product to the order lines as a normal line (unless a
+  /// line with the same product [id] exists), with the given [quantity] and
+  /// [unitPrice], and marks the form as changed.
   void addOptionalProductsToMain({
     required String productName,
     required int id,
@@ -802,6 +968,8 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the product [id] is already present among the order lines or the
+  /// optional products.
   bool isIdPresentInEither(int id) {
     final inProductLines = productlinedata.any((line) => line.id == id);
     final inOptionalProducts =
@@ -811,7 +979,10 @@ class QuotationFormProvider extends ChangeNotifier {
     return result;
   }
 
-  /// Opens bottom sheet to add/edit section or note line
+  /// Opens the bottom sheet for naming a new section or note line, or editing
+  /// the one at [index] when [isAlreadyCreated].
+  ///
+  /// [type] is the line's `display_type` (`line_section` or `line_note`).
   Future<void> showEditSectionBottomSheet(String type, int? index,
       bool isAlreadyCreated, BuildContext context) async {
     late TextEditingController nameController;
@@ -1016,13 +1187,19 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Shows the dialog that lets the user choose how a customer is linked to the
+  /// quotation created from opportunity [leadId]: create a new customer, pick
+  /// an existing one, or none.
+  ///
+  /// On Apply it runs [createQuotationPartner] and, when that succeeds, opens
+  /// [NewQuotationForm] for the lead.
   Future<void> showQuotationDialog(BuildContext context, OdooClient client,
       int leadId, SessionModel session) {
     int? selectedPartnerId;
 
     return showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.4),
+      barrierColor: Colors.black.withValues(alpha: 0.4),
       builder: (BuildContext context) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         final odoomanagerprovider =
@@ -1261,8 +1438,12 @@ class QuotationFormProvider extends ChangeNotifier {
     );
   }
 
-  /// Opens dialog to choose invoice type (regular / down payment % / fixed)
-  /// and creates invoice via sale.advance.payment.inv wizard
+  /// Opens the dialog for choosing the invoice type (regular, down payment
+  /// percentage or fixed amount) and creates the invoice through the
+  /// `sale.advance.payment.inv` wizard.
+  ///
+  /// Resolves to the new invoice id, or `null` when the dialog is dismissed or
+  /// invoicing fails.
   Future<int?> createInvoiceDialog(
       BuildContext context, OdooClient client, SessionModel session) async {
     return showDialog<int?>(
@@ -1275,7 +1456,7 @@ class QuotationFormProvider extends ChangeNotifier {
         final TextEditingController amountController = TextEditingController();
         final TextEditingController fixedAmountController =
             TextEditingController();
-        bool _isSubmitting = false;
+        bool isSubmitting = false;
 
         return StatefulBuilder(
           builder: (dialogContext, setState) {
@@ -1328,7 +1509,7 @@ class QuotationFormProvider extends ChangeNotifier {
                         "Select the type of invoice you want to create",
                         style: TextStyle(
                           fontSize: 13,
-                          color: AppColors().subHeading.withOpacity(0.8),
+                          color: AppColors().subHeading.withValues(alpha: 0.8),
                         ),
                       ),
                       const SizedBox(height: 24),
@@ -1399,9 +1580,9 @@ class QuotationFormProvider extends ChangeNotifier {
                           borderRadius: 8,
                           height: 48,
                           fontSize: 16,
-                          isLoading: _isSubmitting,
+                          isLoading: isSubmitting,
                           onPressed: () async {
-                                  if (_isSubmitting) return;
+                                  if (isSubmitting) return;
                                   if (formKey.currentState!.validate()) {
                                     double orderTotal = 0.0;
                                     try {
@@ -1415,6 +1596,10 @@ class QuotationFormProvider extends ChangeNotifier {
                                       orderTotal = totals['total'] ?? 0.0;
                                     } catch (_) {
                                       orderTotal = 0.0;
+                                    }
+                                    if (!context.mounted ||
+                                        !dialogContext.mounted) {
+                                      return;
                                     }
                                     double? downPayment;
                                     bool isDownPayment = false;
@@ -1457,7 +1642,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                                 height: 72,
                                                 decoration: BoxDecoration(
                                                   color: AppStyle.primaryColor
-                                                      .withOpacity(0.08),
+                                                      .withValues(alpha: 0.08),
                                                   borderRadius:
                                                       BorderRadius.circular(20),
                                                 ),
@@ -1582,7 +1767,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                                         onPressed: () async {
                                                           Navigator.of(context)
                                                               .pop();
-                                                          setState(() => _isSubmitting = true);
+                                                          setState(() => isSubmitting = true);
                                                           try {
                                                             await _continueWithInvoiceCreation(
                                                               context,
@@ -1597,7 +1782,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                                             );
                                                           } finally {
                                                             if (dialogContext.mounted) {
-                                                              setState(() => _isSubmitting = false);
+                                                              setState(() => isSubmitting = false);
                                                             }
                                                           }
                                                         },
@@ -1640,7 +1825,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                       );
                                       return;
                                     }
-                                    setState(() => _isSubmitting = true);
+                                    setState(() => isSubmitting = true);
                                     try {
                                       await _continueWithInvoiceCreation(
                                         context,
@@ -1655,7 +1840,7 @@ class QuotationFormProvider extends ChangeNotifier {
                                       );
                                     } finally {
                                       if (dialogContext.mounted) {
-                                        setState(() => _isSubmitting = false);
+                                        setState(() => isSubmitting = false);
                                       }
                                     }
                                   }
@@ -1673,6 +1858,8 @@ class QuotationFormProvider extends ChangeNotifier {
     );
   }
 
+  /// Builds one selectable row of the invoice-type dialog, highlighted when
+  /// [groupValue] equals [value].
   Widget _buildInvoiceOption({
     required BuildContext context,
     required String title,
@@ -1697,16 +1884,18 @@ class QuotationFormProvider extends ChangeNotifier {
         ),
         child: Row(
           children: [
-            Radio<String>(
-              value: value,
+            RadioGroup<String>(
               groupValue: groupValue,
               onChanged: onChanged,
-              fillColor: WidgetStatePropertyAll(
-                isSelected
-                    ? Theme.of(context).primaryColor
-                    : Colors.grey.shade400,
+              child: Radio<String>(
+                value: value,
+                fillColor: WidgetStatePropertyAll(
+                  isSelected
+                      ? Theme.of(context).primaryColor
+                      : Colors.grey.shade400,
+                ),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -1730,6 +1919,8 @@ class QuotationFormProvider extends ChangeNotifier {
     );
   }
 
+  /// Builds the amount field matching [invoiceAction]: a percentage field for
+  /// `percentage`, a fixed amount field for `fixed`, and nothing otherwise.
   Widget _buildInputFields({
     required String? invoiceAction,
     required TextEditingController amountController,
@@ -1917,6 +2108,8 @@ class QuotationFormProvider extends ChangeNotifier {
     return const SizedBox.shrink(key: ValueKey('none'));
   }
 
+  /// Ticks or unticks the attachment [attachmentId] for the quotation PDF and
+  /// notifies listeners.
   void toggleAttachmentSelection(int attachmentId) {
     if (selectedDocumentids.contains(attachmentId)) {
       selectedDocumentids.remove(attachmentId);
@@ -1926,6 +2119,9 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ticks or unticks product document [productDocId] for order line
+  /// [orderLineId], mirrors the selection into that line's `productDocumentIds`
+  /// within [productLines], and notifies listeners.
   void toggleProductSelection(
       int orderLineId, int productDocId, List<ProductLine> productLines) {
     if (!selectedProductDocuments.containsKey(orderLineId)) {
@@ -1953,6 +2149,8 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Returns the `ir.attachment` records of the `product.template` ids in
+  /// [productIds], or an empty list on failure.
   Future<List<dynamic>> fetchProductDocuments(
       OdooClient client, List<int> productIds) async {
     try {
@@ -1975,6 +2173,12 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the optional products of quotation template [id]
+  /// (`sale.order.template.option`) merged with product price, description and
+  /// taxes.
+  ///
+  /// Stores the result in [optionalProductData], notifies listeners and returns
+  /// it; returns an empty list on failure.
   Future<List<dynamic>> fetchOptionalProductsWithDetails(
       OdooClient client, int id) async {
     try {
@@ -2109,7 +2313,10 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sets selected partner and loads address
+  /// Selects customer [id], loads its `res.partner` details and fills
+  /// [addressController] with the formatted address.
+  ///
+  /// Failures are swallowed, leaving the previous address in place.
   Future<void> setpartnerid(int id, OdooClient client) async {
     selectedpartnerid = id;
 
@@ -2181,6 +2388,12 @@ class QuotationFormProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Prepares the form for a new quotation of opportunity [leadid] and reads
+  /// the opportunity's customer.
+  ///
+  /// Unless the customer dialog chose `nothing` or [path] is true, the lead's
+  /// customer and address are applied. Returns `false` when the lead cannot be
+  /// read.
   Future<bool> fetchSaleAndPartnerData(OdooClient client, SessionModel session,
       int leadid, bool path, BuildContext context) async {
     isLoading = true;
@@ -2240,6 +2453,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the sale taxes (`account.tax`) of the session's company hierarchy
+  /// for [countryId].
+  ///
+  /// Returns an empty list on failure.
   Future<List<Tax>> fetchTaxes(
     OdooClient client,
     SessionModel session,
@@ -2275,7 +2492,11 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Loads and applies sale order template lines + optional products
+  /// Loads the lines of quotation template [id] into [productlinedata], then
+  /// loads its optional products.
+  ///
+  /// Product lines take their description and the company's taxes from the
+  /// product; section and note lines are kept. Failures are swallowed.
   Future<void> gettemplatedata(
     OdooClient client,
     SessionModel session,
@@ -2443,11 +2664,16 @@ class QuotationFormProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Whether [taxId] is one of the taxes in [taxesList]; [sessionCompanyId] is not used.
   bool isTaxBelongsToCompany(
       int taxId, int sessionCompanyId, List<Tax> taxesList) {
     return taxesList.any((tax) => tax.id == taxId);
   }
 
+  /// Returns the name of the tax field on `sale.order.line`: `tax_ids` when the
+  /// model has it, otherwise `tax_id`.
+  ///
+  /// Throws when neither exists or the lookup fails.
   Future<String> fetchTaxFieldName(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -2471,6 +2697,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Shows the "Send Quotation by Email" dialog for the loaded order; Send
+  /// calls [sendQuotationEmail].
+  ///
+  /// Shows a message and does nothing when no order id is available.
   void showSendByEmailDialog(BuildContext context, OdooClient client) {
     final quotationProvider =
         Provider.of<QuotationFormProvider>(context, listen: false);
@@ -2490,12 +2720,29 @@ class QuotationFormProvider extends ChangeNotifier {
             Theme.of(dialogContext).brightness == Brightness.dark;
         return AlertDialog(
           backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-          title: Text(
-            "Send Quotation by Email",
-            style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black),
+          // The × closes it, so the footer holds only Send.
+          titlePadding: const EdgeInsets.fromLTRB(24, 16, 12, 0),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  "Send Quotation by Email",
+                  style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                icon: Icon(
+                  HugeIcons.strokeRoundedCancel01,
+                  size: 20,
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+            ],
           ),
           content: SingleChildScrollView(
             child: Column(
@@ -2515,7 +2762,7 @@ class QuotationFormProvider extends ChangeNotifier {
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        saleOrderData?.quotationName ?? 'N/A',
+                        saleOrderData.quotationName,
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
@@ -2541,7 +2788,7 @@ class QuotationFormProvider extends ChangeNotifier {
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        saleOrderData?.customerName ?? 'N/A',
+                        saleOrderData.customerName,
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
@@ -2567,7 +2814,7 @@ class QuotationFormProvider extends ChangeNotifier {
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        saleOrderData?.orderDate ?? 'N/A',
+                        saleOrderData.orderDate ?? 'N/A',
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
@@ -2593,7 +2840,7 @@ class QuotationFormProvider extends ChangeNotifier {
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        saleOrderData?.validityDate ?? 'N/A',
+                        saleOrderData.validityDate ?? 'N/A',
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
@@ -2619,7 +2866,7 @@ class QuotationFormProvider extends ChangeNotifier {
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        "${saleOrderData?.currencySymbol ?? '\$'}${saleOrderData?.totalAmount?.toStringAsFixed(2) ?? '0.00'}",
+                        "${saleOrderData.currencySymbol ?? '\$'}${saleOrderData.totalAmount.toStringAsFixed(2)}",
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
@@ -2645,7 +2892,7 @@ class QuotationFormProvider extends ChangeNotifier {
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        "${saleOrderData?.currencySymbol ?? '\$'}${saleOrderData?.totaluntaxed?.toStringAsFixed(2) ?? '0.00'}",
+                        "${saleOrderData.currencySymbol ?? '\$'}${saleOrderData.totaluntaxed.toStringAsFixed(2)}",
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
@@ -2670,7 +2917,7 @@ class QuotationFormProvider extends ChangeNotifier {
                     SizedBox(width: 15),
                     Expanded(
                       child: Text(
-                        "${saleOrderData?.currencySymbol ?? '\$'}${saleOrderData?.taxedAmount?.toStringAsFixed(2) ?? '0.00'}",
+                        "${saleOrderData.currencySymbol ?? '\$'}${saleOrderData.taxedAmount.toStringAsFixed(2)}",
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.normal,
@@ -2685,54 +2932,31 @@ class QuotationFormProvider extends ChangeNotifier {
               ],
             ),
           ),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
           actions: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                Expanded(
-                  child: ElevatedButton(
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      side:
-                          BorderSide(color: AppStyle.primaryColor, width: 1.5),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.of(dialogContext).pop();
-                    },
-                    child: Text(
-                      "Cancel",
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                        color: AppStyle.primaryColor,
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppStyle.primaryColor,
                       foregroundColor: Colors.white,
                       elevation: 0,
+                      minimumSize: const Size.fromHeight(48),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     onPressed: () async {
+                      final navigator = Navigator.of(dialogContext);
                       await quotationProvider.sendQuotationEmail(
                         client,
                         saleId,
                         dialogContext,
                         isOdoo18: true,
                       );
-                      Navigator.of(dialogContext).pop();
+                      navigator.pop();
                     },
                     child: const Text(
                       "Send",
@@ -2751,8 +2975,12 @@ class QuotationFormProvider extends ChangeNotifier {
     );
   }
 
-  /// Opens email composer and sends quotation to customer
-  /// Also marks as "sent" if still in draft
+  /// Sends quotation [saleId] to the customer by email.
+  ///
+  /// Runs `action_quotation_send` to get the default mail template, sends the
+  /// message through the mail composer wizard and, when the order is still a
+  /// draft, marks it as sent. A loading dialog is shown meanwhile; failures
+  /// are reported in a snackbar with the server's reason.
   Future<void> sendQuotationEmail(
       OdooClient client, int saleId, BuildContext context,
       {bool isOdoo18 = true}) async {
@@ -2877,18 +3105,17 @@ class QuotationFormProvider extends ChangeNotifier {
       notifyListeners();
       setupState();
 
-      final quotationViewProvider =
-          Provider.of<QuotationViewProvider>(context, listen: false);
-      final clientManager =
-          Provider.of<OdooClientManager>(context, listen: false);
       if (context.mounted) {
+        final quotationViewProvider =
+            Provider.of<QuotationViewProvider>(context, listen: false);
+        final clientManager =
+            Provider.of<OdooClientManager>(context, listen: false);
         await quotationViewProvider.getQuotationsAndReport(
           context: context,
           session: clientManager.currentsession!,
         );
       }
-    } catch (e, stack) {
-      debugPrint('[QuotationFormProvider] sendQuotationEmail: $e\n$stack');
+    } catch (e) {
       closeDialog();
       // Past this point the email is out; only the follow-up refresh failed.
       if (!sent && context.mounted) {
@@ -2908,8 +3135,11 @@ class QuotationFormProvider extends ChangeNotifier {
     return 'Please try again.';
   }
 
-  /// Creates a new quotation (sale.order) record in Odoo
-  /// Returns `true` on success
+  /// Creates a new `sale.order` from the form state.
+  ///
+  /// Validates the customer and the quotation date and requires at least one
+  /// order line, reporting problems through [customerError], [quotationDateError]
+  /// or a snackbar. Returns `true` on success and `false` otherwise.
   Future<bool> createQuotationOnly(
       QuoteBuilderProvider qoutebuilder,
       QuotationViewProvider viewprovider,
@@ -3055,7 +3285,6 @@ class QuotationFormProvider extends ChangeNotifier {
         return false;
       }
     } catch (e) {
-      debugPrint('createQuotationOnly failed: $e');
       if (context.mounted) {
         final detail = e.toString();
         CustomSnackbar.showError(
@@ -3070,8 +3299,11 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Updates an existing quotation with current form data
-  /// Handles line create/update/delete commands intelligently
+  /// Writes the form state back to the existing `sale.order` [saleId].
+  ///
+  /// Order lines are sent as create, update and delete commands computed
+  /// against the lines currently on the server. Returns `true` on success and
+  /// `false` when validation or the write fails.
   Future<bool> updateQuotation(
     QuoteBuilderProvider qoutebuilder,
     OdooClient client,
@@ -3289,7 +3521,7 @@ class QuotationFormProvider extends ChangeNotifier {
         countryId = currentCountryId;
       }
 
-      if (saleOrderId == null || saleOrderId <= 0) {
+      if (saleOrderId <= 0) {
         throw Exception(
             'Invalid quotation ID provided. Please select a valid quotation.');
       }
@@ -3627,9 +3859,10 @@ class QuotationFormProvider extends ChangeNotifier {
           originalError: e,
         );
 
-        if (context != null && context.mounted) {
+        if (context.mounted) {
           Future.microtask(() {
             try {
+              if (!context.mounted) return;
               final quotationProvider =
                   Provider.of<QuotationViewProvider>(context, listen: false);
               quotationProvider.getQuotationsAndReport(
@@ -3658,6 +3891,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the order [saleOrderId] from the Isar cache.
+  ///
+  /// On a hit it fills the form via [_loadFromCache], marks [isOffline] and
+  /// returns `true`; returns `false` when nothing is cached or reading fails.
   Future<bool> loadSaleOrderFromCache(int saleOrderId) async {
     try {
       final cachedData = await IsarService.getSaleOrderComplete(saleOrderId);
@@ -3676,6 +3913,8 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Fills the form state (header fields, address, dates, lines, totals) from a
+  /// cached order map holding the `saleOrder` and `orderLines` entries.
   Future<void> _loadFromCache(Map<String, dynamic> cachedData) async {
     try {
       isLoading = true;
@@ -3799,6 +4038,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns all marketing campaigns (`utm.campaign`), or an empty list on failure.
   Future<List<Campaign>> fetchCampaigns(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -3818,6 +4058,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns all marketing mediums (`utm.medium`), or an empty list on failure.
   Future<List<Medium>> fetchMediums(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -3837,6 +4078,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns all marketing sources (`utm.source`), or an empty list on failure.
   Future<List<Source>> fetchSources(OdooClient client) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -3856,7 +4098,9 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Confirms quotation → turns it into a sale order
+  /// Confirms the quotation (`action_confirm`), turning it into a sales order.
+  ///
+  /// Returns `true` on success.
   Future<bool> confirmSaleOrder(OdooClient client, BuildContext context) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -4021,7 +4265,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Syncs local optional products to Odoo sale.order.option model
+  /// Replaces the optional products (`sale.order.option`) of order [saleId]
+  /// with [optionalProductData].
+  ///
+  /// Does nothing once the server is known to lack that model.
   Future<void> addOptionalProducts(OdooClient client, int saleId) async {
     if (!_hasOptionalProductsModel) {
       return;
@@ -4086,7 +4333,11 @@ class QuotationFormProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Calculates current totals (untaxed / tax / total) locally
+  /// Computes the untaxed, tax and total amounts of [productlinedata].
+  ///
+  /// Each line is priced through the server's `account.tax` `compute_all` with
+  /// its discount applied; lines that fail are skipped. Returns a map with the
+  /// keys `total_untaxed`, `total_taxed` and `total`.
   Future<Map<String, double>> calculateQuotationTotals(
       OdooClient client) async {
     double totalUntaxed = 0.0;
@@ -4128,6 +4379,13 @@ class QuotationFormProvider extends ChangeNotifier {
     };
   }
 
+  /// Creates and runs the `sale.advance.payment.inv` wizard for the current
+  /// order using the chosen [invoiceAction] and amounts, then reloads the order
+  /// and opens the new invoice.
+  ///
+  /// Updates [loadingMessage] while it works; on success pops [dialogContext]
+  /// with the invoice id, on failure closes the dialog and reports the server's
+  /// message through [parentContext].
   Future<void> _continueWithInvoiceCreation(
     BuildContext parentContext,
     BuildContext dialogContext,
@@ -4201,6 +4459,7 @@ class QuotationFormProvider extends ChangeNotifier {
         loadingMessage = "Finalizing...";
       });
 
+      if (!dialogContext.mounted) return;
       CustomSnackbar.showSuccess(dialogContext, 'Invoice created successfully');
 
       await fetchAndReplaceOrderLines(
@@ -4211,6 +4470,7 @@ class QuotationFormProvider extends ChangeNotifier {
         dialogContext,
       );
 
+      if (!dialogContext.mounted) return;
       Navigator.pop(dialogContext, invoiceId);
       if (invoiceId != null) {
         final nonNullableInvoiceId = invoiceId;
@@ -4226,25 +4486,31 @@ class QuotationFormProvider extends ChangeNotifier {
     } catch (e) {
       setState(() => isLoading = false);
 
-      String errorMsg = 'Failed to create invoice';
-      if (e is OdooException) {
-        final match = RegExp(r'name: [^,]+, message: (.+?), arguments:')
-            .firstMatch(e.message);
-        if (match != null && match.group(1) != null) {
-          errorMsg = match.group(1)!.trim();
-        }
-      }
+      // Odoo's own wording, with its paragraphs and bullets, for a refusal such
+      // as "Cannot create an invoice. No items are available to invoice."
+      final serverMessage =
+          describeOdooFailure(e, action: 'create this invoice').fullMessage;
 
       if (dialogContext.mounted) Navigator.of(dialogContext).pop();
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (parentContext.mounted) {
-          CustomSnackbar.showError(parentContext, errorMsg);
+        if (!parentContext.mounted) return;
+        if (serverMessage != null) {
+          GlobalMethod.showErrorDialog(error: serverMessage, ctx: parentContext);
+        } else {
+          CustomSnackbar.showError(parentContext, 'Failed to create invoice');
         }
       });
     }
   }
 
+  /// Applies the customer choice [action] (`create`, `exist` or `nothing`, with
+  /// [partnerId] for `exist`) to opportunity [leadId] through the
+  /// `crm.quotation.partner` wizard.
+  ///
+  /// Refreshes the CRM leads and the form's customer data, then pops [context]
+  /// once (the customer dialog). Returns `false` and shows an error dialog on
+  /// failure.
   Future<bool> createQuotationPartner(
       OdooClient client,
       int leadId,
@@ -4307,7 +4573,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Initial partner/lead → quotation flow with possible "new/existing/none" choice
+  /// Starts a quotation from opportunity [lead]: asks which customer to use, or
+  /// skips the question when [forceNoPartner] is set.
+  ///
+  /// Callers show a loading dialog beforehand; this method closes it exactly once.
   Future<void> checkPartner(
     OdooClient client,
     dynamic lead,
@@ -4357,10 +4626,10 @@ class QuotationFormProvider extends ChangeNotifier {
             if (defaultTagIds is List && defaultTagIds.isNotEmpty) {
               if (defaultTagIds[0] is List && defaultTagIds[0].length > 2) {
                 selectedTagIds = List<int>.from(defaultTagIds[0][2]);
-              } else {}
-            } else {}
-          } else {}
-        } else {}
+              }
+            }
+          }
+        }
 
         notifyListeners();
 
@@ -4399,8 +4668,7 @@ class QuotationFormProvider extends ChangeNotifier {
           showQuotationDialog(context, client, lead['id'], session);
         }
       }
-    } catch (e) {
-      debugPrint('[QuotationFormProvider] checkPartner failed: $e');
+    } catch (_) {
       closeLoading();
       if (context.mounted) {
         CustomSnackbar.showError(context, 'Could not start the quotation.');
@@ -4408,7 +4676,7 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Clears current signature
+  /// Removes the picked signature image and marks the form as changed.
   void cleanSignature() {
     pickedFile = null;
     imageBase64 = null;
@@ -4417,9 +4685,13 @@ class QuotationFormProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Guards [pickImage] against re-entry while the gallery is open.
   bool _isPickingImage = false;
 
-  /// Picks signature image from gallery and converts to base64
+  /// Lets the user pick a signature image from the gallery and stores it,
+  /// base64 encoded, in [imageBase64].
+  ///
+  /// Ignored while a pick is already open; does nothing when the picker is cancelled.
   Future<void> pickImage() async {
     if (_isPickingImage) return;
     _isPickingImage = true;
@@ -4439,8 +4711,10 @@ class QuotationFormProvider extends ChangeNotifier {
     }
   }
 
-  /// Loads default values (template, payment term, dates, taxes country, etc.)
-  /// Usually called when creating a brand-new quotation
+  /// Loads Odoo's defaults for a new quotation: the company's default template,
+  /// payment term, order and validity dates, currency and tax country.
+  ///
+  /// Usually reached through [prepareNewQuotation]. Puts the form in edit mode.
   Future<void> setDefaultData({
     required OdooClient client,
     required BuildContext context,

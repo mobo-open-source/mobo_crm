@@ -7,6 +7,8 @@ import 'package:mobo_crm/global_methods/views/global_calendar_view.dart';
 import 'package:mobo_crm/global_methods/views/global_kanban_view.dart';
 import 'package:mobo_crm/global_methods/views/global_pivot_view.dart';
 import 'package:mobo_crm/global_methods/widgets/custom_list_tile.dart';
+import 'package:mobo_crm/global_methods/widgets/group_by_dropdown.dart';
+import 'package:mobo_crm/global_methods/widgets/no_results_empty_state.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
 import 'package:mobo_crm/global_methods/widgets/transition/page_transition.dart';
 import 'package:mobo_crm/screens/lead/new_lead_form.dart';
@@ -18,6 +20,7 @@ import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/lead/providers/lead_form_provider.dart';
 
 import '../../global_methods/services/global_error_handler.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import 'lead_main_screen.dart';
 
@@ -135,6 +138,7 @@ class LeadGraphWidget extends StatefulWidget {
   State<LeadGraphWidget> createState() => _LeadGraphWidgetState();
 }
 
+/// State for [LeadGraphWidget]: renders the loading, error, empty or chart content for the selected graph type.
 class _LeadGraphWidgetState extends State<LeadGraphWidget> {
 
   @override
@@ -195,9 +199,7 @@ class _LeadGraphWidgetState extends State<LeadGraphWidget> {
 
   /// Builds the chart widget based on the selected graph type.
   ///
-  /// 0 → Line Chart
-  /// 1 → Bar Chart
-  /// 2 → Pie Chart
+  /// 0 is the line chart, 1 the bar chart and 2 the pie chart.
   Widget _buildGraph(LeadDataProvider provider) {
     switch (provider.graphViewIndex) {
       case 0:
@@ -217,13 +219,6 @@ class _LeadGraphWidgetState extends State<LeadGraphWidget> {
     }
   }
 
-  /// Builds the dropdown used to select the metric for graphs.
-  ///
-  /// Example metrics:
-  /// - Count
-  /// - Expected Revenue
-  /// - Probability
-  /// - Recurring Revenue
 }
 
 /// Displays leads in a Kanban board grouped by stage.
@@ -245,7 +240,9 @@ class LeadKanbanScreen extends StatefulWidget {
   State<LeadKanbanScreen> createState() => _LeadKanbanScreenState();
 }
 
+/// State for [LeadKanbanScreen]: builds the stage columns and the loading, empty and error states.
 class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
+  /// Builds a scrollable empty or error placeholder with a Lottie animation, a [title], an optional [subtitle] and an optional [button].
   Widget _buildTopLottie({
     required String lottie,
     required String title,
@@ -313,22 +310,7 @@ class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
       subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
       isDark: isDark,
       button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark
-                      ? Colors.grey[600]!
-                      : AppStyle.primaryColor, width: 1.5
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
+          ? ClearAllFiltersButton(
               onPressed: () async {
                 final provider =
                     Provider.of<LeadDataProvider>(context, listen: false);
@@ -339,14 +321,6 @@ class _LeadKanbanScreenState extends State<LeadKanbanScreen> {
                   mainState.resetLocalFilterFlags();
                 }
               },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
             )
           : null,
     );
@@ -604,7 +578,9 @@ class LeadListView extends StatefulWidget {
   State<LeadListView> createState() => _LeadListViewState();
 }
 
+/// State for [LeadListView]: builds the lead list from [LeadDataProvider] with shimmer, empty and error states.
 class _LeadListViewState extends State<LeadListView> {
+  /// Controller of the lead list's scroll view.
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -653,9 +629,22 @@ class _LeadListViewState extends State<LeadListView> {
                             },
                           )
                         : provider.leads.isEmpty
-                            ? (searching
-                                ? _buildNoSearchResults(isDark)
-                                : _buildEmptyState(context, provider))
+                            ? ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                children: [
+                                  NoResultsEmptyState(
+                                    emptyTitle: 'No Leads Found',
+                                    showClearFilters: searching ||
+                                        provider.selectedFilters.isNotEmpty ||
+                                        provider.currentGroupBy !=
+                                            GroupByOption.none,
+                                    onClearFilters: () => context
+                                        .findAncestorStateOfType<
+                                            LeadMainScreenState>()
+                                        ?.clearFiltersGroupingAndSearch(),
+                                  ),
+                                ],
+                              )
                             : _buildLeadsList(
                                 provider.leads, leadformprovider, provider),
               ),
@@ -686,149 +675,13 @@ class _LeadListViewState extends State<LeadListView> {
     );
   }
 
-  Widget _buildTopLottie({
-    required String lottie,
-    required String title,
-    String? subtitle,
-    Widget? button,
-    required bool isDark,
-  }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final screenHeight = MediaQuery.of(context).size.height;
-        final isSmall = screenHeight < 700;
-        final topPad = isSmall ? 16.0 : 32.0;
-        final lottieWidth = isSmall ? 180.0 : 240.0;
-        return SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Padding(
-            padding: EdgeInsets.only(top: topPad),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Lottie.asset(lottie, width: lottieWidth),
-                const SizedBox(height: 8),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: isDark ? Colors.white60 : Colors.black54,
-                    ),
-                  ),
-                ],
-                if (button != null) ...[const SizedBox(height: 16), button],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// Displays a friendly empty state when no leads are found.
-  ///
-  /// If filters are active, shows a "Clear All Filters" button.
-  Widget _buildEmptyState(BuildContext context, LeadDataProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final filters = provider.selectedFilters;
-
-    final hasActiveFilters = filters.isNotEmpty;
-
-    return _buildTopLottie(
-      lottie: 'assets/empty_ghost.json',
-      title: 'No Leads Found',
-      subtitle: hasActiveFilters ? 'Try adjusting your filter' : null,
-      isDark: isDark,
-      button: hasActiveFilters
-          ? OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppStyle.primaryColor,
-                side: BorderSide(
-                  color: isDark
-                      ? Colors.grey[600]!
-                      : AppStyle.primaryColor, width: 1.5,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () async {
-                final provider =
-                    Provider.of<LeadDataProvider>(context, listen: false);
-                provider.clearFilters(reload: true, context: context);
-                final mainState =
-                    context.findAncestorStateOfType<State<LeadMainScreen>>();
-                if (mainState is LeadMainScreenState) {
-                  mainState.resetLocalFilterFlags();
-                }
-              },
-              child: Text(
-                'Clear All Filters',
-                style: TextStyle(
-                  color: AppStyle.primaryColor,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 16,
-                ),
-              ),
-            )
-          : null,
-    );
-  }
-
-  /// Displays UI when search returns no matching leads.
-  Widget _buildNoSearchResults(bool isDark) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.search_off,
-            size: 64,
-            color: isDark ? Colors.grey[400] : Colors.grey[600],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'No matching leads',
-            style: TextStyle(
-              color: isDark ? Colors.white : Colors.grey[800],
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Try adjusting your search terms',
-            style: TextStyle(
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
-              fontSize: 14,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
+  /// Builds the scrollable list of [LeadListTile]s for [leads]; tapping a tile clears the form state and opens [NewLeadForm] for that lead.
   Widget _buildLeadsList(List<Map<dynamic, dynamic>> leads,
       LeadFormProvider leadformprovider, LeadDataProvider leadProvider) {
     return ListView.builder(
       controller: _scrollController,
       itemCount: leads.length,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, AppSpacing.fabClearance),
       itemBuilder: (context, index) {
         final lead = leads[index];
         return LeadListTile(
@@ -929,24 +782,6 @@ class _LeadListViewState extends State<LeadListView> {
           },
         );
       },
-    );
-  }
-
-  /// Navigates to the previous page of leads.
-  void _goToPreviousPage(
-      LeadDataProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToPreviousPage(
-      context: context,
-      searchText: provider.searchController.text,
-    );
-  }
-
-  /// Navigates to the next page of leads.
-  void _goToNextPage(
-      LeadDataProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToNextPage(
-      context: context,
-      searchText: provider.searchController.text,
     );
   }
 }

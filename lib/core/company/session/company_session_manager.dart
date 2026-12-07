@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,11 +19,17 @@ import 'odoo_compat.dart';
 /// - Handles company switching
 /// - Wraps RPC calls with automatic auth retry on 401/403-like errors
 class CompanySessionManager {
+  /// The current RPC client, or null until a session has been established; recreated by [getClientEnsured] when needed.
   static OdooClient? _client;
+  /// In-memory copy of the stored session, so most calls avoid reading SharedPreferences.
   static SessionModel? _cachedSession;
+  /// The re-login currently running, shared so concurrent auth failures wait for one [refreshSession]; null when idle.
   static Future<bool>? _refreshInFlight;
+  /// When [_client] was last created or validated, used with [_sessionCacheValidDuration].
   static DateTime? _lastAuthTime;
+  /// How long a client created by [getClientEnsured] is reused without re-checking connectivity and the stored session.
   static const Duration _sessionCacheValidDuration = Duration(minutes: 5);
+  /// Callback registered with [registerSessionListener], invoked whenever the active session changes.
   static Function(SessionModel)? _onSessionUpdated;
 
   /// Add to every request that sends the session cookie outside the RPC
@@ -53,6 +58,9 @@ class CompanySessionManager {
     return client;
   }
 
+  /// Stores a session id rotated by the server in the cached session and in SharedPreferences (`sessionId`).
+  ///
+  /// Ignores an empty id and notifies the session listener when the cached id changes.
   static Future<void> _persistRotatedSessionId(String newSessionId) async {
     // Empty means the server ended the session; refreshSession() handles it.
     if (newSessionId.isEmpty) return;
@@ -69,6 +77,7 @@ class CompanySessionManager {
     }
   }
 
+  /// Whether [e] looks like an authentication failure (HTTP 401/403, expired session or an HTML login page) that a re-login may fix.
   static bool _isAuthError(Object e) {
     final errorStr = e.toString().toLowerCase();
     return errorStr.contains('401') ||
@@ -145,6 +154,9 @@ class CompanySessionManager {
     return prefs.getBool('isLoggedIn') ?? false;
   }
 
+  /// Reloads the session from SharedPreferences after a login elsewhere and notifies the session listener.
+  ///
+  /// The listener is not called when no valid session is stored.
   static Future<void> notifySessionCreated() async {
     await forceRefreshFromPrefs();
     final session = await getCurrentSession();
@@ -202,8 +214,8 @@ class CompanySessionManager {
       allowedCompanies: [],
     );
 
-    /// Do NOT call `_client?.close()` here — see clearSessionCache() for why
-    /// closing an OdooClient that wraps the shared `ioClient` is unsafe.
+    // Not closing `_client` here: see clearSessionCache() for why closing an
+    // OdooClient that wraps the shared `ioClient` is unsafe.
     _client = _trackSessionRotation(
         OdooClient(url, sessionId: odooSession, httpClient: ioClient));
 
@@ -301,12 +313,7 @@ class CompanySessionManager {
       companyId: prefs.getInt('companyId') ?? 1,
       allowedCompanies: allowedCompanies,
     );
-    /// Do NOT call `_client?.close()` here: every OdooClient in this app
-    /// shares the single app-wide `ioClient` (see self_signed.dart). Closing
-    /// one instance closes that shared HttpClient for good — every
-    /// subsequent request anywhere in the app then fails with
-    /// "Client is already closed" until the app is restarted. Just drop
-    /// the reference; a fresh OdooClient below reuses the still-open client.
+    // Not closing `_client` here: see clearSessionCache().
     _client = null;
 
     _client = _trackSessionRotation(
@@ -323,12 +330,12 @@ class CompanySessionManager {
   /// Clear in-memory session & client (does **not** clear persistent storage)
   static Future<void> clearSessionCache() async {
     _cachedSession = null;
-    /// Do NOT call `_client?.close()` here: every OdooClient in this app
-    /// shares the single app-wide `ioClient` (see self_signed.dart). Closing
-    /// one instance closes that shared HttpClient for good — every
-    /// subsequent request anywhere in the app then fails with
-    /// "Client is already closed" until the app is restarted. Just drop
-    /// the reference; a fresh OdooClient below reuses the still-open client.
+    // Do NOT call `_client?.close()` here: every OdooClient in this app
+    // shares the single app-wide `ioClient` (see self_signed.dart). Closing
+    // one instance closes that shared HttpClient for good: every
+    // subsequent request anywhere in the app then fails with
+    // "Client is already closed" until the app is restarted. Just drop
+    // the reference; a fresh OdooClient below reuses the still-open client.
     _client = null;
     _lastAuthTime = null;
     _refreshInFlight = null;
@@ -480,6 +487,7 @@ class CompanySessionManager {
     return [];
   }
 
+  /// Returns the active company id from the session, falling back to the `selected_company_id` preference, or null when neither exists.
   static Future<int?> getSelectedCompanyId() async {
     final session = await getCurrentSession();
     if (session?.companyId != null) {
@@ -494,6 +502,7 @@ class CompanySessionManager {
     }
   }
 
+  /// Returns the enabled company ids from the session, falling back to the `selected_allowed_company_ids` preference, or an empty list.
   static Future<List<int>> getSelectedAllowedCompanyIds() async {
     final session = await getCurrentSession();
     if (session != null && session.allowedCompanyIds.isNotEmpty) {
@@ -560,6 +569,7 @@ class CompanySessionManager {
     return mapResult(await client.callKw(adapted));
   }
 
+  /// Fetches the server's version information from `/web/webclient/version_info`.
   static Future<dynamic> callVersion() async {
     return callWithSession((client) async {
       return await client.callRPC(
@@ -570,6 +580,9 @@ class CompanySessionManager {
     });
   }
 
+  /// Marks [lastMessageId] as the last message seen in the discuss channel [channelId] (`/discuss/channel/set_last_seen_message`).
+  ///
+  /// [sync] is passed through to the server.
   static Future<dynamic> callLastSeenMessage({
     required int channelId,
     required int lastMessageId,
@@ -588,6 +601,9 @@ class CompanySessionManager {
     });
   }
 
+  /// Calls [method] on [model] through `/web/dataset/call_kw` without injecting the company context or schema adaptation.
+  ///
+  /// Pass [args] and [kwargs] as for `call_kw`.
   static Future<dynamic> callActivity({
     required String model,
     required String method,
@@ -639,6 +655,7 @@ class CompanySessionManager {
     });
   }
 
+  /// Calls `res.users.systray_get_activities` with [context] to get the per-model activity counts shown in the systray.
   static Future<dynamic> callSystrayActivity({
     required Map<String, dynamic> context,
   }) async {
@@ -658,6 +675,9 @@ class CompanySessionManager {
     });
   }
 
+  /// Requests default values for a new `sale.order` through its `onchange` method.
+  ///
+  /// Passes [defaultTemplateId] as `default_sale_order_template_id` when given. The context always uses `en_US` as language; the user id falls back to 2 and the allowed company to 1 when the session has none.
   static Future<dynamic> callSaleOnchange({int? defaultTemplateId}) async {
     return callWithSession((client) async {
       return await client.callRPC(
@@ -735,6 +755,9 @@ class CompanySessionManager {
     return refresh;
   }
 
+  /// Performs the re-login for [refreshSession] using the password stored in secure storage.
+  ///
+  /// Returns false when there is no session or no stored password; otherwise returns the result of [loginAndSaveSession].
   static Future<bool> _performRefresh() async {
     final current = await getCurrentSession();
     if (current == null) return false;
@@ -800,12 +823,7 @@ class CompanySessionManager {
       allowedCompanies: [],
     );
 
-    /// Do NOT call `_client?.close()` here: every OdooClient in this app
-    /// shares the single app-wide `ioClient` (see self_signed.dart). Closing
-    /// one instance closes that shared HttpClient for good — every
-    /// subsequent request anywhere in the app then fails with
-    /// "Client is already closed" until the app is restarted. Just drop
-    /// the reference; a fresh OdooClient below reuses the still-open client.
+    // Not closing `_client` here: see clearSessionCache().
     _client = null;
 
     try {

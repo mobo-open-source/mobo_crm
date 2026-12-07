@@ -28,78 +28,130 @@ class CustomerFormIsarCache {
   /// response data from the server.
   CustomerFormIsarCache();
 
+  /// Local auto-incremented Isar primary key.
   Id id = Isar.autoIncrement;
+  /// Odoo `res.partner` record id (`id`); null for a record not yet synced.
   int? serverId;
+  /// Partner display name (`name`).
   String? name;
+  /// Email address (`email`); null when empty on the server.
   String? email;
+  /// Landline number (`phone`).
   String? phone;
+  /// Mobile number (`mobile`).
   String? mobile;
+  /// Website URL (`website`).
   String? website;
+  /// Language code of the partner (`lang`), e.g. `en_US`.
   String? lang;
 
+  /// First street line of the address (`street`).
   String? street;
+  /// Second street line of the address (`street2`).
   String? street2;
+  /// Postal code (`zip`).
   String? zip;
+  /// City name (`city`).
   String? city;
 
+  /// Odoo `res.country.state` id from the `state_id` many2one.
   int? stateId;
+  /// Display name of the state taken from the `state_id` many2one.
   String? stateName;
 
+  /// Odoo `res.country` id from the `country_id` many2one.
   int? countryId;
+  /// Display name of the country taken from the `country_id` many2one.
   String? countryName;
 
+  /// Ids of the `res.partner.category` tags (`category_id` many2many); empty when none.
   List<int>? categoryIds;
 
+  /// Either `person` or `company` (`company_type`).
   String? companyType;
+  /// Free-text company name typed on a contact (`company_name`).
   String? companyName;
 
+  /// Number of calendar meetings linked to the partner (`meeting_count`).
   int? meetingCount;
+  /// Number of CRM opportunities linked to the partner (`opportunity_count`).
   int? opportunityCount;
+  /// Number of sale orders linked to the partner (`sale_order_count`).
   int? saleOrderCount;
 
+  /// Id of the related company record (`company_id` many2one, `res.company`).
   int? companyId;
+  /// Display name of the related company from the `company_id` many2one.
   String? companyNameFromId;
 
+  /// Id of the commercial entity for this contact (`commercial_partner_id`).
   int? commercialPartnerId;
+  /// Display name of the commercial entity (`commercial_partner_id`).
   String? commercialPartnerName;
 
+  /// Job title of a contact (`function`).
   String? jobPosition;
+  /// Whether the partner is a company rather than an individual (`is_company`).
   bool? isCompany;
 
+  /// Odoo customer rank (`customer_rank`); greater than zero means the partner is a customer.
   int? customerRank;
+  /// Odoo vendor rank (`supplier_rank`); greater than zero means the partner is a vendor.
   int? supplierRank;
 
+  /// Whether the record is active (`active`); false means archived.
   bool? active;
 
+  /// Deadline of the next activity (`activity_date_deadline`) as an Odoo date string.
   String? activityDateDeadline;
+  /// Ids of the `mail.activity` records scheduled on the partner (`activity_ids`).
   List<int>? activityIds;
 
+  /// Id of the next activity's type (`activity_type_id` many2one).
   int? activityTypeId;
+  /// Display name of the next activity's type.
   String? activityTypeName;
 
+  /// Id of the user assigned to the next activity (`activity_user_id`).
   int? activityUserId;
+  /// Display name of the user assigned to the next activity.
   String? activityUserName;
 
+  /// Activity status of the partner (`activity_state`): `overdue`, `today` or `planned`.
   String? activityState;
+  /// Summary line of the next activity (`activity_summary`).
   String? activitySummary;
+  /// Icon name of the next activity's type (`activity_type_icon`).
   String? activityTypeIcon;
 
+  /// Id of the parent company/contact (`parent_id` many2one).
   int? parentId;
+  /// Display name of the parent contact from the `parent_id` many2one.
   String? parentName;
 
+  /// Id of the salesperson responsible for the partner (`user_id` many2one).
   int? userId;
+  /// Display name of the salesperson from the `user_id` many2one.
   String? userName;
 
+  /// Address type (`type`): `contact`, `invoice`, `delivery`, `other`, etc.
   String? type;
+  /// Internal reference (`ref`).
   String? ref;
+  /// Company registry number such as a tax or registration id (`company_registry`).
   String? companyRegistry;
 
+  /// Id of the partner's industry (`industry_id` many2one, `res.partner.industry`).
   int? industryId;
+  /// Display name of the industry from the `industry_id` many2one.
   String? industryName;
 
+  /// Latitude in degrees of the partner address (`partner_latitude`).
   double? partnerLatitude;
+  /// Longitude in degrees of the partner address (`partner_longitude`).
   double? partnerLongitude;
 
+  /// Internal notes on the partner (`comment`).
   String? comment;
 
   /// Indexed copy of [serverId] used for fast search queries.

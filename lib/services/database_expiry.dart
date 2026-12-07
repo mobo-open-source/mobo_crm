@@ -12,6 +12,7 @@ class DatabaseExpiredException implements Exception {
 
   const DatabaseExpiredException({required this.expiredOn, this.reason});
 
+  /// Short heading for the dialog or screen that shows [message].
   String get title => 'Database expired';
 
   /// What to tell the user, worded for why the database lapsed.
@@ -73,6 +74,7 @@ DatabaseExpiredException? databaseExpiredFrom(
   );
 }
 
+/// English month abbreviations, indexed by `DateTime.month - 1`.
 const _months = [
   'Jan',
   'Feb',
@@ -88,5 +90,6 @@ const _months = [
   'Dec',
 ];
 
+/// Formats [date] as `D Mon YYYY` (for example `5 Mar 2026`) using [_months].
 String _formatDate(DateTime date) =>
     '${date.day} ${_months[date.month - 1]} ${date.year}';

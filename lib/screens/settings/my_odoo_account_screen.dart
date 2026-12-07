@@ -23,7 +23,10 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 /// - Handles HTTP errors and load failures gracefully.
 /// - Allows manual refresh and retry on connection errors.
 class OdooLoginPage extends StatefulWidget {
+  /// Full URL to open, such as the server's `/web/login` or account page.
   final String url;
+
+  /// Text shown in the app bar.
   final String title;
   const OdooLoginPage({super.key, required this.url, required this.title});
 
@@ -31,11 +34,24 @@ class OdooLoginPage extends StatefulWidget {
   State<OdooLoginPage> createState() => _OdooLoginPageState();
 }
 
+/// State for [OdooLoginPage]: owns the web view controller and the loading and error flags.
+///
+/// Accepts any server TLS certificate in the web view so servers with
+/// self-signed certificates can be reached.
 class _OdooLoginPageState extends State<OdooLoginPage> {
+  /// Whether the page is still loading; shows the full-screen loader at the start of a load.
   bool isLoading = true;
+
+  /// Whether the main page failed to load, which swaps the web view for the error screen.
   bool hasError = false;
+
+  /// Description of the last main-page failure, or null when there is none.
   String? errorMessage;
+
+  /// Controller of the embedded web view, available once `onWebViewCreated` has fired.
   late InAppWebViewController webViewController;
+
+  /// Page load progress from 0.0 to 1.0, driving the thin progress bar at the top.
   double loadingProgress = 0.0;
 
   @override
@@ -116,15 +132,21 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
                       }
                     });
                   },
-                  onLoadError: (controller, url, code, message) {
+                  onReceivedError: (controller, request, error) {
+                    // Failures of sub-resources are ignored; only the main page counts.
+                    if (!(request.isForMainFrame ?? false)) return;
                     setState(() {
                       isLoading = false;
                       hasError = true;
-                      errorMessage = message;
+                      errorMessage = error.description;
                       loadingProgress = 0.0;
                     });
                   },
-                  onLoadHttpError: (controller, url, statusCode, description) {
+                  onReceivedHttpError: (controller, request, errorResponse) {
+                    // HTTP errors of sub-resources are ignored; only the main page counts.
+                    if (!(request.isForMainFrame ?? false)) return;
+                    final statusCode = errorResponse.statusCode ?? -1;
+                    final description = errorResponse.reasonPhrase ?? '';
                     setState(() {
                       isLoading = false;
                       hasError = true;
@@ -193,6 +215,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
     );
   }
 
+  /// Builds the "Connection Failed" screen with a Retry button, shown when the main page fails to load.
   Widget _buildErrorWidget() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
@@ -247,6 +270,7 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
       ),
     );
   }
+  /// Clears the error state and reloads the page.
   void _retryConnection() {
     setState(() {
       hasError = false;
@@ -254,15 +278,12 @@ class _OdooLoginPageState extends State<OdooLoginPage> {
       isLoading = true;
     });
 
-    if (webViewController != null) {
-      webViewController.reload();
-    }
+    webViewController.reload();
   }
 
+  /// Reloads the current page, used by the app bar refresh button.
   void _refreshWebView() {
-    if (webViewController != null) {
-      webViewController.reload();
-    }
+    webViewController.reload();
   }
 
   @override

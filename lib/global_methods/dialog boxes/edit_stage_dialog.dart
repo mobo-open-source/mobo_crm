@@ -32,8 +32,11 @@ class EditStageDialog extends StatefulWidget {
   State<EditStageDialog> createState() => _EditStageDialogState();
 }
 
+/// State for [EditStageDialog]: holds the name input and the in-flight flag while the stage is renamed.
 class _EditStageDialogState extends State<EditStageDialog> {
+  /// Controller for the stage name field, pre-filled with the current name.
   late TextEditingController _stageNameController;
+  /// Whether the update request is in flight; disables the button and shows its spinner.
   bool _isLoading = false;
 
   @override
@@ -83,23 +86,28 @@ class _EditStageDialogState extends State<EditStageDialog> {
       );
 
       if (success && mounted) {
+        final navigator = Navigator.of(context);
+        final parentContext = navigator.overlay!.context;
         CustomSnackbar.showSuccess(context,
             'Stage "${_stageNameController.text.trim()}" updated successfully!');
         await ReviewService().trackSignificantEvent();
-        final parentContext = Navigator.of(context).overlay!.context;
 
-        Navigator.of(context).pop();
+        navigator.pop();
 
         Future.delayed(const Duration(seconds: 3), () {
-          ReviewService().checkAndShowRating(parentContext);
+          if (parentContext.mounted) {
+            ReviewService().checkAndShowRating(parentContext);
+          }
         });
 
-        await opportunityProvider.getOpportunities(
-          context: context,
-          loading: true,
-        );
+        if (parentContext.mounted) {
+          await opportunityProvider.getOpportunities(
+            context: parentContext,
+            loading: true,
+          );
+        }
 
-        Navigator.of(context).pop();
+        navigator.pop();
       }
     } catch (e) {
       if (mounted) {

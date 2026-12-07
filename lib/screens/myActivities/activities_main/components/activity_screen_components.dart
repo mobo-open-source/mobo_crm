@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:lottie/lottie.dart';
 import 'package:mobo_crm/global_methods/widgets/activity_icon.dart';
+import 'package:mobo_crm/global_methods/widgets/no_results_empty_state.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
 import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/myActivities/activities_main/activity_main_provider.dart';
@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:url_launcher/url_launcher_string.dart';
 
+import '../../../../utils/app_theme.dart';
 import '../../../../utils/globals.dart';
 import '../../../../utils/snackbar.dart';
 
@@ -43,13 +44,13 @@ class ActivityMainCard extends StatelessWidget {
   Color getActivityStateColor(String activityState) {
     switch (activityState) {
       case 'overdue':
-        return Colors.red;
+        return StatusColors.statusRed;
       case 'today':
-        return Colors.orange;
+        return StatusColors.statusOrange;
       case 'planned':
-        return const Color(0xFF43B75D);
+        return StatusColors.statusGreen;
       default:
-        return Colors.grey;
+        return StatusColors.statusGrey;
     }
   }
 
@@ -69,35 +70,6 @@ class ActivityMainCard extends StatelessWidget {
       default:
         return "Unknown";
     }
-  }
-
-  /// Builds the status badge widget for the activity state.
-  Widget _buildStatusBadge(String activityState, bool isDark) {
-    final color = getActivityStateColor(activityState);
-    final text = getActivityStateValue(activityState);
-
-    final textColor = isDark ? Colors.white : color;
-    final backgroundColor =
-        isDark ? Colors.white.withOpacity(0.15) : color.withOpacity(0.10);
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeInOut,
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: isDark ? FontWeight.bold : FontWeight.w600,
-          color: textColor,
-          letterSpacing: 0.1,
-        ),
-      ),
-    );
   }
 
   @override
@@ -124,278 +96,234 @@ class ActivityMainCard extends StatelessWidget {
 
     return Consumer2<OdooClientManager, ActivitiesMainProvider>(
         builder: (context, odooProvider, activitiesProvider, child) {
-      return InkWell(
-        onTap: () {
-          activitiesProvider.showActivityDetailsDialog(context, activity, activityType);
-        },
-        borderRadius: BorderRadius.circular(12),
-        splashColor: AppStyle.primaryColor.withOpacity(0.08),
-        highlightColor: AppStyle.primaryColor.withOpacity(0.04),
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color: isDark ? Colors.grey[850] : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isDark ? Colors.grey[850]! : Colors.grey[200]!,
-              width: 0.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF000000).withOpacity(0.05),
-                offset: const Offset(0, 6),
-                blurRadius: 16,
-                spreadRadius: 2,
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 14, top: 14, right: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    ActivityIcon(
-                      activityType: activityType,
-                      activityState: activityState,
-                      filled: false,
-                      radius: 16,
-                      size: 15,
-                      overrideColor: ActivityIcon.getTypeColor(activityType),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        activity['summary'] == 'N/A'
-                            ? activityType
-                            : activity['summary'] ?? 'No Summary',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                          color: isDark ? Colors.white : Colors.black87,
+      return Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.cardGap),
+        decoration: AppTheme.flatCardDecoration(isDark),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              activitiesProvider.showActivityDetailsDialog(context, activity, activityType);
+            },
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            splashColor: AppStyle.primaryColor.withValues(alpha: 0.08),
+            highlightColor: AppStyle.primaryColor.withValues(alpha: 0.04),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  // No right inset: the ⋮'s 32px tap box then puts its dots
+                  // on the right edge of the values below.
+                  padding: const EdgeInsets.only(left: 14, top: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      ActivityIcon(
+                        activityType: activityType,
+                        activityState: activityState,
+                        filled: false,
+                        radius: 16,
+                        size: 15,
+                        // Neutral, like the secondary labels: the badge
+                        // beside it already carries the state colour.
+                        overrideColor:
+                            isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          activity['summary'] == 'N/A'
+                              ? activityType
+                              : activity['summary'] ?? 'No Summary',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                            color: AppTheme.primaryColor,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    _buildStatusBadge(activityState, isDark),
-                    const SizedBox(width: 6),
-                    PopupMenuButton<String>(
-                      padding: EdgeInsets.zero,
-                      splashRadius: 14,
-                      color: isDark ? Colors.grey[900] : Colors.white,
-                      elevation: 8,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                      const SizedBox(width: 8),
+                      StatusColors.buildStatusBadge(
+                        getActivityStateValue(activityState),
+                        getActivityStateColor(activityState),
+                        isDark: isDark,
                       ),
-                      child: SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: Center(
-                          child: Icon(
-                            Icons.more_vert,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                            size: 20,
+                      const SizedBox(width: 8),
+                      PopupMenuButton<String>(
+                        position: PopupMenuPosition.under,
+                        padding: EdgeInsets.zero,
+                        splashRadius: 16,
+                        child: SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Center(
+                            child: Icon(
+                              Icons.more_vert,
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
+                              size: 20,
+                            ),
                           ),
                         ),
-                      ),
-                      itemBuilder: (context) => [
-                        PopupMenuItem<String>(
-                          value: 'edit',
-                          child: Row(
-                            children: [
-                              const Icon(
-                                HugeIcons.strokeRoundedPencilEdit02,
-                                color: Colors.blue,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
+                        itemBuilder: (context) {
+                          final itemTextColor =
+                              isDark ? Colors.white : Colors.black87;
+                          return [
+                            PopupMenuItem<String>(
+                              value: 'edit',
+                              child: Text(
                                 'Edit',
-                                style: TextStyle(
-                                  color: isDark ? Colors.white : Colors.black87,
-                                  fontWeight: FontWeight.w500,
-                                  fontSize: 15,
-                                ),
+                                style: TextStyle(color: itemTextColor),
                               ),
-                            ],
-                          ),
-                        ),
-                        PopupMenuItem<String>(
-                          value: 'mark_done',
-                          child: Row(
-                            children: [
-                              const Icon(
-                                HugeIcons.strokeRoundedCheckmarkCircle01,
-                                color: Colors.green,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'mark_done',
+                              child: Text(
                                 'Mark as Done',
-                                style: TextStyle(
-                                  color: isDark ? Colors.white : Colors.black87,
-                                  fontWeight: FontWeight.w500,
-                                  fontSize: 15,
-                                ),
+                                style: TextStyle(color: itemTextColor),
                               ),
-                            ],
-                          ),
-                        ),
-                        PopupMenuItem<String>(
-                          value: 'Cancel',
-                          child: Row(
-                            children: [
-                              const Icon(
-                                HugeIcons.strokeRoundedCancelCircle,
-                                color: Colors.red,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
+                            ),
+                            const PopupMenuItem<String>(
+                              value: 'Cancel',
+                              child: Text(
                                 'Cancel',
+                                style:
+                                    TextStyle(color: StatusColors.statusRed),
+                              ),
+                            ),
+                          ];
+                        },
+                        onSelected: (value) =>
+                            activitiesProvider.handleActivityAction(
+                                activity, value, odooProvider.client!, context),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.only(left: 14, right: 14, bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (activity['res_name'] != null)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Related to',
+                              style: TextStyle(
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Text(
+                                activity['res_name'],
                                 style: TextStyle(
-                                  color: isDark ? Colors.white : Colors.black87,
-                                  fontWeight: FontWeight.w500,
-                                  fontSize: 15,
+                                  color: isDark ? Colors.white : Colors.black,
+                                  fontWeight: FontWeight.normal,
+                                  fontSize: 14,
                                 ),
+                                textAlign: TextAlign.end,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                      ],
-                      onSelected: (value) =>
-                          activitiesProvider.handleActivityAction(
-                              activity, value, odooProvider.client!, context),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      if (activity['date_deadline'] != null)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Deadline',
+                              style: TextStyle(
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Text(
+                                activity['date_deadline'] ?? '--/--/--',
+                                style: TextStyle(
+                                  color: isDark ? Colors.white : Colors.black,
+                                  fontWeight: FontWeight.normal,
+                                  fontSize: 14,
+                                ),
+                                textAlign: TextAlign.end,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      const SizedBox(height: 8),
+                      if (activity['user_id'] != null)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Assigned to',
+                              style: TextStyle(
+                                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Text(
+                                activity['user_id'][1],
+                                style: TextStyle(
+                                  color: isDark ? Colors.white : Colors.black,
+                                  fontWeight: FontWeight.normal,
+                                  fontSize: 14,
+                                ),
+                                textAlign: TextAlign.end,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Activity Type',
+                            style: TextStyle(
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              activityType,
+                              style: TextStyle(
+                                color: isDark ? Colors.white : Colors.black,
+                                fontWeight: FontWeight.normal,
+                                fontSize: 14,
+                              ),
+                              textAlign: TextAlign.end,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      _buildActionButtons(context, activity, activityType),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.only(left: 14, right: 14, bottom: 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (activity['res_name'] != null)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Related to',
-                            style: TextStyle(
-                              color: isDark ? Colors.grey[400] : Colors.grey[600],
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              activity['res_name'],
-                              style: TextStyle(
-                                color: isDark ? Colors.white : Colors.black,
-                                fontWeight: FontWeight.normal,
-                                fontSize: 14,
-                              ),
-                              textAlign: TextAlign.end,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 8),
-                    if (activity['date_deadline'] != null)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Deadline',
-                            style: TextStyle(
-                              color: isDark ? Colors.grey[400] : Colors.grey[600],
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              activity['date_deadline'] ?? '--/--/--',
-                              style: TextStyle(
-                                color: isDark ? Colors.white : Colors.black,
-                                fontWeight: FontWeight.normal,
-                                fontSize: 14,
-                              ),
-                              textAlign: TextAlign.end,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 8),
-                    if (activity['user_id'] != null)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Assigned to',
-                            style: TextStyle(
-                              color: isDark ? Colors.grey[400] : Colors.grey[600],
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              activity['user_id'][1],
-                              style: TextStyle(
-                                color: isDark ? Colors.white : Colors.black,
-                                fontWeight: FontWeight.normal,
-                                fontSize: 14,
-                              ),
-                              textAlign: TextAlign.end,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Activity Type',
-                          style: TextStyle(
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Flexible(
-                          child: Text(
-                            activityType,
-                            style: TextStyle(
-                              color: isDark ? Colors.white : Colors.black,
-                              fontWeight: FontWeight.normal,
-                              fontSize: 14,
-                            ),
-                            textAlign: TextAlign.end,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    _buildActionButtons(context, activity, activityType),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -427,56 +355,45 @@ class ActivityMainCard extends StatelessWidget {
         "Hello,\n\nI hope this message finds you well. I am reaching out to follow up on your recent inquiry. Please let me know how we can assist you further.\n\nBest regards,\n${activity["user_id"][1]}";
 
     buttons.add(
-      Expanded(
-        child: _buildActionButton(
-          icon: HugeIcons.strokeRoundedCall,
-          label: 'Call',
-          color: Colors.blue,
-          onTap: () => _makePhoneCall(context, phoneNumber),
-        ),
+      _buildActionButton(
+        icon: HugeIcons.strokeRoundedCall,
+        label: 'Call',
+        color: StatusColors.statusBlue,
+        onTap: () => _makePhoneCall(context, phoneNumber),
       ),
     );
 
-    if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 8));
     buttons.add(
-      Expanded(
-        child: _buildActionButton(
-          icon: HugeIcons.strokeRoundedMessage01,
-          label: 'SMS',
-          color: Colors.orange,
-          onTap: () => _sendSMS(context, phoneNumber!, message),
-        ),
+      _buildActionButton(
+        icon: HugeIcons.strokeRoundedMessage01,
+        label: 'SMS',
+        color: StatusColors.statusOrange,
+        onTap: () => _sendSMS(context, phoneNumber!, message),
       ),
     );
 
-    if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 8));
     buttons.add(
-      Expanded(
-        child: _buildActionButton(
-          icon: HugeIcons.strokeRoundedWhatsapp,
-          label: 'WhatsApp',
-          color: Colors.green,
-          onTap: () => _openWhatsAppChat(context, phoneNumber!, message),
-        ),
+      _buildActionButton(
+        icon: HugeIcons.strokeRoundedWhatsapp,
+        label: 'WhatsApp',
+        color: StatusColors.statusGreen,
+        onTap: () => _openWhatsAppChat(context, phoneNumber!, message),
       ),
     );
 
     if (contactEmail != null &&
         contactEmail != false &&
         contactEmail.toString().isNotEmpty) {
-      if (buttons.isNotEmpty) buttons.add(const SizedBox(width: 8));
       buttons.add(
-        Expanded(
-          child: _buildActionButton(
-            icon: HugeIcons.strokeRoundedMail02,
-            label: 'Email',
-            color: Colors.red,
-            onTap: () => _sendEmail(
-              body: body,
-              subject: subject,
-              context,
-              contactEmail.toString(),
-            ),
+        _buildActionButton(
+          icon: HugeIcons.strokeRoundedMail02,
+          label: 'Email',
+          color: StatusColors.statusRed,
+          onTap: () => _sendEmail(
+            body: body,
+            subject: subject,
+            context,
+            contactEmail.toString(),
           ),
         ),
       );
@@ -486,7 +403,10 @@ class ActivityMainCard extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    return Row(children: buttons);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: buttons,
+    );
   }
 
   /// Builds an individual action button with an icon, label, and color.
@@ -496,32 +416,24 @@ class ActivityMainCard extends StatelessWidget {
     required Color color,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        radius: 10,
-        splashColor: color.withOpacity(0.2),
-        highlightColor: color.withOpacity(0.1),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(15),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                icon,
-                color: color,
-                size: 20,
-              ),
+    return Tooltip(
+      message: label,
+      child: Material(
+        color: color.withValues(alpha: 0.1),
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: color.withValues(alpha: 0.2),
+          highlightColor: color.withValues(alpha: 0.1),
+          child: Padding(
+            padding: const EdgeInsets.all(15),
+            child: Icon(
+              icon,
+              color: color,
+              size: 20,
             ),
-            const SizedBox(height: 8),
-          ],
+          ),
         ),
       ),
     );
@@ -568,7 +480,7 @@ class ActivityMainCard extends StatelessWidget {
         'https://wa.me/$phoneNumber?text=${Uri.encodeComponent(message)}');
     if (await canLaunchUrl(whatsappUri)) {
       await launchUrl(whatsappUri, mode: LaunchMode.externalApplication);
-    } else {
+    } else if (context.mounted) {
       _showSnackbar(context, 'Could not open WhatsApp');
     }
   }
@@ -594,7 +506,7 @@ class ActivityMainCard extends StatelessWidget {
 
     if (await canLaunchUrl(emailUri)) {
       await launchUrl(emailUri);
-    } else {
+    } else if (context.mounted) {
       _showSnackbar(context, 'Could not launch Email');
     }
   }
@@ -616,7 +528,9 @@ class ActivityListView extends StatefulWidget {
   State<ActivityListView> createState() => _ActivityListViewState();
 }
 
+/// State for [ActivityListView]; remembers whether the "Planned Activities" group is expanded.
 class _ActivityListViewState extends State<ActivityListView> {
+  /// Whether the activity cards under the group header are shown.
   bool _expanded = true;
 
   @override
@@ -628,7 +542,7 @@ class _ActivityListViewState extends State<ActivityListView> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, AppSpacing.fabClearance),
       children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -678,53 +592,29 @@ class _ActivityListViewState extends State<ActivityListView> {
 
         const SizedBox(height: 8),
         if (_expanded)
-          ...widget.activities.map((activity) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: ActivityMainCard(activity: activity),
-              )),
+          ...widget.activities
+              .map((activity) => ActivityMainCard(activity: activity)),
       ],
     );
   }
 
+  /// Builds the "No Activities Found" state, centred in the tab's full height.
+  ///
+  /// It stays scrollable so pull-to-refresh works on an empty tab.
   Widget _buildEmptyState(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return LayoutBuilder(
-      builder: (context, constraints) {
-        return SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Align(
-              alignment: const Alignment(0, -0.4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Lottie.asset('assets/empty_ghost.json', width: 260),
-                  const SizedBox(height: 8),
-                  Text(
-                    'No Activities Found',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Create your first activity to get started',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: isDark ? Colors.white60 : Colors.black54,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: const Center(
+            child: NoResultsEmptyState(
+              emptyTitle: 'No Activities Found',
+              centered: true,
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

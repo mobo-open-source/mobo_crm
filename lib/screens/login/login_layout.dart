@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
@@ -16,9 +17,16 @@ import 'package:hugeicons/hugeicons.dart';
 ///
 /// Used to keep all auth screens visually consistent.
 class LoginLayout extends StatelessWidget {
+  /// Heading shown above the form.
   final String title;
+
+  /// Supporting line shown under [title].
   final String subtitle;
+
+  /// The form content, themed so its fields use the login look.
   final Widget child;
+
+  /// Optional widget drawn over the page, normally a [Positioned] back arrow.
   final Widget? backButton;
 
   const LoginLayout({
@@ -29,9 +37,48 @@ class LoginLayout extends StatelessWidget {
     this.backButton,
   });
 
+  /// Below this height a phone on its side is too short for a header pinned
+  /// above the form.
+  static const double _shortScreenHeight = 500;
+
+  /// Wraps the form so every field underneath picks up the login look.
+  Widget _themedForm(BuildContext context) {
+    return Theme(
+      data: Theme.of(context).copyWith(
+        inputDecorationTheme: Theme.of(context).inputDecorationTheme.copyWith(
+              errorStyle: const TextStyle(color: Colors.white),
+              errorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.red[900]!, width: 1.0),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Colors.white, width: 1.5),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+            ),
+      ),
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    // A phone on its side has no room for a header pinned above the form, so
+    // the header scrolls with the form as one page.
+    final compact =
+        MediaQuery.orientationOf(context) == Orientation.landscape &&
+            MediaQuery.sizeOf(context).height < _shortScreenHeight;
+
     return Scaffold(
       body: Stack(children: [
         Positioned.fill(
@@ -52,106 +99,114 @@ class LoginLayout extends StatelessWidget {
             ),
           ),
         ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 80),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Image.asset(
-                  'assets/whitecrm.png',
-                  width: 36,
-                  height: 36,
-                  fit: BoxFit.fitWidth,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Icon(
-                      Icons.business,
-                      color: Color(0xFFB85450),
-                      size: 28,
-                    );
-                  },
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'mobo crm',
-                  style: TextStyle(
-                      fontFamily: "YaroRg", fontSize: 28, color: Colors.white),
-                ),
-              ],
+        if (compact)
+          Positioned.fill(
+            child: _LoginCompactBody(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FittedBox(fit: BoxFit.scaleDown, child: _buildAppHeader()),
+                  const SizedBox(height: 16),
+                  _buildSignInHeader(),
+                  const SizedBox(height: 24),
+                  _themedForm(context),
+                ],
+              ),
             ),
-          ),
-        ),
-        SafeArea(
-          child: LayoutBuilder(
+          )
+        else
+          LayoutBuilder(
             builder: (context, viewportConstraints) {
-              return SingleChildScrollView(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 0.0),
-                child: ConstrainedBox(
-                  constraints:
-                      BoxConstraints(minHeight: viewportConstraints.maxHeight),
-                  child: Align(
-                    alignment: const Alignment(0, -0.05),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 400),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const SizedBox(height: 100),
-                          _buildSignInHeader(),
-                          const SizedBox(height: 40),
-                          Container(
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 24.0),
-                            child: Theme(
-                              data: Theme.of(context).copyWith(
-                                inputDecorationTheme: Theme.of(context)
-                                    .inputDecorationTheme
-                                    .copyWith(
-                                      errorStyle: const TextStyle(
-                                        color: Colors.white,
-                                      ),
-                                      errorBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                        borderSide: BorderSide(
-                                          color: Colors.red[900]!,
-                                          width: 1.0,
-                                        ),
-                                      ),
-                                      focusedErrorBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                        borderSide: const BorderSide(
-                                          color: Colors.white,
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                      enabledBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                      focusedBorder: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                    ),
+              return Column(
+                children: [
+                  SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 68),
+                      child: _buildAppHeader(),
+                    ),
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                      child: ConstrainedBox(
+                        // Less the room the header above takes.
+                        constraints: BoxConstraints(
+                          minHeight: math.max(
+                            0,
+                            viewportConstraints.maxHeight - 180,
+                          ),
+                        ),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 400),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 24.0),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _buildSignInHeader(),
+                                  const SizedBox(height: 40),
+                                  _themedForm(context),
+                                ],
                               ),
-                              child: child,
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               );
             },
           ),
-        ),
         if (backButton != null) backButton!,
       ]),
     );
   }
 
+  /// Height of the handshake logo. It fills its whole 726×617 canvas, so this
+  /// is the height of the artwork itself.
+  static const double _logoHeight = 32;
+
+  /// The logo and the "mobo crm" wordmark at the top of the screen.
+  Widget _buildAppHeader() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        // "mobo crm" has no descenders but YaroRg reserves room for them, so
+        // the letters sit ~4px above the centre of the text box; the bottom
+        // padding lifts the logo by the same amount.
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Image.asset(
+            'assets/whitecrm.png',
+            height: _logoHeight,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) {
+              return const Icon(
+                Icons.business,
+                color: Colors.white,
+                size: _logoHeight,
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 12),
+        const Text(
+          'mobo crm',
+          style: TextStyle(
+            fontFamily: 'YaroRg',
+            fontSize: 28,
+            color: Colors.white,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Builds the [title] and [subtitle] block shown above the form.
   Widget _buildSignInHeader() {
     return Column(
       children: [
@@ -160,11 +215,11 @@ class LoginLayout extends StatelessWidget {
           style: GoogleFonts.manrope(
             fontWeight: FontWeight.w600,
             color: Colors.white,
-            fontSize: 26,
+            fontSize: 22,
           ),
           textAlign: TextAlign.center,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Text(
           subtitle,
           style: GoogleFonts.manrope(
@@ -175,6 +230,50 @@ class LoginLayout extends StatelessWidget {
           textAlign: TextAlign.center,
         ),
       ],
+    );
+  }
+}
+
+/// The landscape body of the auth screens: one page that scrolls as a whole,
+/// header and form stacked in a single column.
+///
+/// A phone on its side is only ~300-400dp tall, too short to pin a header
+/// above the form. Here the header is part of the same scroll as the form, so
+/// with the keyboard up the page scrolls to the focused field and the button.
+/// The column is centred and capped to a readable width, sits inside the safe
+/// area so nothing hides behind a notch, and is vertically centred when it
+/// fits.
+class _LoginCompactBody extends StatelessWidget {
+  /// The header and form column to scroll as one page.
+  final Widget child;
+
+  const _LoginCompactBody({required this.child});
+
+  /// Padding around the scrolling column; its vertical part is subtracted from the minimum height.
+  static const _padding = EdgeInsets.fromLTRB(24, 12, 24, 16);
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            padding: _padding,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: math.max(0, constraints.maxHeight - _padding.vertical),
+              ),
+              child: Align(
+                alignment: Alignment.center,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: child,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -190,19 +289,34 @@ class LoginLayout extends StatelessWidget {
 ///
 /// Automatically displays an error icon when [hasError] is true.
 class LoginTextField extends StatelessWidget {
+  /// Controller that holds the field text.
   final TextEditingController controller;
+
+  /// Placeholder shown while the field is empty.
   final String hint;
+
+  /// Icon drawn at the start of the field.
   final IconData prefixIcon;
   final TextInputType? keyboardType;
+
+  /// Whether the text is masked, as for a password.
   final bool obscureText;
+
+  /// Whether the field accepts input; a disabled field is dimmed.
   final bool enabled;
   final String? Function(String?)? validator;
+
+  /// Optional widget drawn at the end of the field, such as a show-password toggle.
   final Widget? suffixIcon;
+
+  /// Whether to draw the field in its error state with an error icon.
   final bool hasError;
   final ValueChanged<String>? onChanged;
   final AutovalidateMode? autovalidateMode;
   final FocusNode? focusNode;
   final bool autofocus;
+
+  /// Hints for the platform autofill service, such as `AutofillHints.username`.
   final List<String>? autofillHints;
 
   const LoginTextField({
@@ -249,8 +363,8 @@ class LoginTextField extends StatelessWidget {
             fontWeight: FontWeight.w400,
             color: Colors.black.withValues(alpha: .4)),
         prefixIcon: Icon(prefixIcon, size: 20),
-        prefixIconColor: MaterialStateColor.resolveWith(
-          (states) => states.contains(MaterialState.disabled)
+        prefixIconColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
               ? Colors.black26
               : Colors.black54,
         ),
@@ -284,11 +398,20 @@ class LoginTextField extends StatelessWidget {
 ///
 /// Useful for selecting a database fetched from server.
 class LoginDropdownField extends StatelessWidget {
+  /// Placeholder shown while nothing is selected.
   final String hint;
+
+  /// Currently selected item, or null when none is selected.
   final String? value;
+
+  /// Options offered in the menu.
   final List<String> items;
+
+  /// Called with the selected item; the field is disabled when null.
   final void Function(String?)? onChanged;
   final String? Function(String?)? validator;
+
+  /// Whether to draw the field in its error state.
   final bool hasError;
   final AutovalidateMode? autovalidateMode;
 
@@ -326,29 +449,15 @@ class LoginDropdownField extends StatelessWidget {
         ),
         decoration: InputDecoration(
           enabled: isEnabled,
-          prefixIcon: Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: Transform.translate(
-              offset: const Offset(7, 0),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    HugeIcons.strokeRoundedDatabase,
-                    size: 20,
-                    color: Colors.black54,
-                  ),
-                  SizedBox(width: 0),
-                ],
-              ),
-            ),
+          prefixIcon: const Icon(Icons.storage, size: 20),
+          prefixIconColor: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? Colors.black26
+                : Colors.black54,
           ),
-          prefixIconConstraints: const BoxConstraints(
-            minWidth: 0,
-            minHeight: 0,
-            maxWidth: 30,
-          ),
-          contentPadding: const EdgeInsets.fromLTRB(-4, 14, 14, 14),
+          // With a prefix icon the start padding is unused: the value sits
+          // just after the icon, as in the text fields above.
+          contentPadding: const EdgeInsets.fromLTRB(0, 14, 14, 14),
           suffixIcon: (hasError && (safeValue == null || safeValue.isEmpty))
               ? Icon(
                   HugeIcons.strokeRoundedAlertCircle,
@@ -379,6 +488,11 @@ class LoginDropdownField extends StatelessWidget {
         }).toList(),
         onChanged: isEnabled ? onChanged : null,
         validator: validator,
+        // A set width drops the 16px inset dropdown_button2 otherwise puts
+        // around the value, so it starts just after the icon. The field
+        // already fills its row, so this changes neither its size nor the
+        // menu's.
+        buttonStyleData: const ButtonStyleData(width: double.infinity),
         dropdownStyleData: DropdownStyleData(
           maxHeight: 200,
           decoration: BoxDecoration(
@@ -407,6 +521,7 @@ class LoginDropdownField extends StatelessWidget {
 ///
 /// Typically placed below form fields.
 class LoginErrorDisplay extends StatelessWidget {
+  /// Message to show, or null to collapse the display.
   final String? error;
 
   const LoginErrorDisplay({
@@ -416,8 +531,10 @@ class LoginErrorDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 40,
+    // At least 40, what a one- or two-line message needs, but free to grow,
+    // so a longer one pushes the button down instead of overflowing.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 320),
         switchInCurve: Curves.easeOut,
@@ -459,7 +576,10 @@ class LoginErrorDisplay extends StatelessWidget {
 ///
 /// Typically placed above the sign-in button.
 class LoginBlockedNotice extends StatelessWidget {
+  /// Short heading of the notice.
   final String title;
+
+  /// Longer explanation, which may run to several lines.
   final String message;
 
   const LoginBlockedNotice({
@@ -533,16 +653,28 @@ class LoginUrlTextField extends StatefulWidget {
   final String hint;
   final IconData prefixIcon;
   final bool enabled;
+
+  /// Form validator for the address; returns an error message or null.
   final String? Function(String?)? validator;
   final bool hasError;
   final ValueChanged<String>? onChanged;
   final AutovalidateMode? autovalidateMode;
   final FocusNode? focusNode;
   final bool autofocus;
+
+  /// Scheme currently chosen, `https://` or `http://`.
   final String selectedProtocol;
+
+  /// Called when the scheme should change, including when a history entry is picked.
   final ValueChanged<String>? onProtocolChanged;
+
+  /// Previously used addresses offered in the dropdown; the dropdown is not shown when empty.
   final List<String> urlHistory;
+
+  /// Whether the address is being checked, which shows a progress indicator.
   final bool isLoading;
+
+  /// Called with the full address of the history entry the user picked.
   final ValueChanged<String>? onHistorySelected;
 
   const LoginUrlTextField({
@@ -576,10 +708,16 @@ class LoginUrlTextField extends StatefulWidget {
 /// - URL normalization and matching
 /// - Dropdown positioning using [CompositedTransformFollower]
 class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
+  /// Focus node of the text field; the widget's own node unless one was passed in.
   late FocusNode _focusNode;
-  bool _showDropdown = false;
+
+  /// Entry in the overlay that draws the history dropdown, or null while it is hidden.
   OverlayEntry? _overlayEntry;
+
+  /// Timer that hides the dropdown shortly after the user stops typing.
   Timer? _autoHideTimer;
+
+  /// Anchors the dropdown to the text field so it follows the field when the page scrolls.
   final LayerLink _layerLink = LayerLink();
 
   @override
@@ -605,10 +743,12 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     super.dispose();
   }
 
+  /// Reduces [url] to a comparable form: scheme removed, trimmed and lower-cased.
   String _normalizeUrl(String url) {
     return url.replaceFirst(RegExp(r'^https?://'), '').trim().toLowerCase();
   }
 
+  /// Whether [input] equals an entry of [LoginUrlTextField.urlHistory], ignoring scheme and case.
   bool _isExactHistoryMatch(String input) {
     final normalizedInput = _normalizeUrl(input);
 
@@ -617,6 +757,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     });
   }
 
+  /// Shows the history dropdown when the field gains focus and there is history to offer, and hides it otherwise.
   void _onFocusChange() {
     if (_focusNode.hasFocus && widget.urlHistory.isNotEmpty && widget.enabled) {
       _showHistoryDropdown();
@@ -625,6 +766,10 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     }
   }
 
+  /// Shows the history dropdown below the field.
+  ///
+  /// When the field already holds text, schedules the dropdown to hide itself after
+  /// a pause. Does nothing if it is already visible.
   void _showHistoryDropdown() {
     if (widget.controller.text.trim().isNotEmpty) {
       _scheduleAutoHide();
@@ -636,21 +781,14 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
 
     _overlayEntry = _createOverlayEntry();
     Overlay.of(context).insert(_overlayEntry!);
-    setState(() {
-      _showDropdown = true;
-    });
   }
 
+  /// Removes the history dropdown if it is showing and cancels the pending hide.
   void _hideDropdown() {
     _autoHideTimer?.cancel();
     if (_overlayEntry != null) {
       _overlayEntry!.remove();
       _overlayEntry = null;
-    }
-    if (mounted) {
-      setState(() {
-        _showDropdown = false;
-      });
     }
   }
 
@@ -666,6 +804,10 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     });
   }
 
+  /// Builds the overlay entry that lists [LoginUrlTextField.urlHistory] under the field.
+  ///
+  /// The list is as wide as the field and at most 200 logical pixels tall. Tapping
+  /// an entry calls [_selectUrl].
   OverlayEntry _createOverlayEntry() {
     RenderBox renderBox = context.findRenderObject() as RenderBox;
     var size = renderBox.size;
@@ -736,6 +878,11 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     );
   }
 
+  /// Fills the field with [selectedUrl] after the user taps a history entry.
+  ///
+  /// Hides the dropdown, reports `https://` through [LoginUrlTextField.onProtocolChanged],
+  /// then calls [LoginUrlTextField.onChanged] and [LoginUrlTextField.onHistorySelected].
+  /// Unfocuses the field a moment later.
   void _selectUrl(String selectedUrl) {
     String protocol = 'https://';
     String cleanUrl = selectedUrl;
@@ -934,10 +1081,19 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
 ///
 /// Commonly used for Login / Continue / Verify actions.
 class LoginButton extends StatelessWidget {
+  /// Label shown on the button.
   final String text;
+
+  /// Called when the button is tapped; the button is disabled when null.
   final VoidCallback? onPressed;
+
+  /// Whether an action is running, which disables the button and may swap the label for [loadingWidget].
   final bool isLoading;
+
+  /// Shown instead of [text] while [isLoading] is true; the label stays when null.
   final Widget? loadingWidget;
+
+  /// Whether the button may be used; false dims and disables it.
   final bool isEnabled;
 
   const LoginButton({

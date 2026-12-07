@@ -12,20 +12,27 @@ import '../core/security/secure_storage_service.dart';
 /// 1. Whether they've seen the onboarding/get-started screen
 /// 2. Whether they're logged in (via SharedPreferences flag)
 /// 3. Whether biometric authentication should be prompted
+/// 4. Whether a two-factor (TOTP) user must re-verify their code
 ///
 /// Navigation flow:
 /// - First launch           → /get_started
-/// - Seen onboarding, not logged in → /server_setup
+/// - Seen onboarding, not logged in → [TotpPage] for a 2FA user with stored
+///   credentials, otherwise /server_setup
 /// - Logged in              → biometric prompt (if enabled) → /init
 class AuthCheck extends StatelessWidget {
   const AuthCheck({super.key});
 
   /// Reads current authentication/onboarding state from SharedPreferences.
   ///
-  /// Returns a map with three boolean flags:
+  /// Returns a map with these entries:
   /// - `isLoggedIn`: user has completed login
   /// - `hasSeenGetStarted`: onboarding has been shown at least once
   /// - `hasCredentials`: appears to have stored server/user credentials
+  /// - `is2FAUser`: the account uses two-factor authentication
+  /// - `totpServerUrl`, `totpDatabase`, `totpUsername`, `totpProtocol`: the
+  ///   connection details saved for the TOTP screen
+  /// - `totpPassword`: the password read from secure storage, empty unless
+  ///   the user is a 2FA user with a saved server URL
   Future<Map<String, dynamic>> checkUserStatus() async {
     final prefs = await SharedPreferences.getInstance();
     final isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
@@ -61,6 +68,7 @@ class AuthCheck extends StatelessWidget {
     };
   }
 
+  /// Whether SharedPreferences holds a server URL, database and username.
   bool _hasStoredCredentials(SharedPreferences prefs) {
     final savedUrl = prefs.getString('url');
     final savedDatabase = prefs.getString('selectedDatabase');

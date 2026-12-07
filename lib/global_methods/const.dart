@@ -5,13 +5,21 @@ import 'package:flutter/material.dart';
 /// All colors are defined as final fields for immutability and easy reuse.
 /// Use these instead of hard-coded hex values to maintain consistency.
 class AppColors {
+  /// Muted grey-blue used for hint and placeholder text.
   final hintColor = Color(0xff939ba6);
+  /// Slightly darker grey used for secondary headings and sub-labels.
   final subHeading = Color(0xff8e94a0);
+  /// Very light grey page background.
   final backGround = Colors.grey[50];
+  /// White fill for cards, dialogs and input fields in light mode.
   final fillColor = Color(0xffffffff);
+  /// Pale grey for borders and other low-emphasis outlines.
   final hintLight = Color(0xffc7c8cf);
+  /// Translucent light blue behind icons.
   final iconBackground = Color.fromARGB(207, 228, 239, 247);
+  /// Pale green background for email messages in the chatter.
   final emailMessageColor = Color(0xffe4f4e8);
+  /// Light grey background for chat bubbles.
   final chatBubbleColor = Color(0xffedeaea);
 }
 

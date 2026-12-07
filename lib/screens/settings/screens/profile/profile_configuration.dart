@@ -24,10 +24,15 @@ import '../company/company_details.dart';
 /// including fetching user details, updating fields, and picking profile images.
 /// It displays a form with editable fields such as name, email, phone, address, and country/state selection.
 ///
-/// [client] is required to interact with the Odoo backend.
-/// [loadData] determines whether to fetch data immediately or not.
+/// [client] is the Odoo client the screen was opened with.
+/// [loadData] is accepted for call-site compatibility; the profile itself is
+/// loaded by [ProfileConfigurationProvider], so neither argument is read here.
 class ProfileConfiguration extends StatelessWidget {
+  /// Whether data should be fetched on open; not read by this widget.
   final bool loadData;
+
+  /// Odoo client the screen was opened with; not read by this widget, which
+  /// reads the client from `OdooClientManager` instead.
   final OdooClient client;
 
   /// Creates a [ProfileConfiguration] screen.
@@ -88,6 +93,7 @@ class ProfileConfiguration extends StatelessWidget {
 /// and country/state selectors. Provides an image picker to select a profile image
 /// from the camera or gallery.
 class ProfileConfigurationForm extends StatefulWidget {
+  /// Provider whose controllers and selections back the form fields.
   final ProfileConfigurationProvider provider;
 
   /// Creates a [ProfileConfigurationForm] for editing user profile.
@@ -98,6 +104,7 @@ class ProfileConfigurationForm extends StatefulWidget {
       _ProfileConfigurationFormState();
 }
 
+/// State for [ProfileConfigurationForm]: builds the form and the image source sheet.
 class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
   /// Opens a modal bottom sheet to allow the user to pick an image.
   ///
@@ -269,8 +276,6 @@ class _ProfileConfigurationFormState extends State<ProfileConfigurationForm> {
 
   @override
   Widget build(BuildContext context) {
-    /// Builds the full profile form including profile picture, editable fields,
-    /// and country/state selection dropdowns.
     return Consumer2<OdooClientManager, ProfileConfigurationProvider>(
         builder: (context, clientprovider, profileprovider, child) {
       return Padding(

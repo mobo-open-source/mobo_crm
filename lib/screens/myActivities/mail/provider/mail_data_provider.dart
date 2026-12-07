@@ -26,23 +26,33 @@ import '../mail_activity_item.dart';
 /// activity. If even that fails the saved copy is shown and flagged as such
 /// ([isShowingCached]) rather than being passed off as live data.
 class MailDataProvider extends ChangeNotifier {
+  /// The activity groups (one per model) currently shown.
   List<MailActivityGroup> _activityGroups = [];
+  /// Whether a non-silent fetch is in progress; starts true so the first build shows shimmers.
   bool _isLoading = true;
+  /// Whether [_activityGroups] came from the local Isar copy rather than a successful fetch.
   bool _isShowingCached = false;
+  /// Error of the last failed fetch when no saved copy could be shown, or null.
   AppError? _errorMessage;
+  /// Whether the error screen should be shown.
   bool _hasError = false;
+  /// Set in [dispose] so late async completions do not notify a disposed provider.
   bool _disposed = false;
 
+  /// The activity groups to display; empty while loading or after an unrecoverable error.
   List<MailActivityGroup> get activityGroups => _activityGroups;
 
+  /// Whether the first or a non-silent fetch is in progress.
   bool get isLoading => _isLoading;
 
   /// True when the server could not be reached and the groups shown come from
   /// the local copy saved on the last successful load.
   bool get isShowingCached => _isShowingCached;
 
+  /// The structured error to show on the error screen, or null.
   AppError? get errorMessage => _errorMessage;
 
+  /// Whether the last fetch failed and nothing saved could be shown.
   bool get hasError => _hasError;
 
   /// Technical model name → display name (e.g. `crm.lead` → "Lead/Opportunity").
@@ -70,8 +80,6 @@ class MailDataProvider extends ChangeNotifier {
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
   }
-
-  // ── request context ──────────────────────────────────────────────────────
 
   /// The context the web client would send: the user's real language and
   /// timezone plus the companies currently enabled in the app.
@@ -113,8 +121,6 @@ class MailDataProvider extends ChangeNotifier {
     }
     return prefs.getInt('version') ?? 0;
   }
-
-  // ── sources ──────────────────────────────────────────────────────────────
 
   /// Reads the activity groups out of a `/mail/data` or `/mail/store` reply.
   ///
@@ -200,7 +206,6 @@ class MailDataProvider extends ChangeNotifier {
               .toList();
         }
       } catch (_) {
-        // Try the next call.
       }
     }
     return null;
@@ -346,6 +351,7 @@ class MailDataProvider extends ChangeNotifier {
         .join(' ');
   }
 
+  /// Returns the relative Odoo icon path of the app that owns [model], or an empty string when unknown.
   String _modelIcon(String model) {
     switch (model) {
       case 'crm.lead':
@@ -371,8 +377,6 @@ class MailDataProvider extends ChangeNotifier {
         return '';
     }
   }
-
-  // ── public API ───────────────────────────────────────────────────────────
 
   /// Fetches mail activity data from the server and caches it locally.
   ///

@@ -2,10 +2,49 @@ import 'package:flutter/material.dart';
 import 'package:mobo_crm/global_methods/const.dart';
 import 'package:shimmer/shimmer.dart';
 
+/// A [Shimmer] in the list-loading colours.
+///
+/// Used by the opportunity, lead and customer list loaders. Dark mode uses a
+/// 30% `#E0E0E0` base under an 80% white sweep. The shimmer keeps only the
+/// placeholder's alpha, so a loading card shows as a dim slab on the dark page
+/// rather than the bright white block the light pair would draw there. Light
+/// mode uses [lightBase] / [lightHighlight], `grey[300]` / `grey[100]` by default.
+class ThemedShimmer extends StatelessWidget {
+  /// Placeholder content to shimmer; only its alpha shape is used.
+  final Widget child;
+  /// Base colour of the sweep in light mode; defaults to `grey[300]`.
+  final Color? lightBase;
+  /// Highlight colour of the sweep in light mode; defaults to `grey[100]`.
+  final Color? lightHighlight;
+
+  const ThemedShimmer({
+    super.key,
+    required this.child,
+    this.lightBase,
+    this.lightHighlight,
+  });
+
+  /// Dark-mode base colour: `#E0E0E0` at 30% opacity.
+  static const Color darkBase = Color(0x4DE0E0E0);
+  /// Dark-mode highlight colour: white at 80% opacity.
+  static const Color darkHighlight = Color(0xCCFFFFFF);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Shimmer.fromColors(
+      baseColor: isDark ? darkBase : (lightBase ?? Colors.grey[300]!),
+      highlightColor:
+          isDark ? darkHighlight : (lightHighlight ?? Colors.grey[100]!),
+      child: child,
+    );
+  }
+}
+
 /// Horizontal Kanban-style shimmer placeholder showing 3 loading columns.
 ///
-/// Used as a loading state when fetching CRM stages or board data.
-/// Mimics the real Kanban layout with headers, cards, and spacing.
+/// Shown while the lead, opportunity and quotation Kanban boards load their
+/// stages. Mimics the real board layout with column headers, cards and spacing.
 class KanbanShimmer extends StatelessWidget {
   const KanbanShimmer({super.key});
 
@@ -31,7 +70,7 @@ class KanbanShimmer extends StatelessWidget {
     );
   }
 
-  /// Builds a single shimmering Kanban column (header + placeholder cards)
+  /// Builds a single shimmering Kanban column: a header and several placeholder cards.
   Widget _buildModernShimmerColumn(int columnIndex, bool isDark) {
     return Container(
       width: 320,
@@ -63,9 +102,8 @@ class KanbanShimmer extends StatelessWidget {
                 ),
               ],
             ),
-            child: Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[50]!,
+            child: ThemedShimmer(
+              lightHighlight: Colors.grey[50],
               child: Row(
                 children: [
                   Container(
@@ -124,13 +162,13 @@ class KanbanShimmer extends StatelessWidget {
     );
   }
 
-  /// Builds a single shimmering Kanban card placeholder
+  /// Builds a single shimmering Kanban card placeholder.
   Widget _buildModernShimmerTile(int index) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      child: Shimmer.fromColors(
-        baseColor: Colors.grey[200]!,
-        highlightColor: Colors.white,
+      child: ThemedShimmer(
+        lightBase: Colors.grey[200],
+        lightHighlight: Colors.white,
         child: Container(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -269,7 +307,9 @@ class KanbanShimmer extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder for list tiles / cards (generic use in lists).
+/// Shimmer placeholder for a generic list tile or card.
+///
+/// Shown while the opportunity and My Activities lists load.
 class ListtileShimmer extends StatelessWidget {
   const ListtileShimmer({super.key});
 
@@ -277,9 +317,7 @@ class ListtileShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-      child: Shimmer.fromColors(
-        baseColor: Colors.grey[300]!,
-        highlightColor: Colors.grey[100]!,
+      child: ThemedShimmer(
         child: Container(
           decoration: BoxDecoration(
             color: AppColors().fillColor,
@@ -397,15 +435,19 @@ class ListtileShimmer extends StatelessWidget {
   }
 }
 
-/// Full-screen shimmer loading state for forms (customer/company profile, etc.).
+/// Full-screen shimmer loading state for a profile form, as on the user profile
+/// and profile settings screens.
 ///
 /// Shows:
 ///   - Optional app bar with back button and title placeholder
 ///   - Circular avatar shimmer
 ///   - Multiple form field placeholders
 class ShimmerLoading extends StatelessWidget {
+  /// Whether to show a placeholder app bar (back button and title) above the body.
   final bool isAppBar;
+  /// Whether the header shows a 100px avatar placeholder (customer) instead of a title and badge bar.
   final bool isCustomer;
+  /// Whether to wrap the placeholder in its own `Scaffold`; false returns just the body.
   final bool useScaffold;
 
   const ShimmerLoading(
@@ -579,7 +621,7 @@ class ShimmerLoading extends StatelessWidget {
     );
   }
 
-  /// Builds a single shimmering form field row
+  /// Builds a single shimmering form field row: a label bar above an input-shaped box.
   Widget _buildModernFormField(int index) {
     final labelWidths = [80.0, 120.0, 100.0, 90.0, 110.0, 95.0];
     final labelWidth = labelWidths[index % labelWidths.length];
@@ -640,15 +682,13 @@ class ShimmerLoading extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder for customer list cards.
+/// Shimmer placeholder for a customer card in the customers list.
 class CustomerCardShimmer extends StatelessWidget {
   const CustomerCardShimmer({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Shimmer.fromColors(
-      baseColor: Colors.grey[300]!,
-      highlightColor: Colors.grey[100]!,
+    return ThemedShimmer(
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
@@ -727,15 +767,13 @@ class CustomerCardShimmer extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder for quotation list tiles.
+/// Shimmer placeholder for a quotation or lead tile in the flat and grouped lists.
 class QuotationListTileShimmer extends StatelessWidget {
   const QuotationListTileShimmer({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Shimmer.fromColors(
-      baseColor: Colors.grey[300]!,
-      highlightColor: Colors.grey[100]!,
+    return ThemedShimmer(
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
@@ -834,7 +872,7 @@ class QuotationListTileShimmer extends StatelessWidget {
   }
 }
 
-/// Shimmer loading screen for chat/messages list.
+/// Shimmer loading screen for the chatter messages list of a lead.
 class ShimmerMessagesScreen extends StatelessWidget {
   const ShimmerMessagesScreen({super.key});
 
@@ -983,7 +1021,7 @@ class ShimmerMessagesScreen extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder shown while the activities list is loading.
+/// Shimmer placeholder shown while a lead's activities load.
 class ActivityShimmerWidget extends StatelessWidget {
   const ActivityShimmerWidget({super.key});
 
@@ -1126,8 +1164,9 @@ class ActivityShimmerWidget extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder for the customer/company profile screen while loading.
+/// Shimmer placeholder for the company details screen while it loads.
 class ProfileShimmer extends StatelessWidget {
+  /// Whether the placeholder is titled `Company Profile` (and omits the extra subtitle bar) instead of `My Profile`.
   final bool isCompany;
 
   const ProfileShimmer({super.key, required this.isCompany});
@@ -1263,6 +1302,7 @@ class ProfileShimmer extends StatelessWidget {
     );
   }
 
+  /// Builds a rounded white card placeholder with a header bar and [itemCount] label/value rows, standing in for one info section of the profile screen.
   Widget _buildInfoCardPlaceholder(BuildContext context, {int itemCount = 3}) {
     return Container(
       decoration: BoxDecoration(
@@ -1350,7 +1390,7 @@ class ProfileShimmer extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder for a single chat tile while messages load.
+/// Shimmer placeholder for a single chat message tile.
 class ChatShimmerTile extends StatelessWidget {
   const ChatShimmerTile({super.key});
 
@@ -1406,7 +1446,7 @@ class ChatShimmerTile extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder for individual activity list items.
+/// Shimmer placeholder for an item of the mail activity list.
 class ActivityItemShimmer extends StatelessWidget {
   const ActivityItemShimmer({super.key});
 
@@ -1589,7 +1629,7 @@ class ActivityItemShimmer extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder for activity cards (larger card layout).
+/// Shimmer placeholder for the larger activity card of the mail activity screen.
 class ActivityCardShimmer extends StatelessWidget {
   const ActivityCardShimmer({super.key});
 
@@ -1683,6 +1723,7 @@ class ActivityCardShimmer extends StatelessWidget {
     );
   }
 
+  /// Builds one circular stat placeholder (a shimmering 48px blob) in the given colours.
   Widget _buildShimmerStatItem(Color baseColor, Color highlightColor) {
     return Shimmer.fromColors(
       baseColor: baseColor,
@@ -1702,6 +1743,7 @@ class ActivityCardShimmer extends StatelessWidget {
     );
   }
 
+  /// Builds the thin vertical divider drawn between stat placeholders.
   Widget _buildShimmerDivider(Color primaryColor) {
     return Container(
       height: 40,
@@ -1711,7 +1753,7 @@ class ActivityCardShimmer extends StatelessWidget {
   }
 }
 
-/// Shimmer placeholder for individual activity cards (detailed view).
+/// Shimmer placeholder for the detailed activity card on the activities screen.
 class ShimmerActivityCard extends StatelessWidget {
   const ShimmerActivityCard({super.key});
 
@@ -1725,9 +1767,7 @@ class ShimmerActivityCard extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(16.0),
-        child: Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
+        child: ThemedShimmer(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1795,15 +1835,16 @@ class ShimmerActivityCard extends StatelessWidget {
   }
 }
 
-/// Pixel-accurate shimmer for Customer Details view-mode.
+/// Shimmer for the customer form while it loads, laid out like the real page.
 ///
-/// Single Shimmer.fromColors wraps the full body so the gradient sweeps
-/// uniformly and the internal structure (avatar, text bars, circles) is
-/// clearly visible — matching the actual page layout exactly.
+/// A single `Shimmer.fromColors` wraps the whole body so the gradient sweeps
+/// uniformly and the structure (avatar, text bars, circles) stays visible.
 class ShimmerCustomerDetails extends StatelessWidget {
   const ShimmerCustomerDetails({super.key});
 
+  /// Base grey of the shimmer sweep.
   static final Color _base = Colors.grey[300]!;
+  /// Highlight grey of the shimmer sweep.
   static final Color _hi   = Colors.grey[100]!;
 
   @override
@@ -1830,6 +1871,7 @@ class ShimmerCustomerDetails extends StatelessWidget {
     );
   }
 
+  /// Builds a placeholder app bar with a back button and a shimmering title.
   PreferredSizeWidget _appBar(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return AppBar(
@@ -1868,6 +1910,7 @@ class ShimmerCustomerDetails extends StatelessWidget {
     );
   }
 
+  /// Builds the rounded profile card placeholder: an avatar circle, name and detail bars and a row of four round buttons.
   Widget _profileCard() {
     return Container(
       margin: const EdgeInsets.only(bottom: 24),
@@ -1929,6 +1972,7 @@ class ShimmerCustomerDetails extends StatelessWidget {
     );
   }
 
+  /// Builds a collapsible-section card placeholder whose title bar is [titleWidth] wide.
   Widget _expansionCard({required double titleWidth}) {
     return Container(
       margin: const EdgeInsets.only(bottom: 24),
@@ -1954,6 +1998,7 @@ class ShimmerCustomerDetails extends StatelessWidget {
     );
   }
 
+  /// Builds a white rounded bar of height [h], width [w] and corner radius [r]; the shimmer paints over it.
   Widget _bar({required double h, required double w, required double r}) {
     return Container(
       height: h, width: w,
@@ -1961,6 +2006,7 @@ class ShimmerCustomerDetails extends StatelessWidget {
     );
   }
 
+  /// Builds a white circle of diameter [size].
   Widget _circle(double size) {
     return Container(
       width: size, height: size,
@@ -1969,16 +2015,17 @@ class ShimmerCustomerDetails extends StatelessWidget {
   }
 }
 
-/// Pixel-accurate shimmer for Pipeline Details / Lead Details view mode.
+/// Shimmer for the lead/opportunity form while it loads.
 ///
-/// Mirrors:
-///   header card  →  4-pill tab bar  →  tab content card (Contact section)
-///
-/// Use as the Scaffold body (no Scaffold wrapper).
+/// Mirrors the real screen: header card, a 4-pill tab bar, then the content
+/// card of the Contact section. Use it as a Scaffold body; it brings no
+/// Scaffold of its own.
 class ShimmerLeadDetail extends StatelessWidget {
   const ShimmerLeadDetail({super.key});
 
+  /// Base grey of the shimmer sweep.
   static final Color _base = Colors.grey[300]!;
+  /// Highlight grey of the shimmer sweep.
   static final Color _hi   = Colors.grey[100]!;
 
   @override
@@ -2003,6 +2050,7 @@ class ShimmerLeadDetail extends StatelessWidget {
     );
   }
 
+  /// Builds the header card placeholder with the record title, status and summary bars.
   Widget _headerCard() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -2061,6 +2109,7 @@ class ShimmerLeadDetail extends StatelessWidget {
     );
   }
 
+  /// Builds the row of four equal tab pills.
   Widget _tabBar() {
     return Row(
       children: List.generate(4, (i) => Expanded(
@@ -2078,6 +2127,7 @@ class ShimmerLeadDetail extends StatelessWidget {
     );
   }
 
+  /// Builds the content card placeholder: rows of label and value bars for the Contact section.
   Widget _tabContent() {
     return Container(
       decoration: BoxDecoration(
@@ -2115,6 +2165,7 @@ class ShimmerLeadDetail extends StatelessWidget {
     );
   }
 
+  /// Builds one row with a label bar on the left and a value bar on the right.
   Widget _labelValueRow({required double labelW, required double valueW}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2125,6 +2176,7 @@ class ShimmerLeadDetail extends StatelessWidget {
     );
   }
 
+  /// Builds a white rounded bar of height [h], optional width [w] and radius [r].
   Widget _bar({required double h, double? w, required double r}) {
     return Container(
       height: h,
@@ -2136,6 +2188,7 @@ class ShimmerLeadDetail extends StatelessWidget {
     );
   }
 
+  /// Builds a 14px-radius pill of height [h] and optional width [w].
   Widget _pill({double? w, required double h}) {
     return Container(
       height: h,
@@ -2147,6 +2200,7 @@ class ShimmerLeadDetail extends StatelessWidget {
     );
   }
 
+  /// Builds a white circle of diameter [size].
   Widget _circle(double size) {
     return Container(
       width: size,
@@ -2156,17 +2210,17 @@ class ShimmerLeadDetail extends StatelessWidget {
   }
 }
 
-/// Pixel-accurate shimmer for Quotation Details view mode.
+/// Shimmer for the quotation form while it loads.
 ///
-/// Layout mirrors the real screen:
-///   AppBar  →  header card (plain grey box)
-///           →  3 equal-width tab pills + partial 4th (MediaQuery-sized)
-///           →  large content card (fills remaining space)
-///           →  pinned bottom total bar
+/// Mirrors the real screen: an app bar, a plain header card, three equal-width
+/// tab pills plus a partial fourth (sized from the screen width), a large
+/// content card that fills the remaining space and a pinned bottom total bar.
 class ShimmerQuotationDetail extends StatelessWidget {
   const ShimmerQuotationDetail({super.key});
 
+  /// Base grey of the shimmer sweep.
   static final Color _base = Colors.grey[300]!;
+  /// Highlight grey of the shimmer sweep.
   static final Color _hi   = Colors.grey[100]!;
 
   @override
@@ -2204,6 +2258,7 @@ class ShimmerQuotationDetail extends StatelessWidget {
     );
   }
 
+  /// Builds a placeholder app bar with a back button and a shimmering title.
   PreferredSizeWidget _appBar(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return AppBar(
@@ -2242,6 +2297,7 @@ class ShimmerQuotationDetail extends StatelessWidget {
     );
   }
 
+  /// Builds the 120px header card placeholder.
   Widget _headerCard() {
     return Container(
       width: double.infinity,
@@ -2256,6 +2312,7 @@ class ShimmerQuotationDetail extends StatelessWidget {
     );
   }
 
+  /// Builds three equal-width tab pills sized from [screenWidth], with a fourth cut off by the screen edge.
   Widget _tabBar(double screenWidth) {
     const gap = 8.0;
     const horizontalPadding = 32.0;
@@ -2282,6 +2339,7 @@ class ShimmerQuotationDetail extends StatelessWidget {
     );
   }
 
+  /// Builds the large content card placeholder that fills the remaining height.
   Widget _contentCard() {
     return Container(
       width: double.infinity,
@@ -2296,6 +2354,7 @@ class ShimmerQuotationDetail extends StatelessWidget {
     );
   }
 
+  /// Builds the pinned bottom bar placeholder with two label/amount total rows.
   Widget _bottomTotalBar() {
     return Shimmer.fromColors(
       baseColor: _base,
@@ -2323,14 +2382,14 @@ class ShimmerQuotationDetail extends StatelessWidget {
                 Container(
                   height: 16, width: 50,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.4),
+                    color: Colors.white.withValues(alpha: 0.4),
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
                 Container(
                   height: 16, width: 55,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.4),
+                    color: Colors.white.withValues(alpha: 0.4),
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -2342,6 +2401,7 @@ class ShimmerQuotationDetail extends StatelessWidget {
     );
   }
 
+  /// Builds one row with a label bar on the left and an amount bar on the right.
   Widget _totalRow({required double labelW, required double valueW}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2352,6 +2412,7 @@ class ShimmerQuotationDetail extends StatelessWidget {
     );
   }
 
+  /// Builds a white rounded bar of height [h], optional width [w] and radius [r].
   Widget _bar({required double h, double? w, required double r}) {
     return Container(
       height: h, width: w,

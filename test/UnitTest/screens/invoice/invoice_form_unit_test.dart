@@ -48,7 +48,7 @@ void main() {
     /// Test to ensure [actionCancel] completes successfully when the invoice state is valid (e.g., draft)
     test('calls actionCancel when state valid', () async {
       when(() => mockService.actionCancel(5, 'draft'))
-          .thenAnswer((_) async => null);
+          .thenAnswer((_) async {});
 
       await mockService.actionCancel(5, 'draft');
 

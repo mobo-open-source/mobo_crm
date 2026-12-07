@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:mobo_crm/utils/globals.dart';
 import 'package:mobo_crm/utils/snackbar.dart';
@@ -37,7 +36,9 @@ class DeleteStageDialog extends StatefulWidget {
   State<DeleteStageDialog> createState() => _DeleteStageDialogState();
 }
 
+/// State for [DeleteStageDialog]: tracks the in-flight flag while the stage is deleted.
 class _DeleteStageDialogState extends State<DeleteStageDialog> {
+  /// Whether the delete request is in flight; disables the buttons and shows a spinner.
   bool _isLoading = false;
 
   /// Deletes the CRM stage via the provider and handles UI feedback + refresh.
@@ -71,22 +72,27 @@ class _DeleteStageDialogState extends State<DeleteStageDialog> {
       );
 
       if (success && mounted) {
+        final navigator = Navigator.of(context);
+        final parentContext = navigator.overlay!.context;
         CustomSnackbar.showSuccess(
             context, 'Stage "${widget.stageName}" deleted successfully!');
         await ReviewService().trackSignificantEvent();
-        final parentContext = Navigator.of(context).overlay!.context;
 
-        Navigator.of(context).pop();
+        navigator.pop();
 
         Future.delayed(const Duration(seconds: 3), () {
-          ReviewService().checkAndShowRating(parentContext);
+          if (parentContext.mounted) {
+            ReviewService().checkAndShowRating(parentContext);
+          }
         });
-        await opportunityProvider.getOpportunities(
-          context: context,
-          loading: true,
-        );
+        if (parentContext.mounted) {
+          await opportunityProvider.getOpportunities(
+            context: parentContext,
+            loading: true,
+          );
+        }
 
-        Navigator.of(context).pop();
+        navigator.pop();
       }
     } catch (e) {
       if (mounted) {
@@ -111,6 +117,7 @@ class _DeleteStageDialogState extends State<DeleteStageDialog> {
       ),
       title: Text(
         'Delete Stage',
+        textAlign: TextAlign.center,
         style: TextStyle(
           fontWeight: FontWeight.bold,
           color: isDark ? Colors.white : Colors.black,
@@ -119,36 +126,27 @@ class _DeleteStageDialogState extends State<DeleteStageDialog> {
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            'Are you sure you want to delete the stage:',
-            style: TextStyle(
-              fontSize: 16,
-              color: isDark ? Colors.grey[400] : Colors.grey[700],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          Row(
-            children: [
-              Icon(
-                HugeIcons.strokeRoundedLabelImportant,
-                color: Colors.red[700],
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  widget.stageName,
+          Text.rich(
+            TextSpan(
+              text: 'Are you sure you want to delete the stage ',
+              children: [
+                TextSpan(
+                  text: widget.stageName,
                   style: TextStyle(
-                    fontSize: 16,
                     fontWeight: FontWeight.bold,
                     color: Colors.red[700],
                   ),
                 ),
-              ),
-            ],
+                const TextSpan(text: '?'),
+              ],
+            ),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              color: isDark ? Colors.grey[400] : Colors.grey[700],
+            ),
           ),
           const SizedBox(height: 16),
 
@@ -160,7 +158,7 @@ class _DeleteStageDialogState extends State<DeleteStageDialog> {
               border: Border.all(color: Colors.orange[200]!),
             ),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Icon(
                   Icons.info_outline,
@@ -171,6 +169,7 @@ class _DeleteStageDialogState extends State<DeleteStageDialog> {
                 Expanded(
                   child: Text(
                     'This action cannot be undone. The stage will be permanently deleted from your CRM pipeline.',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14,
                       color: Colors.orange[700],

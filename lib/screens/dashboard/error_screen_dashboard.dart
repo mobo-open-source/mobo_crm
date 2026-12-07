@@ -42,10 +42,15 @@ class InternetAndErrorChecker extends StatefulWidget {
 /// - Manages error and loading states
 /// - Triggers automatic reload when internet is restored
 class _InternetAndErrorCheckerState extends State<InternetAndErrorChecker> {
+  /// Whether the last reload failed, which shows the generic error screen.
   bool hasError = false;
+  /// Whether the last connectivity probe succeeded; false shows the "No Internet" screen.
   bool hasInternet = true;
+  /// Whether a reload is in progress.
   bool isLoading = false;
+  /// Set when a probe finds the connection lost right after it was available.
   bool wasInternetOff = false;
+  /// Timer that runs the connectivity probe every 10 seconds; cancelled on dispose.
   Timer? periodicTimer;
 
   @override

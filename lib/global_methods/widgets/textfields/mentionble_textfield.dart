@@ -22,12 +22,22 @@ import '../../../core/company/session/company_session_manager.dart';
 ///   - `mention_tag_text_field` package for mention parsing & rendering
 ///   - `OdooClient` from `odoo_rpc` for backend queries
 class MentionTagTextFieldExample extends StatefulWidget {
+  /// Odoo client; accepted for API compatibility, the suggestion query itself goes through `CompanySessionManager`.
   final OdooClient client;
+
+  /// Placeholder shown while the field is empty.
   final String hintText;
 
+  /// Called on every edit with the current mentions and the composed text.
   final void Function(dynamic value, String text)? onTextChanged;
+
+  /// Called after a suggestion is picked, with the updated mentions and the composed text; must be non-null for suggestions to be selectable.
   final void Function(dynamic value, String text)? onMentionTapped;
+
+  /// Widget at the start of the field.
   final Widget? prefixIcon;
+
+  /// Widget at the end of the field, e.g. a send button.
   final Widget? suffixIcon;
 
   /// Lets the caller own the controller, so it can read the composed text and
@@ -58,20 +68,26 @@ class MentionTagTextFieldExample extends StatefulWidget {
       _MentionTagTextFieldExampleState();
 }
 
+/// State for [MentionTagTextFieldExample]: owns the controller, the suggestion overlay and the search results.
 class _MentionTagTextFieldExampleState
     extends State<MentionTagTextFieldExample> {
+  /// Controller holding the text and mentions: the caller's [MentionTagTextFieldExample.controller] or an internally created one.
   late final MentionTagTextEditingController _controller =
       widget.controller ?? MentionTagTextEditingController();
 
   /// Only a controller this state created may be disposed here.
   bool get _ownsController => widget.controller == null;
+
+  /// Key used to find the field's position when placing the suggestion overlay.
   final GlobalKey _textFieldKey = GlobalKey();
 
-  /// Overlay showing customer suggestions
+  /// Overlay showing the customer suggestions, or null when closed.
   OverlayEntry? _overlayEntry;
+
+  /// Mention text currently being typed (starting with `@`), or null when no mention is in progress.
   String? mentionValue;
 
-  /// List of matching customers from Odoo
+  /// Customers returned by the latest `@` search.
   List<CustomerItem> searchResults = [];
 
   @override
@@ -96,7 +112,7 @@ class _MentionTagTextFieldExampleState
     );
   }
 
-  /// Builds the main mention-enabled text field
+  /// Builds the mention-enabled text field inside a rounded, lightly shadowed card.
   Widget mentionField() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -108,7 +124,7 @@ class _MentionTagTextFieldExampleState
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF000000).withOpacity(0.04),
+            color: const Color(0xFF000000).withValues(alpha: 0.04),
             offset: const Offset(0, 1),
             blurRadius: 3,
             spreadRadius: 0,
@@ -167,7 +183,7 @@ class _MentionTagTextFieldExampleState
           hintStyle: TextStyle(
             color: isDark
                 ? Colors.white70
-                : const Color(0xff1E1E1E).withOpacity(0.7),
+                : const Color(0xff1E1E1E).withValues(alpha: 0.7),
             fontWeight: FontWeight.w400,
             fontSize: 15,
             height: 1.0,
@@ -177,14 +193,14 @@ class _MentionTagTextFieldExampleState
     );
   }
 
-  /// Shows overlay with customer suggestions below the text field
+  /// Shows the suggestion overlay below (or above) the text field, replacing any open one.
   void _showOverlay() {
     _removeOverlay();
     _overlayEntry = _createOverlayEntry();
     Overlay.of(context).insert(_overlayEntry!);
   }
 
-  /// Creates the positioned overlay with search results
+  /// Creates the positioned overlay entry listing [searchResults], placed above the field when there is little room below.
   OverlayEntry _createOverlayEntry() {
     final RenderBox? textFieldBox =
         _textFieldKey.currentContext?.findRenderObject() as RenderBox?;
@@ -312,13 +328,13 @@ class _MentionTagTextFieldExampleState
     );
   }
 
-  /// Removes the overlay if it exists
+  /// Removes the suggestion overlay if it is showing.
   void _removeOverlay() {
     _overlayEntry?.remove();
     _overlayEntry = null;
   }
 
-  /// Triggered when user types @mention pattern
+  /// Handles the mention text being typed: for an `@` mention it searches customers and shows the suggestions, otherwise it closes the overlay.
   Future<void> onMention(String? value) async {
     mentionValue = value;
     setState(() {});
@@ -337,7 +353,7 @@ class _MentionTagTextFieldExampleState
     setState(() {});
   }
 
-  /// Fetches customers from Odoo matching the search input
+  /// Searches `res.partner` for names containing [input] (at most 10) and returns them, or an empty list on error.
   Future<List<CustomerItem>> fetchCustomers(String input) async {
     try {
       final response = await CompanySessionManager.callKwWithCompany({
@@ -363,7 +379,7 @@ class _MentionTagTextFieldExampleState
   }
 }
 
-/// Custom mention tag widget rendered inside the text field
+/// Blue text tag that renders a picked mention inside the text field.
 class MyCustomTag extends StatelessWidget {
   const MyCustomTag({
     super.key,
@@ -372,8 +388,13 @@ class MyCustomTag extends StatelessWidget {
     required this.index,
   });
 
+  /// Controller the mention belongs to.
   final MentionTagTextEditingController controller;
+
+  /// Label of the mention (the partner name).
   final String text;
+
+  /// Position of the mention within the controller's mention list.
   final int index;
 
   @override

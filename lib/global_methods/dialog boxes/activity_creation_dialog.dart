@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/global_methods/widgets/date_picker/custom_date_picker.dart';
 import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
 import 'package:mobo_crm/global_methods/widgets/forms/mobo_submit_button.dart';
@@ -49,27 +50,42 @@ class AddActivityDialog extends StatefulWidget {
   State<AddActivityDialog> createState() => _AddActivityDialogState();
 }
 
+/// State for [AddActivityDialog]: holds the form inputs and validation errors, and creates the `mail.activity` record.
 class _AddActivityDialogState extends State<AddActivityDialog> {
+  /// Key of the form that wraps the dialog's fields.
   final _formKey = GlobalKey<FormState>();
+  /// Text of the optional activity summary.
   final TextEditingController summaryController = TextEditingController();
+  /// Text of the optional internal note.
   final TextEditingController noteController = TextEditingController();
+  /// Validation message shown under the activity type picker, or null when valid.
   String? activityTypeError;
+  /// Validation message shown under the assignee picker, or null when valid.
   String? assigneeError;
+  /// Validation message shown under the due date field, or null when valid.
   String? dateError;
 
+  /// Whether the create request is in flight; disables the button and shows its spinner.
   bool _isCreating = false;
 
   /// Why the last attempt to create the activity failed, shown inside the
   /// dialog. A SnackBar cannot be used for this: it is drawn behind a dialog.
   OdooFailure? _createFailure;
 
+  /// Chosen due date as the string sent to Odoo as `date_deadline`, or null before one is picked.
   String? selectedDate;
+  /// Chosen activity type (`mail.activity.type`), or null before one is picked.
   ActivityType? selectedActivity;
+  /// User the activity is assigned to (`res.users`), or null before one is picked.
   SalesPersonItem? selectedAssignee;
 
+  /// Id of the record the activity is attached to: [AddActivityDialog.resId] when given, otherwise the record picked in the dialog.
   int? _globalResId;
+  /// Odoo model of the target record; defaults to `crm.lead` when [AddActivityDialog.model] is empty.
   String? _globalModel;
+  /// Validation message shown under the related-record picker, or null when valid.
   String? recordError;
+  /// Controller created and disposed for a related-record search; the picker shown when no record is given does not use it.
   final TextEditingController _recordSearchController = TextEditingController();
 
   @override
@@ -87,6 +103,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
     super.dispose();
   }
 
+  /// Whether the user has entered anything, used to decide if closing needs a discard confirmation.
   bool _hasChanges() {
     return summaryController.text.isNotEmpty ||
         noteController.text.isNotEmpty ||
@@ -95,6 +112,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
         selectedDate != null;
   }
 
+  /// Closes the dialog, first asking for confirmation through [DataLossWarningDialog] when there are unsaved changes.
   Future<void> _handleClose() async {
     if (!_hasChanges()) {
       if (mounted) Navigator.pop(context);
@@ -137,27 +155,38 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 child: Row(
                   children: [
-                    Text(
-                      "Add Activity",
-                      style: TextStyle(
+                    Expanded(
+                      child: Text(
+                        'Add Activity',
+                        style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontSize: 18,
-                          fontWeight: FontWeight.bold),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
-                    const Spacer(),
-                    IconButton(
-                      onPressed: _handleClose,
-                      icon:
-                          const Icon(Icons.close, color: Colors.grey, size: 24),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    )
+                    InkWell(
+                      onTap: _handleClose,
+                      customBorder: const CircleBorder(),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          HugeIcons.strokeRoundedCancel01,
+                          size: 18,
+                          color: isDark ? Colors.white : Colors.black,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
+              Divider(
+                height: 1,
+                color: isDark ? Colors.grey.shade700 : Colors.grey.shade200,
+              ),
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
                   child: Form(
                     key: _formKey,
                     child: Column(
@@ -169,6 +198,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                           const SizedBox(height: 10),
                           SingleSelectSearchableFuture<Map<String, dynamic>>(
                             items: const [],
+                            idSelector: (item) => item['id'],
                             displayText: (item) => item['name'] ?? 'Unknown',
                             onSelectionChanged: (item) {
                               setState(() {
@@ -269,6 +299,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
                         const SizedBox(height: 10),
                         SingleSelectSearchableFuture<SalesPersonItem>(
                           items: const [],
+                          idSelector: (person) => person.id,
                           displayText: (person) => person.name,
                           onSelectionChanged: (person) {
                             setState(() {
@@ -492,6 +523,7 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
 
       final modelId = (modelCheck[0] as Map<String, dynamic>)['id'] as int;
 
+      if (!context.mounted) return false;
       final odooManager =
           Provider.of<OdooClientManager>(context, listen: false);
       final fallbackUserId = odooManager.currentsession?.userId;
@@ -510,14 +542,12 @@ class _AddActivityDialogState extends State<AddActivityDialog> {
         'user_id': selectedAssignee?.id ?? fallbackUserId,
         'date_deadline': selectedDate ?? fallbackDate,
       };
-      final response = await CompanySessionManager.callKwWithCompany({
+      await CompanySessionManager.callKwWithCompany({
         'model': 'mail.activity',
         'method': 'create',
         'args': [activityData],
         'kwargs': {},
       });
-
-      if (response is int) {}
 
       return true;
     } catch (e) {

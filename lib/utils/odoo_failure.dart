@@ -29,8 +29,10 @@ class OdooFailure {
     required this.kind,
     required this.headline,
     this.detail,
+    this.fullMessage,
   });
 
+  /// Category of the failure, used to pick the message style and the follow-up action.
   final OdooFailureKind kind;
 
   /// One short sentence that says what happened. Safe for a toast.
@@ -40,6 +42,12 @@ class OdooFailure {
   /// when it has one worth showing. Longer than [headline].
   final String? detail;
 
+  /// The complete text Odoo sent, paragraphs and bullet lines intact, for a
+  /// dialog that should read exactly as it does in Odoo. Null when the server
+  /// gave nothing readable (a network failure, or only "Odoo Server Error").
+  final String? fullMessage;
+
+  /// Whether the failure is an access-rights denial (`AccessError` / `AccessDenied`).
   bool get isAccessDenied => kind == OdooFailureKind.accessDenied;
 }
 
@@ -84,6 +92,7 @@ OdooFailure describeOdooFailure(Object error, {required String action}) {
         kind: OdooFailureKind.accessDenied,
         headline: "You don't have permission to $action.",
         detail: message.isEmpty ? null : message,
+        fullMessage: message.isEmpty ? null : message,
       );
     }
 
@@ -99,6 +108,7 @@ OdooFailure describeOdooFailure(Object error, {required String action}) {
         kind: OdooFailureKind.validation,
         headline: first.isEmpty ? "Couldn't $action." : first,
         detail: rest.isEmpty ? null : rest,
+        fullMessage: message.isEmpty ? null : message,
       );
     }
 
@@ -106,6 +116,7 @@ OdooFailure describeOdooFailure(Object error, {required String action}) {
       kind: OdooFailureKind.other,
       headline: "Couldn't $action.",
       detail: message.isEmpty ? null : message,
+      fullMessage: message.isEmpty ? null : message,
     );
   }
 
@@ -158,6 +169,9 @@ String _messageFrom(String text) {
   return out;
 }
 
+/// Whether [message] reads like an Odoo access denial.
+///
+/// Used as a fallback when the error payload carries no recognisable exception name.
 bool _looksLikeAccessDenial(String message) {
   final lower = message.toLowerCase();
   return lower.contains('not allowed') ||

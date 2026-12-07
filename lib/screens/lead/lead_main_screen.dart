@@ -1,4 +1,6 @@
 import 'package:mobo_crm/global_methods/widgets/active_filters_badge.dart';
+import 'package:mobo_crm/global_methods/widgets/pagination_controls.dart';
+import 'package:mobo_crm/utils/app_theme.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -42,6 +44,7 @@ import '../others/configuration_screen.dart';
 /// - [LeadFormProvider] for lead form state
 /// - [CompanyRefreshBus] to react to company switches
 class LeadMainScreen extends StatefulWidget {
+  /// Whether the screen loads the lead list itself on creation; when false the parent is expected to have loaded it.
   final bool isCustom;
 
   const LeadMainScreen({super.key, this.isCustom = true});
@@ -60,32 +63,54 @@ class LeadMainScreen extends StatefulWidget {
 ///
 /// Acts as the coordinator between UI controls and [LeadDataProvider].
 class LeadMainScreenState extends State<LeadMainScreen> {
+  /// Whether a closing-date (`date_closed`) filter group has any option selected; keeps that group expanded in the filter sheet.
   bool hasClosingDateFilters = false;
+  /// Whether any status filter (my activities, unassigned, partner assigned) is on.
   bool hasLeadFilters = false;
+  /// Whether a creation-date (`create_date`) filter group has any option selected; keeps that group expanded in the filter sheet.
   bool hasCreationDateFilters = false;
+  /// Whether the "Lost" stage filter is on.
   bool hasStageFilters = false;
+  /// Whether an activity-category filter (late, today or future) is active.
   bool hasActivityCategoryFilters = false;
 
+  /// Filter flag: only leads without a salesperson.
   bool filterUnassigned = false;
+  /// Filter flag: only leads that have a partner assigned. Not set by the filter sheet.
   bool filterPartnerAssigned = false;
+  /// Filter flag: only leads with activities assigned to the current user.
   bool filterMyActivities = false;
 
+  /// Filter flag: show lost leads.
   bool filterLost = false;
+  /// Filter flag: show archived leads (`active = false`).
   bool filterArchived = false;
+  /// Filter flag: leads created in the current month.
   bool filterCurrentMonth = false;
+  /// Filter flag: leads created in the previous month.
   bool filterPreviousMonth = false;
+  /// Filter flag: leads created two months ago.
   bool filterTwoMonthsAgo = false;
 
+  /// Filter flag: leads closed in the previous month.
   bool filterPreviousMonthClose = false;
+  /// Filter flag: leads closed two months ago.
   bool filterTwoMonthsAgoClose = false;
+  /// Filter flag: leads closed in the current month.
   bool filterCurrentMonthClose = false;
 
+  /// Filter flag: leads whose next activity is overdue.
   bool filterLateActivities = false;
+  /// Filter flag: leads whose next activity is due today.
   bool filterTodayActivities = false;
+  /// Filter flag: leads whose next activity is planned for the future.
   bool filterFutureActivities = false;
 
+  /// Custom filter rows chosen in the filter sheet; sent to the server as an Odoo domain when [hasCustomFilters] is true.
   List<dynamic> customFilters = [];
+  /// Whether [customFilters] is non-empty and should be applied to the lead query.
   bool hasCustomFilters = false;
+  /// Subscription to [CompanyRefreshBus], cancelled in `dispose`.
   late final StreamSubscription _companySub;
 
   /// Resets all locally cached filter flags to their default (inactive) state.
@@ -125,6 +150,20 @@ class LeadMainScreenState extends State<LeadMainScreen> {
       customFilters = [];
       hasCustomFilters = false;
     });
+  }
+
+  /// Clears the search text, every filter and the group-by, then reloads the
+  /// first page: the way out of an empty "No results found" list.
+  void clearFiltersGroupingAndSearch() {
+    final provider = Provider.of<LeadDataProvider>(context, listen: false);
+    // A search still waiting on its debounce would put the old text back.
+    _debounce?.cancel();
+    provider.searchController.clear();
+    resetLocalFilterFlags();
+    if (provider.currentGroupBy != GroupByOption.none) {
+      provider.setGroupBy(GroupByOption.none);
+    }
+    provider.clearFilters(reload: true, context: context);
   }
 
   /// Opens the filter & group-by bottom sheet for Leads.
@@ -404,8 +443,9 @@ class LeadMainScreenState extends State<LeadMainScreen> {
           if (filterTwoMonthsAgo) activeFilters.add("Created 2 Months Ago");
           if (filterCurrentMonthClose) activeFilters.add("Closing This Month");
           if (filterPreviousMonthClose) activeFilters.add("Closing Last Month");
-          if (filterTwoMonthsAgoClose)
+          if (filterTwoMonthsAgoClose) {
             activeFilters.add("Closing 2 Months Ago");
+          }
 
           if (hasCustomFilters && customFilters.isNotEmpty) {
             activeFilters.add("Custom (${customFilters.length})");
@@ -525,6 +565,7 @@ class LeadMainScreenState extends State<LeadMainScreen> {
     });
   }
 
+  /// Debounce timer of the search box, cancelled on dispose and when filters are cleared.
   Timer? _debounce;
 
   @override
@@ -534,7 +575,11 @@ class LeadMainScreenState extends State<LeadMainScreen> {
     super.dispose();
   }
 
+  /// Index of the active view in [viewWidgets] and [items].
   int selectedTabIndex = 0;
+
+  /// Position of the Graph view in [viewWidgets] and the view selector.
+  static const int _graphTabIndex = 3;
 
   /// Refreshes the leads list using the currently active filters and search query.
   ///
@@ -615,6 +660,7 @@ class LeadMainScreenState extends State<LeadMainScreen> {
     ];
   }
 
+  /// Entries of the view selector (`icon`, `label` and an optional `assetUrl`), in the same order as [viewWidgets].
   List<Map<String, dynamic>> items = [
     {'icon': Icons.menu, 'label': 'List', 'assetUrl': 'assets/list.svg'},
     {
@@ -622,7 +668,8 @@ class LeadMainScreenState extends State<LeadMainScreen> {
       'label': 'Kanban',
     },
     {
-      'icon': Icons.calendar_month,
+      // The calendar-with-dots glyph the activity icon uses on the cards.
+      'icon': HugeIcons.strokeRoundedCalendar03,
       'label': 'Calendar',
     },
     {
@@ -651,8 +698,6 @@ class LeadMainScreenState extends State<LeadMainScreen> {
 
     final currentUserId = userId;
 
-    if (currentUserId == null) return null;
-
     final currentAccount = accounts.firstWhere(
       (acc) => acc['userId'] == currentUserId,
       orElse: () => {},
@@ -661,85 +706,32 @@ class LeadMainScreenState extends State<LeadMainScreen> {
     return currentAccount['image'];
   }
 
+  /// Whether the base64 payload [base64String] decodes to SVG markup rather than a raster image.
   bool isSvgBytes(String base64String) {
     final bytes = base64Decode(base64String);
     final content = String.fromCharCodes(bytes);
     return content.contains('<svg');
   }
 
-  Widget _buildSecondaryHeader(
-      LeadDataProvider provider, OdooClientManager clientprovider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    switch (selectedTabIndex) {
-      case 0:
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-          child: Row(
-            children: [
-              _buildActiveFiltersChip(provider),
-              const Spacer(),
-              _buildViewSelector(provider),
-              const SizedBox(width: 8),
-              _buildPaginationControls(provider, clientprovider),
-            ],
-          ),
-        );
-      case 3:
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-          child: Row(
-            children: [
-              Flexible(child: _buildMeasureDropdown(provider)),
-              const Spacer(),
-              _buildViewSelector(provider),
-              const SizedBox(width: 8),
-              Flexible(child: _buildGraphTypeToggles(provider)),
-            ],
-          ),
-        );
-      default:
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  "My Leads",
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
-                ),
-              ),
-              _buildViewSelector(provider),
-            ],
-          ),
-        );
-    }
+  /// The row under the search bar on the Graph tab: the measure, the view
+  /// selector and the line / bar switch. Paging and filter pills have no
+  /// meaning for a chart of every lead.
+  Widget _buildGraphToolbar(LeadDataProvider provider) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Flexible(child: _buildMeasureDropdown(provider)),
+          const Spacer(),
+          _buildViewSelector(provider),
+          const SizedBox(width: 8),
+          _buildGraphTypeToggles(provider),
+        ],
+      ),
+    );
   }
 
-  Widget _buildActiveFiltersChip(LeadDataProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final count = provider.selectedFilters.length;
-
-    if (count == 0) {
-      return Text(
-        "No filters applied",
-        style: TextStyle(
-          fontSize: 12.5,
-          color: isDark ? Colors.grey[400] : Colors.grey[700],
-          fontWeight: FontWeight.w500,
-        ),
-      );
-    }
-
-    return ActiveFiltersBadge(count: count);
-  }
-
+  /// Builds the compact dropdown that switches between the List, Kanban, Calendar, Graph and Activity views.
   Widget _buildViewSelector(LeadDataProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -760,8 +752,6 @@ class LeadMainScreenState extends State<LeadMainScreen> {
       child: DropdownButtonHideUnderline(
         child: DropdownButton2<int>(
           value: selectedTabIndex,
-
-          /// ✅ THIS replaces buttonStyleData
           customButton: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -797,8 +787,6 @@ class LeadMainScreenState extends State<LeadMainScreen> {
               });
             }
           },
-
-          /// ✅ Dropdown styling
           dropdownStyleData: DropdownStyleData(
             maxHeight: 250,
             width: 160,
@@ -810,8 +798,6 @@ class LeadMainScreenState extends State<LeadMainScreen> {
               color: isDark ? Colors.grey[900] : Colors.white,
             ),
           ),
-
-          /// ✅ Items
           items: items.asMap().entries.map((entry) {
             final isSelected = selectedTabIndex == entry.key;
 
@@ -855,75 +841,7 @@ class LeadMainScreenState extends State<LeadMainScreen> {
     );
   }
 
-  Widget _buildPaginationControls(
-      LeadDataProvider provider, OdooClientManager clientprovider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: isDark ? Colors.grey[800] : Colors.grey[100],
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark ? Colors.grey[600]! : Colors.grey[300]!,
-              width: 1,
-            ),
-          ),
-          child: Text(
-            "${provider.startRecord}-${provider.endRecord} / ${provider.totalCount}",
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
-          ),
-        ),
-        if (provider.totalPages > 1) ...[
-          InkWell(
-            onTap: provider.hasPreviousPage
-                ? () => provider.goToPreviousPage(
-                      context: context,
-                      searchText: provider.searchController.text,
-                    )
-                : null,
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
-              child: Icon(
-                HugeIcons.strokeRoundedArrowLeft01,
-                size: 20,
-                color: provider.hasPreviousPage
-                    ? (isDark ? Colors.white : Colors.grey[700])
-                    : Colors.grey[400],
-              ),
-            ),
-          ),
-          InkWell(
-            onTap: provider.hasNextPage
-                ? () => provider.goToNextPage(
-                      context: context,
-                      searchText: provider.searchController.text,
-                    )
-                : null,
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
-              child: Icon(
-                HugeIcons.strokeRoundedArrowRight01,
-                size: 20,
-                color: provider.hasNextPage
-                    ? (isDark ? Colors.white : Colors.grey[700])
-                    : Colors.grey[400],
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
+  /// Builds the dropdown that picks the measure plotted by the graph view (for example Count or Expected Revenue) and applies it through [LeadDataProvider.applyFilter].
   Widget _buildMeasureDropdown(LeadDataProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -997,9 +915,8 @@ class LeadMainScreenState extends State<LeadMainScreen> {
     );
   }
 
+  /// Builds the pair of buttons that switch the graph between line and bar charts.
   Widget _buildGraphTypeToggles(LeadDataProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1018,6 +935,7 @@ class LeadMainScreenState extends State<LeadMainScreen> {
     );
   }
 
+  /// Builds one square toggle button showing [icon], highlighted when [selected].
   Widget _buildToggleIcon({
     required IconData icon,
     required bool selected,
@@ -1068,7 +986,9 @@ class LeadMainScreenState extends State<LeadMainScreen> {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       return Scaffold(
         floatingActionButton: FloatingActionButton(
-          backgroundColor: Theme.of(context).primaryColor,
+          backgroundColor: AppTheme.primaryColor,
+          foregroundColor: Colors.white,
+          elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
@@ -1140,9 +1060,7 @@ class LeadMainScreenState extends State<LeadMainScreen> {
                       ),
                     ).then((_) async {
                       if (!mounted) return;
-                      await Provider.of<OdooClientManager>(context,
-                              listen: false)
-                          .updateUserImage();
+                      await provider.updateUserImage();
                       // Switching account there replaces the whole stack, so
                       // this screen can be gone once the image has loaded.
                       if (!mounted) return;
@@ -1231,7 +1149,9 @@ class LeadMainScreenState extends State<LeadMainScreen> {
                 right: 16.0,
                 bottom: 16.0,
               ),
-              child: _buildTopPaginationBar(provider, clientprovider),
+              child: selectedTabIndex == _graphTabIndex
+                  ? _buildGraphToolbar(provider)
+                  : _buildTopPaginationBar(provider, clientprovider),
             ),
             Expanded(
               child: viewWidgets[selectedTabIndex],
@@ -1242,168 +1162,51 @@ class LeadMainScreenState extends State<LeadMainScreen> {
     });
   }
 
+  /// Display name of the active group-by field, or null when the list isn't
+  /// grouped.
+  String? _groupByLabel(GroupByOption groupBy) {
+    if (groupBy == GroupByOption.none) return null;
+    const displayNames = {
+      'stage': 'Stage',
+      'salesperson': 'Salesperson',
+      'team': 'Team',
+      'priority': 'Priority',
+      'partner': 'Customer',
+      'country': 'Country',
+      'createDate': 'Creation Date',
+      'expectedRevenue': 'Expected Revenue',
+      'probability': 'Probability',
+    };
+    final name = groupBy.name;
+    return displayNames[name] ?? name[0].toUpperCase() + name.substring(1);
+  }
+
+  /// Builds the bar above the list with the active filter pills, the view selector and the pagination controls.
   Widget _buildTopPaginationBar(
       LeadDataProvider provider, OdooClientManager odooInitProvider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         children: [
           Expanded(
-            child: Builder(
-              builder: (context) {
-                final groupBy = provider.currentGroupBy;
-                final filters = provider.selectedFilters;
-
-                final hasActiveFilters = filters.isNotEmpty;
-                final hasGrouping = groupBy != GroupByOption.none;
-
-                if (!hasActiveFilters && !hasGrouping) {
-                  return Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: Text(
-                      "No filters applied",
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: isDark ? Colors.grey[400] : Colors.grey[700],
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  );
-                }
-
-                List<Widget> chips = [];
-
-                if (hasActiveFilters) {
-                  chips.add(
-                    ActiveFiltersBadge(count: filters.length),
-                  );
-                }
-
-                if (hasGrouping) {
-                  String groupName = groupBy.toString().split('.').last;
-                  groupName =
-                      groupName[0].toUpperCase() + groupName.substring(1);
-
-                  final displayNames = {
-                    'stage': 'Stage',
-                    'salesperson': 'Salesperson',
-                    'team': 'Team',
-                    'priority': 'Priority',
-                    'partner': 'Customer',
-                    'country': 'Country',
-                    'createDate': 'Creation Date',
-                    'expectedRevenue': 'Expected Revenue',
-                    'probability': 'Probability',
-                  };
-
-                  groupName =
-                      displayNames[groupName.toLowerCase()] ?? groupName;
-
-                  chips.add(
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: HugeIcons.strokeRoundedLayer,
-                            size: 14,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 5),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 50),
-                            child: Text(
-                              groupName,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: chips
-                        .expand((c) => [c, const SizedBox(width: 8)])
-                        .toList()
-                      ..removeLast(),
-                  ),
-                );
-              },
+            child: FilterStatusPills(
+              filterCount: provider.selectedFilters.length,
+              groupByLabel: _groupByLabel(provider.currentGroupBy),
             ),
           ),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               _buildViewSelector(provider),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: isDark ? Colors.grey[800] : Colors.grey[100],
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: isDark ? Colors.grey[600]! : Colors.grey[300]!,
-                      width: 1),
-                ),
-                child: Text(
-                  "${provider.startRecord}-${provider.endRecord} / ${provider.pagerTotal}",
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? Colors.white : Colors.black87),
-                ),
+              PaginationControls(
+                rangeText:
+                    "${provider.startRecord}-${provider.endRecord} / ${provider.pagerTotal}",
+                totalCount: provider.pagerTotal,
+                hasPrevious: provider.hasPreviousPage,
+                hasNext: provider.hasNextPage,
+                onPrevious: () => _goToPreviousPage(provider, odooInitProvider),
+                onNext: () => _goToNextPage(provider, odooInitProvider),
               ),
-              if (provider.totalPages > 1) ...[
-                InkWell(
-                  onTap: provider.hasPreviousPage
-                      ? () => _goToPreviousPage(provider, odooInitProvider)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8.0, horizontal: 4.0),
-                    child: Icon(
-                      HugeIcons.strokeRoundedArrowLeft01,
-                      size: 20,
-                      color: provider.hasPreviousPage
-                          ? Colors.grey[700]
-                          : Colors.grey[400],
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: provider.hasNextPage
-                      ? () => _goToNextPage(provider, odooInitProvider)
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8.0, horizontal: 4.0),
-                    child: Icon(
-                      HugeIcons.strokeRoundedArrowRight01,
-                      size: 20,
-                      color: provider.hasNextPage
-                          ? Colors.grey[700]
-                          : Colors.grey[400],
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ],

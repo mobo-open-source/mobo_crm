@@ -13,8 +13,11 @@ import '../../../core/company/session/company_session_manager.dart';
 /// - Provides helper methods for deadline calculations
 /// - Notifies listeners for UI updates
 class ActivityCreateProvider extends ChangeNotifier {
+  /// Activities loaded for the current record, in the order returned by Odoo.
   List<OdooActivity> activities = [];
+  /// Whether the activity section is expanded in the UI.
   bool expanded = false;
+  /// Whether activities are being fetched; starts `true` until the first fetch finishes.
   bool loading = true;
 
   /// Fetches activities from Odoo for a specific record.

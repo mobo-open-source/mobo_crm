@@ -43,31 +43,52 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
+/// State for [ProfileScreen]: loads and caches the user's profile, handles editing and avatar changes, and reacts to connectivity changes.
 class _ProfileScreenState extends State<ProfileScreen> {
+  /// Whether the profile is still being loaded; shows the shimmer skeleton.
   bool _isLoading = true;
+  /// `res.users` record of the signed-in user, from the cache or the server.
   Map<String, dynamic>? _userData;
+  /// Decoded avatar image (`image_1920`) of the user; null when there is none.
   Uint8List? _userAvatar;
+  /// Image file the user just picked, shown as a preview before it is uploaded.
   File? _pickedImageFile;
+  /// Base64 content of [_pickedImageFile], sent as `image_1920` when uploading the new avatar.
   String? _pickedImageBase64;
+  /// Image picker used to choose a new avatar.
   final ImagePicker _picker = ImagePicker();
+  /// Preference key under which the profile JSON is cached for offline display.
   static const String _cacheKeyUser = 'user_profile';
+  /// Preference key holding the `write_date` of the cached profile, used to detect server changes.
   static const String _cacheKeyUserWriteDate = 'user_profile_write_date';
+  /// Subscription to connectivity changes; cancelled on dispose.
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  /// Whether the form is in edit mode with its fields enabled.
   bool _isEditMode = false;
+  /// Whether a save is in progress.
   bool _isSaving = false;
+  /// Whether the blocking loading dialog is currently open, so it is never opened or dismissed twice.
   bool _isShowingLoadingDialog = false;
 
+  /// Key of the profile form, used to validate it before saving.
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
-  /// Controllers for text fields.
+  /// Controller for the name field.
   final TextEditingController _nameController = TextEditingController();
+  /// Controller for the email field.
   final TextEditingController _emailController = TextEditingController();
+  /// Controller for the phone field.
   final TextEditingController _phoneController = TextEditingController();
+  /// Controller for the mobile field.
   final TextEditingController _mobileController = TextEditingController();
+  /// Controller for the website field.
   final TextEditingController _websiteController = TextEditingController();
+  /// Controller for the job title field (`function`).
   final TextEditingController _functionController = TextEditingController();
 
+  /// Id of the `res.partner` linked to the user; profile fields are written through it.
   int? _partnerId;
+  /// Name of the partner's parent company, or null when none.
   String? _relatedCompanyName;
 
   /// Loads cached user profile from SharedPreferences if available.
@@ -93,6 +114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (_) {}
   }
 
+  /// Starts listening for connectivity changes and re-checks internet access on each one.
   void _startConnectivityListener() {
     _connectivitySub =
         Connectivity().onConnectivityChanged.listen((results) async {

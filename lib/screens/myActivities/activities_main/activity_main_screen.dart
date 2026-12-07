@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_crm/global_methods/const.dart';
 import 'package:mobo_crm/global_methods/dialog%20boxes/activity_creation_dialog.dart';
 import 'package:mobo_crm/global_methods/services/global_error_handler.dart';
 import 'package:mobo_crm/initilisation.dart';
@@ -17,6 +16,7 @@ import '../../../core/company/infrastructure/company_refresh_bus.dart';
 import '../../../core/company/providers/company_provider.dart';
 import '../../../core/company/widgets/company_selector_widget.dart';
 import '../../../services/storage_service.dart';
+import '../../../utils/app_theme.dart';
 import '../../../utils/snackbar.dart';
 import '../../others/configuration_screen.dart';
 
@@ -34,11 +34,16 @@ class ActivitiesScreen extends StatefulWidget {
   State<ActivitiesScreen> createState() => _ActivitiesScreenState();
 }
 
+/// State for [ActivitiesScreen]; owns the tab controller and reloads activities on startup and when the company changes.
 class _ActivitiesScreenState extends State<ActivitiesScreen>
     with SingleTickerProviderStateMixin {
+  /// Drives the All / Overdue / Today / Upcoming tab view and the pill row above it.
   late TabController _tabController;
+  /// Subscription to [CompanyRefreshBus] that refetches activities after a company switch.
   late final StreamSubscription _companySub;
+  /// Scroll controller of the horizontal pill tab row.
   final ScrollController _pillScrollController = ScrollController();
+  /// Keys of the four pill tabs, used to scroll the selected pill into view.
   final List<GlobalKey> _pillTabKeys = List.generate(4, (_) => GlobalKey());
 
   @override
@@ -67,6 +72,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen>
     });
   }
 
+  /// Scrolls the pill at [index] to the centre of the pill row after the next frame.
   void _scrollPillToVisible(int index) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || index >= _pillTabKeys.length) return;
@@ -101,8 +107,6 @@ class _ActivitiesScreenState extends State<ActivitiesScreen>
 
     final currentUserId = userId;
 
-    if (currentUserId == null) return null;
-
     final currentAccount = accounts.firstWhere(
       (acc) => acc['userId'] == currentUserId,
       orElse: () => {},
@@ -110,6 +114,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen>
 
     return currentAccount['image'];
   }
+  /// Whether the base64-encoded image [base64String] decodes to SVG markup rather than a raster image.
   bool isSvgBytes(String base64String) {
     final bytes = base64Decode(base64String);
     final content = String.fromCharCodes(bytes);
@@ -132,7 +137,9 @@ class _ActivitiesScreenState extends State<ActivitiesScreen>
           final isDark = Theme.of(context).brightness == Brightness.dark;
           return Scaffold(
             floatingActionButton: FloatingActionButton(
-              backgroundColor: Theme.of(context).primaryColor,
+              backgroundColor: AppTheme.primaryColor,
+              foregroundColor: Colors.white,
+              elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -242,7 +249,7 @@ class _ActivitiesScreenState extends State<ActivitiesScreen>
                           ),
                         ).then((_) async {
                           if (!mounted) return;
-                          await Provider.of<OdooClientManager>(context, listen: false).updateUserImage();
+                          await provider.updateUserImage();
                           // Switching account there replaces the whole stack, so
                           // this screen can be gone once the image has loaded.
                           if (!mounted) return;

@@ -23,8 +23,11 @@ import '../../../services/app_install_check.dart';
 /// This class handles fetching quotations from Odoo, caching in Isar,
 /// applying filters and groupings, pagination, and exposing data for UI.
 class QuotationViewProvider extends ChangeNotifier {
+  /// Whether a fetch that asked for a loading state is in progress; starts
+  /// `true` so the first frame shows the skeleton.
   bool isLoading = true;
 
+  /// Backing field of [isSearchPending].
   bool _isSearchPending = false;
 
   /// True from the keystroke that starts a search until the matching fetch
@@ -48,29 +51,49 @@ class QuotationViewProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Error from the last failed fetch, `null` when there is none.
   AppError? quoteError;
+  /// Whether the sale module is missing or not accessible; currently never set or read.
   bool moduleError = false;
+  /// Whether the last fetch failed and nothing could be served from the local cache.
   bool hasError = false;
+  /// Copy of the list that the current view filters operate on; replaced
+  /// together with [allQuotation] on every fetch.
   List<Map<dynamic, dynamic>> tempQuotation = [];
+  /// Quotations (`sale.order` rows with `false` values mapped to `null`)
+  /// currently shown by the list, kanban, calendar and activity views.
   List<Map<dynamic, dynamic>> allQuotation = [];
 
+  /// Backing field of [customFilters].
   Map<String, dynamic> _customFilters = {};
+  /// Backing field of [hasCustomFilters].
   bool _hasCustomFilters = false;
 
+  /// Rules of the custom filter currently applied, empty when none is active.
   Map<String, dynamic> get customFilters => _customFilters;
 
+  /// Whether custom filter rules are currently applied to the list.
   bool get hasCustomFilters => _hasCustomFilters;
 
+  /// Per-group totals (count, tax, total, untaxed, ...) that feed the graph and
+  /// kanban views.
   List<Map<String, dynamic>> _quoteData = [];
 
+  /// Per-group totals that feed the graph and kanban views.
   List<Map<String, dynamic>>? get quoteData => _quoteData;
+  /// Controller of the search field in the quotation toolbar; disposed with the provider.
   TextEditingController searchController = TextEditingController();
+  /// Backing field of [mailResponse]; only ever cleared.
   final List<Map<String, dynamic>> _mailResponse = [];
 
+  /// Mail data list; it is only cleared by [clearAllData] and never filled in
+  /// this provider.
   List<Map<String, dynamic>>? get mailResponse => _mailResponse;
 
+  /// Measure plotted on the graph (`Count`, `Tax`, `Total`, ...).
   String selectedFilterQuotation = 'Count';
 
+  /// Names of the activity types returned by the last fetch, used by the activity view.
   List<String> activityNames = [];
 
   /// Maps activity states to colors for UI display.
@@ -80,56 +103,91 @@ class QuotationViewProvider extends ChangeNotifier {
     "planned": Colors.green,
   };
 
+  /// Currency symbols keyed by `res.currency` id, used to format amounts.
   Map<int, String> currencyIdToSymbol = {};
 
+  /// Currency symbols keyed by `res.currency` id.
   Map<int, String> get currencySymbolMap => currencyIdToSymbol;
 
+  /// Active group-by option; [GroupByOption.none] shows the flat paginated list.
   GroupByOption _currentGroupBy = GroupByOption.none;
+  /// Quotations bucketed by group key for the active group-by option.
   Map<String, List<Map<dynamic, dynamic>>> _groupedQuotations = {};
-  Map<String, bool> _groupExpansionState = {};
+  /// Expanded or collapsed state per group key; a missing key counts as expanded.
+  final Map<String, bool> _groupExpansionState = {};
 
+  /// Zero-based index of the visible page.
   int _currentPage = 0;
-  int _limit = 40;
+  /// Page size, also the number of groups per page in grouped mode.
+  final int _limit = 40;
+  /// Number of quotations matching the current filters on the server (`search_count`).
   int _totalCount = 0;
+  /// Whether the server has more pages after the current one.
   bool _hasMoreData = false;
+  /// Backing field of [graphViewIndex].
   int _graphViewIndex = 0;
 
+  /// Selected graph type: `0` for the line chart, `1` for the bar chart.
   int get graphViewIndex => _graphViewIndex;
 
+  /// Selects the graph type ([index] `0` for line, `1` for bar) and notifies listeners.
   void setGraphViewIndex(int index) {
     _graphViewIndex = index;
     notifyListeners();
   }
 
+  /// Filter parameters of the last fetch, kept so paging and refresh can repeat
+  /// it: whether only quotations (draft or sent) were requested.
   bool _currentIsQuotation = false;
+  /// Filter parameters of the last fetch: whether only confirmed sales orders
+  /// were requested.
   bool _currentIsSale = false;
+  /// Filter parameters of the last fetch: whether only the current user's
+  /// orders were requested.
   bool _currentIsPipeline = true;
+  /// Filter parameters of the last fetch: whether the creation-date filter was enabled.
   bool _currentShowCreationDate = false;
+  /// Filter parameters of the last fetch: this-month creation-date range.
   bool _currentMonth = false;
+  /// Filter parameters of the last fetch: previous-month creation-date range.
   bool _previousMonth = false;
+  /// Filter parameters of the last fetch: two-months-ago creation-date range.
   bool _twoMonthsBefore = false;
+  /// Search text of the last fetch.
   String _currentSearchText = '';
 
   /// Id of the newest [getQuotationsAndReport] request; see the guard there.
   int _fetchSeq = 0;
 
+  /// Zero-based index of the visible page.
   int get currentPage => _currentPage;
 
+  /// Page size.
   int get limit => _limit;
 
+  /// Number of quotations matching the current filters on the server.
   int get totalCount => _totalCount;
 
+  /// Whether the server has more pages after the current one (flat mode only).
   bool get hasMoreData => _hasMoreData;
 
+  /// Whether a page exists before the current one.
   bool get hasPreviousPage => _currentPage > 0;
+  /// Whether the `sale` or `sale_management` module is installed and
+  /// accessible; assumed `true` when the check is inconclusive.
   bool isSaleInstalled = false;
 
+  /// Whether the "my quotations" (current salesperson) filter was applied in
+  /// the last fetch.
   bool get isDefaultPipelineFilterActive => _currentIsPipeline;
 
+  /// Whether only the current user's records are shown; defaults to `true`.
   bool _showOnlyMyPipeline = true;
 
+  /// Whether only the current user's records are shown.
   bool get showOnlyMyPipeline => _showOnlyMyPipeline;
 
+  /// Sets [showOnlyMyPipeline] and notifies listeners.
   set showOnlyMyPipeline(bool value) {
     _showOnlyMyPipeline = value;
     notifyListeners();
@@ -138,6 +196,13 @@ class QuotationViewProvider extends ChangeNotifier {
   /// Whether [isSaleInstalled] came from a definite server answer.
   bool _saleCheckConfirmed = false;
 
+  /// Checks whether the `sale` or `sale_management` module is installed and
+  /// sets [isSaleInstalled].
+  ///
+  /// An access-denied answer counts as not installed; any other failure
+  /// (expired session, offline) is treated as inconclusive so the fetch can run
+  /// and surface its own error.
+  /// Notifies listeners.
   Future<void> checkSaleModuleInstallation(OdooClient client) async {
     try {
       final checker = AppInstallCheck();
@@ -160,6 +225,8 @@ class QuotationViewProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether another page follows: in grouped mode based on the number of
+  /// groups, otherwise on the server's total.
   bool get hasNextPage {
     if (_currentGroupBy != GroupByOption.none) {
       return (_currentPage + 1) * _limit < _groupedQuotations.keys.length;
@@ -167,6 +234,7 @@ class QuotationViewProvider extends ChangeNotifier {
     return _hasMoreData;
   }
 
+  /// Total number of pages, counting groups in grouped mode and quotations otherwise.
   int get totalPages {
     if (_currentGroupBy != GroupByOption.none) {
       return (_groupedQuotations.keys.length / _limit).ceil();
@@ -174,6 +242,8 @@ class QuotationViewProvider extends ChangeNotifier {
     return (_totalCount / _limit).ceil();
   }
 
+  /// One-based index of the first record on the current page, or `0` when there
+  /// are no records.
   int get startRecord {
     if (_totalCount == 0) return 0;
     if (_currentGroupBy != GroupByOption.none) {
@@ -182,6 +252,8 @@ class QuotationViewProvider extends ChangeNotifier {
     return _currentPage * _limit + 1;
   }
 
+  /// One-based index of the last record on the current page, or `0` when there
+  /// are no records.
   int get endRecord {
     if (_totalCount == 0) return 0;
     if (_currentGroupBy != GroupByOption.none) {
@@ -195,12 +267,18 @@ class QuotationViewProvider extends ChangeNotifier {
         : (_currentPage + 1) * _limit);
   }
 
+  /// Active group-by option.
   GroupByOption get currentGroupBy => _currentGroupBy;
 
+  /// Quotations bucketed by group key for the active group-by option; empty
+  /// when grouping is off.
   Map<String, List<Map<dynamic, dynamic>>> get groupedQuotations =>
       _groupedQuotations;
 
+  /// Expanded or collapsed state per group key; a missing key counts as expanded.
   Map<String, bool> get groupExpansionState => _groupExpansionState;
+  /// Labels of the filters currently selected in the filter sheet, shown as
+  /// pills and used to tell "no data" from "filtered out".
   List<String> selectedFilters = [];
 
   /// Sets the group by option and applies grouping.
@@ -242,7 +320,21 @@ class QuotationViewProvider extends ChangeNotifier {
     allQuotation.clear();
   }
 
-  /// Fetches quotations from Odoo, applies filters, and stores in cache.
+  /// Loads the `sale.order` list for the current filters, search and page.
+  ///
+  /// Builds the domain from [isQuotation] (draft/sent), [isSale] (confirmed),
+  /// [isPipeline] (own orders only), the creation-date flags, [customFilterRules],
+  /// [customFilters] and [searchText] (name, customer reference or customer).
+  /// In grouped mode every matching record is fetched and bucketed locally,
+  /// otherwise one page of `limit` records is read. Results of non-search
+  /// requests are mirrored into the Isar cache, which is served when the
+  /// server cannot be reached.
+  ///
+  /// With no search or filters and a populated cache the cached list is shown
+  /// first and refreshed silently in the background. [loading] forces the
+  /// loading state, [silent] suppresses it, [resetPagination] returns to the
+  /// first page. Only the newest call applies its result, so overlapping
+  /// searches cannot overwrite each other.
   Future<void> getQuotationsAndReport(
       {BuildContext? context,
       SessionModel? session,
@@ -259,10 +351,10 @@ class QuotationViewProvider extends ChangeNotifier {
       bool showCreationDate = false,
       bool resetPagination = true,
       bool silent = false}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final url = prefs.getString('url') ?? '';
     final odooClientManager =
         Provider.of<OdooClientManager>(context!, listen: false);
+    final prefs = await SharedPreferences.getInstance();
+    final url = prefs.getString('url') ?? '';
 
     if (!isSaleInstalled || !_saleCheckConfirmed) {
       await checkSaleModuleInstallation(odooClientManager.client!);
@@ -287,6 +379,7 @@ class QuotationViewProvider extends ChangeNotifier {
         // otherwise only surfaces later as a false "not found" error when a
         // stale card is tapped. Reconcile with the server silently in the
         // background so the list is corrected before that can happen.
+        if (!context.mounted) return;
         unawaited(getQuotationsAndReport(
           context: context,
           session: session,
@@ -749,7 +842,6 @@ class QuotationViewProvider extends ChangeNotifier {
       case GroupByOption.probability:
         return _getGroupKey(quotation, GroupByOption.stage);
       case GroupByOption.none:
-      default:
         return 'All';
     }
   }
@@ -1025,7 +1117,10 @@ class QuotationViewProvider extends ChangeNotifier {
     );
   }
 
-  /// Updates the stage data based on the selected filter for UI sorting.
+  /// Sorts the per-group totals in ascending order of the measure named by
+  /// [selectedFilterQuotation].
+  ///
+  /// Does nothing for a measure that has no matching key.
   void updateStageData() {
     Map<String, String> filterKeyMap = {
       'Count': "count",

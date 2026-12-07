@@ -12,6 +12,7 @@ import '../../core/company/session/company_session_manager.dart';
 /// Important: This class lazily initializes the `OdooClient` from stored session data.
 /// It is **not** thread-safe — avoid concurrent calls without synchronization.
 class CrmService {
+  /// Odoo client used for the create call; restored from the stored session on first use when null.
   OdooClient? client;
 
   /// Creates a new CRM lead (`crm.lead` with `type: 'lead'`) in Odoo using data

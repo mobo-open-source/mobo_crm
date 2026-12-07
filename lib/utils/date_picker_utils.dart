@@ -38,12 +38,11 @@ class DatePickerUtils {
                   onPrimary: Colors.white,
                   surface: isDark ? Colors.grey[850] : Colors.white,
                   onSurface: isDark ? Colors.white : Colors.black,
-                  surfaceVariant:
+                  surfaceContainerHighest:
                       isDark ? Colors.grey[800] : Colors.grey[100],
                   onSurfaceVariant:
                       isDark ? Colors.grey[300] : Colors.grey[700],
                 ),
-            dialogBackgroundColor: isDark ? Colors.grey[850] : Colors.white,
             textButtonTheme: TextButtonThemeData(
               style: TextButton.styleFrom(
                 foregroundColor: primaryColor,
@@ -53,41 +52,41 @@ class DatePickerUtils {
               backgroundColor: isDark ? Colors.grey[850] : Colors.white,
               headerBackgroundColor: primaryColor,
               headerForegroundColor: Colors.white,
-              dayForegroundColor: MaterialStateProperty.resolveWith((states) {
-                if (states.contains(MaterialState.selected)) {
+              dayForegroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
                   return Colors.white;
                 }
                 return isDark ? Colors.white : Colors.black;
               }),
-              dayBackgroundColor: MaterialStateProperty.resolveWith((states) {
-                if (states.contains(MaterialState.selected)) {
+              dayBackgroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
                   return primaryColor;
                 }
                 return Colors.transparent;
               }),
               todayForegroundColor:
-                  MaterialStateProperty.resolveWith((states) {
-                if (states.contains(MaterialState.selected)) {
+                  WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
                   return Colors.white;
                 }
                 return primaryColor;
               }),
               todayBackgroundColor:
-                  MaterialStateProperty.resolveWith((states) {
-                if (states.contains(MaterialState.selected)) {
+                  WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
                   return primaryColor;
                 }
                 return Colors.transparent;
               }),
               todayBorder: BorderSide(color: primaryColor, width: 1),
-              yearForegroundColor: MaterialStateProperty.resolveWith((states) {
-                if (states.contains(MaterialState.selected)) {
+              yearForegroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
                   return Colors.white;
                 }
                 return isDark ? Colors.white : Colors.black;
               }),
-              yearBackgroundColor: MaterialStateProperty.resolveWith((states) {
-                if (states.contains(MaterialState.selected)) {
+              yearBackgroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
                   return primaryColor;
                 }
                 return Colors.transparent;
@@ -96,11 +95,11 @@ class DatePickerUtils {
                   isDark ? Colors.grey[850] : Colors.white,
               rangePickerHeaderBackgroundColor: primaryColor,
               rangePickerHeaderForegroundColor: Colors.white,
-              rangeSelectionBackgroundColor: primaryColor.withOpacity(0.1),
-              rangeSelectionOverlayColor: MaterialStateProperty.all(
-                primaryColor.withOpacity(0.1),
+              rangeSelectionBackgroundColor: primaryColor.withValues(alpha: 0.1),
+              rangeSelectionOverlayColor: WidgetStateProperty.all(
+                primaryColor.withValues(alpha: 0.1),
               ),
-            ),
+            ), dialogTheme: DialogThemeData(backgroundColor: isDark ? Colors.grey[850] : Colors.white),
           ),
           child: child!,
         );

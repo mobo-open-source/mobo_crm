@@ -6,12 +6,18 @@ import 'package:mobo_crm/models/models.dart';
 /// Typical use: inside Kanban tiles, list items, detail views, or filter chips
 /// to visually represent lead/opportunity tags/categories.
 class TagChips extends StatelessWidget {
+  /// All known tags; only those whose id appears in [tagIds] are shown.
   final List<LeadTag> tags;
+
+  /// Ids (`tag_ids` of the record) of the tags to display.
   final List<dynamic> tagIds;
 
   const TagChips({super.key, required this.tags, required this.tagIds});
 
+  /// Pale pink chip fill (the brand tint).
   static const Color _tagBg = Color(0xFFFCE7EE);
+
+  /// Brand colour used for the chip text and, at 35% opacity, its border.
   static const Color _tagColor = Color(0xFFC03355);
 
   @override

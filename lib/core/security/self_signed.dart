@@ -1,11 +1,12 @@
 import 'dart:io';
 import 'package:http/io_client.dart';
 
-/// Creates a custom HttpClient that bypasses SSL certificate validation.
+/// Creates an [HttpClient] that accepts every SSL certificate, including
+/// invalid, expired and self-signed ones, so the app can reach Odoo servers
+/// that use them.
 ///
-/// ⚠ Warning:
-/// This should be used only in development or controlled environments.
-/// It accepts all SSL certificates including invalid or self-signed ones.
+/// Because the certificate is never verified, connections to a server with a
+/// bad certificate are open to interception.
 HttpClient _getHttpClient() {
   final client = HttpClient()
     ..badCertificateCallback =
@@ -13,7 +14,7 @@ HttpClient _getHttpClient() {
   return client;
 }
 
-/// Global IOClient instance using custom HttpClient.
+/// The single app-wide [IOClient] built on the certificate-accepting client.
 ///
-/// Useful for making HTTP requests to servers with self-signed SSL certificates.
+/// Every `OdooClient` shares it, so it must never be closed.
 final ioClient = IOClient(_getHttpClient());

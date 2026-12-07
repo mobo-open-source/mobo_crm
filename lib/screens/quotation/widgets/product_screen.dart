@@ -33,13 +33,14 @@ import 'package:provider/provider.dart';
 /// MainScreen();
 /// ```
 class MainScreen extends StatefulWidget {
-  /// Creates a MainScreen widget.
   const MainScreen({super.key});
 
   @override
   State<MainScreen> createState() => _MainScreenState();
 }
 
+/// State for [MainScreen]; builds the "Products" card with the product picker
+/// and the order lines.
 class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
@@ -79,7 +80,11 @@ class _MainScreenState extends State<MainScreen> {
                 ],
               ),
             ),
-            Divider(height: 1, color: Colors.grey[200], indent: 16, endIndent: 16),
+            Divider(
+                height: 1,
+                color: isDark ? Colors.grey[700] : Colors.grey[200],
+                indent: 16,
+                endIndent: 16),
             if (provider.isEdit && provider.isAbsorbed == false) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -142,7 +147,8 @@ class _MainScreenState extends State<MainScreen> {
 
 /// OptionalProductScreen widget displays and manages optional products for a quotation.
 ///
-/// This screen is only visible if the "Sales" module is installed (`isSaleInstalled == true`).
+/// This screen is only visible if the "Sales" module is installed
+/// (`isSaleInstalled == true`).
 /// It provides UI to add optional products, view existing optional products, and handle
 /// the case when no optional products exist.
 ///
@@ -160,7 +166,6 @@ class _MainScreenState extends State<MainScreen> {
 /// OptionalProductScreen();
 /// ```
 class OPtionalProductScreen extends StatelessWidget {
-  /// Creates an OptionalProductScreen widget.
   const OPtionalProductScreen({super.key});
 
   @override
@@ -208,7 +213,11 @@ class OPtionalProductScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                Divider(height: 1, color: Colors.grey[200], indent: 16, endIndent: 16),
+                Divider(
+                    height: 1,
+                    color: isDark ? Colors.grey[700] : Colors.grey[200],
+                    indent: 16,
+                    endIndent: 16),
                 if (provider.isEdit) ...[
                   Padding(
                     padding: EdgeInsets.fromLTRB(

@@ -6,20 +6,45 @@ import 'package:shimmer/shimmer.dart';
 import '../forms/mobo_dropdown_option_tile.dart';
 import '../forms/mobo_dropdown_styles.dart';
 
-/// Single Select Searchable Dropdown using dropdown_search package
-/// Supports: real-time search, images (with custom headers), editable mode, initial value
+/// Single-select searchable dropdown built on `dropdown_search`, over a fixed
+/// list of items, with optional avatar images and a clear button.
+///
+/// Used for many2one-style fields in forms when all options are already loaded.
 class SingleSelectSearchableDropdown<T> extends StatelessWidget {
+  /// Selectable items, filtered by the popup's search box.
   final List<T> items;
+
+  /// Returns the text shown for an item.
   final String Function(T) displayText;
+
+  /// Called with the chosen item, or null when the clear button is pressed.
   final void Function(T?) onSelectionChanged;
+
+  /// Field name shown as `Select <hintText>` placeholder.
   final String hintText;
+
+  /// Accepted for API compatibility; the field always fills the available width.
   final double width;
+
+  /// Whether the user may change the selection.
   final bool isEditable;
+
+  /// Whether the selected item shows its image next to the name.
   final bool hasImage;
+
+  /// Item that is selected; changes by the parent replace the selection.
   final T? initialValue;
+
+  /// Accepted for API compatibility; not read by the current implementation.
   final bool showMessage;
+
+  /// Accepted for API compatibility; not read by the current implementation.
   final String message;
+
+  /// Returns the image URL of an item when [hasImage] is true; an empty string shows no image.
   final String Function(T)? imageUrl;
+
+  /// Returns HTTP headers (e.g. the session cookie) for loading an item's image.
   final Map<String, String>? Function(T)? httpHeaders;
 
   /// Shows a clear (x) button once a value is picked and the field is
@@ -59,6 +84,7 @@ class SingleSelectSearchableDropdown<T> extends StatelessWidget {
         clearButtonProps: MoboDropdownStyles.clearButton(isDark,
             visible: allowClear && isEditable),
         popupProps: PopupProps.menu(
+          containerBuilder: MoboDropdownStyles.popupContainer,
           showSearchBox: true,
           menuProps: MoboDropdownStyles.menu(isDark),
           searchFieldProps: MoboDropdownStyles.searchField(isDark),

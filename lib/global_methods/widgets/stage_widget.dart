@@ -1,6 +1,9 @@
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:dropdown_search/dropdown_search.dart';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
+import '../../utils/app_theme.dart';
+import 'forms/mobo_dropdown_styles.dart';
 import 'package:mobo_crm/utils/globals.dart';
 
 /// A compact, styled widget that displays or edits the stage/status of a CRM record
@@ -20,14 +23,28 @@ import 'package:mobo_crm/utils/globals.dart';
 ///
 /// Typical use: Kanban cards, list tiles, detail views, form headers.
 class StageWidget extends StatelessWidget {
+  /// Current stage name; shown in the badge or as the dropdown's selected value.
   final String stageName;
+
+  /// Whether the stage can be changed; requires a non-empty [stageOptions].
   final bool isEditable;
+
+  /// Selectable stage names; null or empty always renders the read-only badge.
   final List<String>? stageOptions;
+
+  /// Called with the new stage name when the user picks a different option.
   final Function(String)? onStageChanged;
+
+  /// Outer margin of the widget; defaults to 8px on the right.
   final EdgeInsetsGeometry? margin;
+
+  /// Font size for the badge and dropdown items (default 12).
   final double? fontSize;
+
+  /// Record kind; `quotation` colours the badge by sale-order state, anything else uses the theme primary colour.
   final String? stageType;
 
+  /// Whether the editable dropdown stretches to the full width as a form field (searchable `DropdownSearch`) instead of the compact inline picker.
   final bool isExpanded;
 
   const StageWidget({
@@ -42,7 +59,7 @@ class StageWidget extends StatelessWidget {
     this.isExpanded = false,
   });
 
-  /// Returns background/text color based on stage name and optional `stageType`
+  /// Returns the badge colour from the stage name and optional `stageType`.
   ///
   /// Special handling for quotation stages:
   ///   - Draft/Quotation → grey
@@ -95,52 +112,29 @@ class StageWidget extends StatelessWidget {
           items: uniqueOptions,
           selectedItem: effectiveValue,
           enabled: isEditable,
+          // The thin chevron of the app's other dropdowns, as in mobo Events,
+          // not dropdown_search's filled triangle.
+          dropdownButtonProps:
+              MoboDropdownStyles.button(isDark, enabled: isEditable),
           popupProps: PopupProps.menu(
+            containerBuilder: MoboDropdownStyles.popupContainer,
             showSearchBox: true,
             fit: FlexFit.loose,
             constraints: const BoxConstraints(maxHeight: 320),
-            menuProps: MenuProps(
-              backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-              elevation: 12,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            searchFieldProps: TextFieldProps(
-              decoration: InputDecoration(
-                hintText: "Search...",
-                filled: true,
-                fillColor: isDark ? Colors.grey[850] : const Color(0xFFF3F4F6),
-                prefixIcon: const Icon(Icons.search),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(
-                    color: Colors.grey[400]!,
-                    width: 1,
-                  ),
-                ),
-              ),
-            ),
+            menuProps: MoboDropdownStyles.menu(isDark),
+            searchFieldProps: MoboDropdownStyles.searchField(isDark),
           ),
           dropdownDecoratorProps: DropDownDecoratorProps(
             dropdownSearchDecoration: InputDecoration(
               filled: true,
-              fillColor: isDark ? Colors.grey[850] : const Color(0xFFF2F4F6),
+              fillColor: AppTheme.inputFill(isDark),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+                borderSide: AppTheme.restingBorderSide(isDark),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+                borderSide: AppTheme.restingBorderSide(isDark),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -182,7 +176,9 @@ class StageWidget extends StatelessWidget {
                   left: isExpanded ? 12 : 1, right: isExpanded ? 12 : 4),
               decoration: BoxDecoration(
                 border: Border.all(
-                    color: isExpanded ? Colors.transparent : Colors.grey),
+                    color: isExpanded
+                        ? AppTheme.restingBorderColor(isDark)
+                        : Colors.grey),
                 borderRadius: BorderRadius.circular(isExpanded ? 12 : 8),
                 color: isExpanded
                     ? (isDark ? Colors.grey[850] : const Color(0xFFF2F4F6))
@@ -196,10 +192,11 @@ class StageWidget extends StatelessWidget {
                 borderRadius: const BorderRadius.all(Radius.circular(8)),
               ),
             ),
-            iconStyleData: const IconStyleData(
+            iconStyleData: IconStyleData(
               icon: Icon(
-                Icons.keyboard_arrow_down,
-                color: Colors.grey,
+                HugeIcons.strokeRoundedArrowDown01,
+                size: 20,
+                color: AppTheme.fieldIconColor(isDark),
               ),
             ),
             items: stageOptions!.map((String stage) {
@@ -245,7 +242,7 @@ class StageWidget extends StatelessWidget {
       margin: margin ?? const EdgeInsets.only(right: 8),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: stageColor.withOpacity(0.1),
+        color: stageColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(

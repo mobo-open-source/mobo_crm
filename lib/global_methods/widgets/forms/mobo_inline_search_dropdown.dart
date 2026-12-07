@@ -9,26 +9,55 @@ import 'mobo_dropdown_option_tile.dart';
 ///
 /// Works inside a [Form]; [validator] errors show as red text under the field.
 class MoboInlineSearchDropdown<T> extends StatefulWidget {
+  /// Items offered in the panel.
   final List<T> items;
+
+  /// Item that is selected initially; its title fills the field.
   final T? initialValue;
+
+  /// Returns the primary text of an item; used for display, filtering and the field text after a pick.
   final String Function(T item) titleBuilder;
+
+  /// Returns an optional second line for an item.
   final String? Function(T item)? subtitleBuilder;
+
+  /// Returns an optional leading widget (e.g. a thumbnail) for an item.
   final Widget? Function(T item)? leadingBuilder;
+
+  /// Returns optional right-hand content (e.g. a price) for an item.
   final Widget? Function(T item)? trailingBuilder;
 
   /// Extra text matched by the search besides the title, e.g. an SKU.
   final String? Function(T item)? searchTextBuilder;
+
+  /// Decides whether an item is drawn as selected; defaults to identity with the current selection.
   final bool Function(T item)? isItemSelected;
+
+  /// Called with the item the user picks.
   final ValueChanged<T> onChanged;
+
+  /// Placeholder shown in the empty field.
   final String hintText;
+
+  /// Icon at the start of the field.
   final IconData leadingIcon;
+
+  /// Whether items are still loading; shows a spinner in the panel instead of the list.
   final bool isLoading;
+
+  /// Message shown in the panel when no item matches.
   final String emptyText;
+
+  /// Height of the results panel in logical pixels.
   final double panelHeight;
+
+  /// Form validator receiving the selected item; its message is shown under the field.
   final String? Function(T? value)? validator;
 
   /// Shows a persistent "+ Create new" row above the results.
   final VoidCallback? onCreateNew;
+
+  /// Label of the "create new" row; falls back to `Create new`.
   final String? createNewLabel;
 
   /// "Add item" mode: empty the field after each pick instead of showing the
@@ -66,12 +95,22 @@ class MoboInlineSearchDropdown<T> extends StatefulWidget {
       _MoboInlineSearchDropdownState<T>();
 }
 
+/// State for [MoboInlineSearchDropdown]: tracks the search query, the selected item and whether the panel is open.
 class _MoboInlineSearchDropdownState<T>
     extends State<MoboInlineSearchDropdown<T>> {
+  /// Controller of the search text field; shows the selected title when the panel is closed.
   late final TextEditingController _controller;
+
+  /// Key of the inner form field, used to report the picked item to the surrounding [Form].
   final GlobalKey<FormFieldState<T>> _fieldKey = GlobalKey<FormFieldState<T>>();
+
+  /// The currently selected item, or null.
   T? _selected;
+
+  /// Text typed into the field to filter the items.
   String _query = '';
+
+  /// Whether the results panel is showing.
   bool _isOpen = false;
 
   @override
@@ -89,6 +128,7 @@ class _MoboInlineSearchDropdownState<T>
     super.dispose();
   }
 
+  /// The items matching [_query] by title or by `searchTextBuilder` text, or all items for a blank query.
   List<T> get _filtered {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return widget.items;
@@ -99,12 +139,14 @@ class _MoboInlineSearchDropdownState<T>
     }).toList();
   }
 
+  /// Opens the panel and calls `onOpen`; does nothing if already open.
   void _open() {
     if (_isOpen) return;
     setState(() => _isOpen = true);
     widget.onOpen?.call();
   }
 
+  /// Closes the panel and restores the selected item's title in the field.
   void _close() {
     if (!_isOpen) return;
     setState(() {
@@ -113,6 +155,7 @@ class _MoboInlineSearchDropdownState<T>
     });
   }
 
+  /// Opens the panel if closed, closes it if open.
   void _toggle() => _isOpen ? _close() : _open();
 
   /// Leaving the panel without picking puts the chosen value's name back, so
@@ -123,6 +166,7 @@ class _MoboInlineSearchDropdownState<T>
         _selected == null ? '' : widget.titleBuilder(_selected as T);
   }
 
+  /// Selects [item]: closes the panel, unfocuses the field, updates the text (or clears it in `clearOnSelect` mode) and reports through `onChanged`.
   void _select(T item) {
     // The field itself, not the page scope, or the page keeps it as its
     // remembered focus and refocuses it when any later popup closes.
@@ -205,6 +249,7 @@ class _MoboInlineSearchDropdownState<T>
     );
   }
 
+  /// Builds the results panel: an optional create-new row, then a loading, empty or option-list body.
   Widget _buildPanel(bool isDark) {
     final items = _filtered;
 

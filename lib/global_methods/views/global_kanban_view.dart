@@ -1,19 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:drag_and_drop_lists/drag_and_drop_lists.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:mobo_crm/initilisation.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:mobo_crm/global_methods/dialog boxes/lead_creation_dialog.dart';
 import 'package:mobo_crm/global_methods/dialog boxes/add_stage_dialog.dart';
 import 'package:mobo_crm/global_methods/dialog boxes/edit_stage_dialog.dart';
 import 'package:mobo_crm/global_methods/dialog boxes/delete_stage_dialog.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../core/company/session/company_session_manager.dart';
-import '../../utils/globals.dart';
+import '../../utils/app_theme.dart';
 import '../../utils/snackbar.dart';
 import '../widgets/shimmer/custom_shimmer.dart';
 
@@ -52,21 +48,26 @@ class KanbanBoard<T> extends StatefulWidget {
   State<KanbanBoard<T>> createState() => _KanbanBoardState<T>();
 }
 
+/// State for [KanbanBoard]: groups items into stage columns, handles drag-and-drop moves, edge auto-scroll
+/// and the stage header actions.
 class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
   /// Cached future for CRM stages (only used when label == "opportunities")
   static Future<List<Map<String, dynamic>>>? _cachedStagesFuture;
 
+  /// Initial-load flag; starts true and is not updated or read elsewhere in this class.
   bool isLoading = true;
+  /// Controls horizontal scrolling of the board columns.
   final ScrollController _scrollController = ScrollController();
+  /// Periodic timer that auto-scrolls the board while a card is dragged near a screen edge, or null when idle.
   Timer? _scrollTimer;
+  /// Column structure handed to the drag-and-drop list, rebuilt from the grouped data (plus the trailing "Add Stage" column for opportunities).
   List<DragAndDropList> _dragAndDropLists = [];
-  Set<int> _loadingOpportunityIds = {};
+  /// Ids of opportunities with a stage move in flight, so their cards show an updating state.
+  final Set<int> _loadingOpportunityIds = {};
+  /// Controls the sticky stage-header strip, kept in step with [_scrollController].
   final ScrollController _headerScrollController = ScrollController();
+  /// Re-entrancy guard so mirroring the board offset onto the header does not trigger itself.
   bool _headerSyncLock = false;
-
-  /// Cached grouped data and sorted keys for building sticky headers
-  Map<String, List<T>> _currentGroupedData = {};
-  List<String> _currentSortedKeys = [];
 
   @override
   void initState() {
@@ -85,6 +86,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
   List<Map<String, dynamic>> get _stages =>
       Provider.of<OpportunityDataProvider>(context, listen: false).crmStages;
 
+  /// Mirrors the board's horizontal scroll offset onto the sticky header strip.
   void _syncHeaderToBoard() {
     if (_headerSyncLock) return;
     _headerSyncLock = true;
@@ -121,17 +123,17 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
     _dragAndDropLists = sortedKeys.map((key) {
       List<T> items = groupedData[key] ?? [];
 
-      List<DragAndDropItem> dragItems = [];
-
-      dragItems.addAll(items.map((item) {
+      List<DragAndDropItem> dragItems = items.map((item) {
         bool isUpdating = false;
         if (item is Map && item['id'] != null) {
           isUpdating = _loadingOpportunityIds.contains(item['id']);
         }
 
         return DragAndDropItem(
+          // Inset as the column header, so a card's edges line up with the
+          // stage pill above it.
           child: Container(
-            margin: EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+            margin: const EdgeInsets.symmetric(horizontal: 12),
             child: Stack(
               children: [
                 widget.itemBuilder(item),
@@ -158,13 +160,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
             ),
           ),
         );
-      }).toList());
-
-      dragItems.add(
-        DragAndDropItem(
-          child: SizedBox(height: 8),
-        ),
-      );
+      }).toList();
 
       return DragAndDropList(
         header: _buildHiddenHeader(key, items),
@@ -173,6 +169,21 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
             Provider.of<OpportunityDataProvider>(context, listen: false)
                 .canEditStage,
         children: dragItems,
+        lastTarget: items.isEmpty
+            ? const SizedBox(height: 50)
+            : const SizedBox.shrink(),
+        contentsWhenEmpty: Container(
+          padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
+          alignment: Alignment.center,
+          child: Text(
+            'No items',
+            style: TextStyle(
+              fontSize: 13,
+              fontStyle: FontStyle.italic,
+              color: isDark ? Colors.grey[500] : Colors.grey[400],
+            ),
+          ),
+        ),
       );
     }).toList();
   }
@@ -190,7 +201,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
     final canEdit = stageAccess.canEditStage;
     final canDelete = stageAccess.canDeleteStage;
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
@@ -244,41 +255,39 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
                 ),
                 padding: EdgeInsets.zero,
                 offset: const Offset(0, 28),
-                itemBuilder: (context) => [
-                  if (canEdit)
-                  PopupMenuItem<String>(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        Icon(HugeIcons.strokeRoundedPencilEdit02,
-                            size: 20, color: Colors.blue),
-                        const SizedBox(width: 12),
-                        Text('Edit',
-                            style: TextStyle(
-                                color: isDark ? Colors.white : Colors.black,
-                                fontWeight: FontWeight.w500,
-                                fontSize: 16)),
-                      ],
-                    ),
-                  ),
-                  if (canDelete)
-                  PopupMenuItem<String>(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(HugeIcons.strokeRoundedDelete02,
-                            size: 20,
-                            color: Colors.red),
-                        const SizedBox(width: 12),
-                        Text('Delete',
-                            style: TextStyle(
-                                color: isDark ? Colors.white : Colors.black,
-                                fontWeight: FontWeight.w500,
-                                fontSize: 16)),
-                      ],
-                    ),
-                  ),
-                ],
+                // Edit uses the text colour (icon included); Delete is red, icon and label.
+                itemBuilder: (context) {
+                  final itemTextColor = isDark ? Colors.white : Colors.black87;
+                  return [
+                    if (canEdit)
+                      PopupMenuItem<String>(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(HugeIcons.strokeRoundedPencilEdit02,
+                                size: 20, color: itemTextColor),
+                            const SizedBox(width: 12),
+                            Text('Edit',
+                                style: TextStyle(color: itemTextColor)),
+                          ],
+                        ),
+                      ),
+                    if (canDelete)
+                      const PopupMenuItem<String>(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(HugeIcons.strokeRoundedDelete02,
+                                size: 20, color: StatusColors.statusRed),
+                            SizedBox(width: 12),
+                            Text('Delete',
+                                style:
+                                    TextStyle(color: StatusColors.statusRed)),
+                          ],
+                        ),
+                      ),
+                  ];
+                },
                 onSelected: (value) =>
                     _handleStageAction(context, value, key),
               ),
@@ -327,22 +336,24 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
             });
 
           if (oldListIndex >= sortedKeys.length ||
-              newListIndex >= sortedKeys.length) return;
+              newListIndex >= sortedKeys.length) {
+            return;
+          }
 
           String fromStage = sortedKeys[oldListIndex];
           String toStage = sortedKeys[newListIndex];
 
           List<T> fromItems = groupedData[fromStage] ?? [];
 
-          if (oldItemIndex == 0 || oldItemIndex >= fromItems.length + 1) return;
+          if (oldItemIndex < 0 || oldItemIndex >= fromItems.length) return;
 
-          T movedItem = fromItems[oldItemIndex - 1];
+          T movedItem = fromItems[oldItemIndex];
 
           if (fromStage == toStage) return;
 
           if (movedItem is Map) {
             int? newStageId = stageIdMap[toStage];
-            if (newStageId != null) {
+            if (newStageId != null && mounted) {
               _handleOpportunityDrop(context, movedItem, newStageId, toStage);
             }
           }
@@ -403,14 +414,14 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
     try {
       int? stageId = await _getStageIdByName(stageName);
       if (stageId == null) {
-        if (mounted) {
+        if (context.mounted) {
           CustomSnackbar.showError(
               context, 'Error: Could not find stage "$stageName"');
         }
         return;
       }
 
-      if (mounted) {
+      if (context.mounted) {
         showDialog(
           context: context,
           builder: (context) => OpportunityLeadDialog(
@@ -419,7 +430,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
         );
       }
     } catch (e) {
-      if (mounted) {
+      if (context.mounted) {
         CustomSnackbar.showError(context, 'Error creating opportunity: $e');
       }
     }
@@ -477,7 +488,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
         _loadingOpportunityIds.remove(opportunityId);
       });
 
-      if (success && mounted) {
+      if (success && context.mounted) {
         CustomSnackbar.showSuccess(context,
             'Successfully moved ${draggedOpportunity['name']} to $toStage');
       } else if (!success) {
@@ -494,7 +505,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
         _loadingOpportunityIds.remove(draggedOpportunity['id']);
       });
 
-      if (mounted) {
+      if (context.mounted) {
         CustomSnackbar.showError(context, 'Failed to move opportunity: $e');
       }
     }
@@ -556,7 +567,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: 292,
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         borderRadius: const BorderRadius.all(Radius.circular(16)),
@@ -606,7 +617,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
       physics: const NeverScrollableScrollPhysics(),
       child: Row(
         children: [
-          const SizedBox(width: 14),
+          const SizedBox(width: 16),
           ...sortedKeys.asMap().entries.map((entry) {
             final key = entry.value;
             return Row(
@@ -622,7 +633,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
           }),
           if (showAddStage)
             SizedBox(width: 292.0, child: _buildAddStageHeader()),
-          const SizedBox(width: 18),
+          const SizedBox(width: 16),
         ],
       ),
     );
@@ -636,7 +647,8 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
       canDrag: false,
       children: [
         DragAndDropItem(
-          child: const SizedBox(height: 8),
+          canDrag: false,
+          child: const SizedBox.shrink(),
         ),
       ],
     );
@@ -661,6 +673,8 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
       final stageId =
       await opportunityProvider.getStageIdByName(context, stageName);
 
+      if (!context.mounted) return;
+
       if (stageId == null) {
         CustomSnackbar.showError(context, 'Could not find stage "$stageName"');
 
@@ -676,6 +690,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
           break;
       }
     } catch (e) {
+      if (!context.mounted) return;
       CustomSnackbar.showError(context, 'Error: $e');
     }
   }
@@ -766,9 +781,6 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
               return stageA.compareTo(stageB);
             });
 
-          _currentGroupedData = groupedData;
-          _currentSortedKeys = sortedKeys;
-
           _buildDragAndDropLists(groupedData, sortedKeys);
           if (canCreateStage) _addStageButton(sortedKeys);
 
@@ -776,7 +788,7 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
               sortedKeys, groupedData, showAddStage: canCreateStage);
 
           final boardInner = Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 0, 8),
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 0),
             child: Listener(
               onPointerMove: (PointerMoveEvent event) {
                 _startAutoScroll(event.position.dx);
@@ -795,13 +807,12 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
                 axis: Axis.horizontal,
                 scrollController: _scrollController,
                 listPadding: const EdgeInsets.symmetric(horizontal: 6),
-                itemDivider: const SizedBox(height: 10),
                 listDecoration: BoxDecoration(
                   color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                   borderRadius:
                       const BorderRadius.vertical(bottom: Radius.circular(16)),
                 ),
-                lastItemTargetHeight: 20,
+                lastItemTargetHeight: 0,
                 addLastItemTargetHeightToTop: false,
                 lastListTargetSize: 0,
                 listWidth: 304,
@@ -864,9 +875,6 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
             });
           }
 
-          _currentGroupedData = groupedData;
-          _currentSortedKeys = sortedKeys;
-
           _buildDragAndDropLists(groupedData, sortedKeys);
 
           return Column(
@@ -876,27 +884,22 @@ class _KanbanBoardState<T> extends State<KanbanBoard<T>> {
                 child: Transform.translate(
                   offset: const Offset(0, -2),
                   child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 0, 8),
-                  child: DragAndDropLists(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 0),
+                    child: DragAndDropLists(
                       children: _dragAndDropLists,
                       onItemReorder: _onItemReorder,
                       onListReorder: _onListReorder,
                       axis: Axis.horizontal,
                       scrollController: _scrollController,
-                      listPadding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                      listPadding: const EdgeInsets.symmetric(horizontal: 6),
                       listDecoration: BoxDecoration(
                         color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-                        borderRadius:
-                            const BorderRadius.vertical(bottom: Radius.circular(16)),
+                        borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(16)),
                       ),
-                      listInnerDecoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-                        borderRadius:
-                            const BorderRadius.vertical(bottom: Radius.circular(16)),
-                      ),
-                      lastItemTargetHeight: 20,
+                      lastItemTargetHeight: 0,
                       addLastItemTargetHeightToTop: false,
-                      lastListTargetSize: 2,
+                      lastListTargetSize: 0,
                       listWidth: 304,
                     ),
                   ),

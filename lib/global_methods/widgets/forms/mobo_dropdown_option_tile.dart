@@ -6,6 +6,8 @@ import '../../../utils/app_theme.dart';
 /// in the brand colour with a faint primary wash and a trailing check.
 class MoboDropdownOptionTile extends StatelessWidget {
   final String title;
+
+  /// Optional second line under [title]; hidden when null or empty.
   final String? subtitle;
 
   /// Leading avatar/thumbnail, e.g. a product image.
@@ -15,7 +17,10 @@ class MoboDropdownOptionTile extends StatelessWidget {
   /// selected check is shown after it.
   final Widget? trailing;
 
+  /// Whether this is the picked option: brand-coloured text, a faint wash and a trailing check.
   final bool isSelected;
+
+  /// Called when the row is tapped; null renders a non-interactive row.
   final VoidCallback? onTap;
 
   const MoboDropdownOptionTile({
@@ -33,8 +38,10 @@ class MoboDropdownOptionTile extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final row = Container(
+      // The picked option keeps a Mobo wash, a little stronger in dark mode
+      // so it still shows on the dark menu.
       color: isSelected
-          ? AppTheme.primaryColor.withValues(alpha: 0.06)
+          ? AppTheme.primaryColor.withValues(alpha: isDark ? 0.12 : 0.07)
           : Colors.transparent,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(

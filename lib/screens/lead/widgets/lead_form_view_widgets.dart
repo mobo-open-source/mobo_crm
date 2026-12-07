@@ -85,6 +85,7 @@ class MainContentWidget extends StatefulWidget {
 ///   - Marking opportunity as won/lost
 ///   - Restoring archived records
 class _MainContentWidgetState extends State<MainContentWidget> {
+  /// Key of the main content form, used to validate its fields.
   final _formKey = GlobalKey<FormState>();
 
   @override
@@ -398,6 +399,7 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                                             await provider.showBottomSheet(
                                                 ctx, widget.leadData);
                                         if (success && ctx.mounted) {
+                                          final navigator = Navigator.of(ctx);
                                           await opportunity.getOpportunities(
                                             context: ctx,
                                             isLead: false,
@@ -405,7 +407,7 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                                             isPop: false,
                                             loading: true,
                                           );
-                                          Navigator.pop(ctx);
+                                          navigator.pop();
                                         }
                                       } else if (value == 'Won') {
                                         if (ctx.mounted) {
@@ -724,11 +726,17 @@ class CustomTabBarLeadForm extends StatefulWidget {
   final String type;
   final bool showTabBar;
 
+  /// Sizes the panel to the active tab instead of filling a fixed height, for
+  /// a page that scrolls as a whole (the edit form): a short tab such as
+  /// Tracking then ends where its fields do rather than over a blank area.
+  final bool fitContent;
+
   const CustomTabBarLeadForm(
       {super.key,
       required this.leadData,
       required this.type,
-      this.showTabBar = true});
+      this.showTabBar = true,
+      this.fitContent = false});
 
   @override
   CustomTabBarLeadFormState createState() => CustomTabBarLeadFormState();
@@ -746,6 +754,7 @@ class CustomTabBarLeadForm extends StatefulWidget {
 ///   - Tracking / Analysis information
 class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
     with SingleTickerProviderStateMixin {
+  /// Controller that drives the tab view and keeps the pill tab bar in sync.
   late TabController _tabController;
 
   @override
@@ -760,6 +769,43 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
     super.dispose();
   }
 
+  /// Fills the height it is given, or (with [CustomTabBarLeadForm.fitContent])
+  /// takes the active tab's own height.
+  Widget _sizedPanel({required Widget child}) =>
+      widget.fitContent ? child : Expanded(child: child);
+
+  /// The tab pages: swiped between in a fixed-height panel, or the active one
+  /// alone, sized to itself, when [CustomTabBarLeadForm.fitContent].
+  Widget _tabPages(List<Widget> pages) {
+    if (!widget.fitContent) {
+      return TabBarView(controller: _tabController, children: pages);
+    }
+    return AnimatedBuilder(
+      animation: _tabController,
+      builder: (context, _) {
+        final index = _tabController.index;
+        return GestureDetector(
+          // Swipes still change tabs, as they do in the fixed-height panel.
+          onHorizontalDragEnd: (details) {
+            final velocity = details.primaryVelocity ?? 0;
+            if (velocity < -300 && index < pages.length - 1) {
+              _tabController.animateTo(index + 1);
+            } else if (velocity > 300 && index > 0) {
+              _tabController.animateTo(index - 1);
+            }
+          },
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeInOut,
+            alignment: Alignment.topCenter,
+            child: KeyedSubtree(key: ValueKey(index), child: pages[index]),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Builds the row of pill tabs (Contact, Address, Marketing and Tracking or Analysis) for the given record [type], sized to share the available width.
   Widget buildTabBar(String type) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -827,6 +873,8 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
             leaddataprovider, child) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       return Column(
+        mainAxisSize:
+            widget.fitContent ? MainAxisSize.min : MainAxisSize.max,
         children: [
           if (widget.showTabBar)
             Padding(
@@ -835,7 +883,7 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
                   ? 'opportunity'
                   : 'lead'),
             ),
-          Expanded(
+          _sizedPanel(
               child: Container(
             decoration: BoxDecoration(
               color: AppTheme.surface(isDark),
@@ -846,9 +894,7 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
             ),
             child: ClipRRect(
                 borderRadius: BorderRadius.circular(AppRadius.md),
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
+                child: _tabPages([
                     SingleChildScrollView(
                       child: ContactTabWidget(
                         isEdit: provider.isEdit,
@@ -883,8 +929,6 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
                               color: isDark
                                   ? Colors.grey[700]
                                   : Colors.grey.shade200,
-                              indent: 10,
-                              endIndent: 10,
                             ),
                             Padding(
                               padding: const EdgeInsets.all(16.0),
@@ -1167,8 +1211,6 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
                               color: isDark
                                   ? Colors.grey[700]
                                   : Colors.grey.shade200,
-                              indent: 10,
-                              endIndent: 10,
                             ),
                             Padding(
                               padding: const EdgeInsets.all(16.0),
@@ -1411,8 +1453,7 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
                           ],
                         ),
                     ),
-                  ],
-                )),
+                  ])),
           )),
         ],
       );
@@ -1443,17 +1484,19 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
       child: Container(
         width: width,
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        // The selected pill inverts to white in dark mode so it still stands
+        // out.
         decoration: BoxDecoration(
           color: isSelected
-              ? Colors.black
+              ? (isDark ? Colors.white : Colors.black)
               : (isDark ? Colors.grey[800] : Colors.white),
           border: Border.all(
             color: isSelected
-                ? Colors.black
+                ? (isDark ? Colors.white : Colors.black)
                 : (isDark ? Colors.grey[600]! : Colors.grey[300]!),
             width: 1,
           ),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Center(
           child: FittedBox(
@@ -1464,7 +1507,7 @@ class CustomTabBarLeadFormState extends State<CustomTabBarLeadForm>
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: isSelected
-                    ? Colors.white
+                    ? (isDark ? Colors.black : Colors.white)
                     : (isDark ? Colors.grey[400] : Colors.grey[700]),
                 fontSize: 14,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,

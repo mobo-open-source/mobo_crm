@@ -29,42 +29,70 @@ import '../customers_main_screen.dart';
 /// This provider acts as the main data controller
 /// for the Customers Main Screen.
 class CustomerDataProvider extends ChangeNotifier {
+  /// Customers currently shown, as `res.partner` records with `false` values already converted to null.
   List<Map<dynamic, dynamic>> _customers = [];
+  /// Mail activities of the loaded customers, keyed by `res.partner` id.
   Map<int, List<Map<dynamic, dynamic>>> _customerActivities = {};
+  /// Whether a fetch that requested a loading state is in progress.
   bool _isLoading = true;
+  /// Whether an infinite-scroll page is currently being appended.
   bool _isLoadingMore = false;
+  /// Whether more pages remain on the server (or in the grouped result).
   bool _hasMoreData = true;
+  /// Zero-based index of the page currently loaded.
   int _currentPage = 0;
+  /// Page size used for fetching and for pagination arithmetic.
   final int _limit = 40;
+  /// Total number of customers matching the active filters (`search_count`).
   int _totalCount = 0;
 
+  /// Error from the last failed load, surfaced by the error screen; null when none.
   AppError? customerError;
+  /// Whether the list should show the error screen instead of content.
   bool hasError = false;
+  /// Delayed switch to the error state; cancelled whenever a new fetch starts.
   Timer? _errorTimer;
+  /// Controller of the list's search field; its text is also used as the search term when none is passed explicitly.
   TextEditingController searchcontroller = TextEditingController();
 
+  /// Odoo domain produced by the custom-filter dialog, or null when none is applied.
   List<dynamic>? _currentCustomFilterDomain;
+  /// Raw selections made in the custom-filter dialog, or null when none are applied.
   Map<String, dynamic>? _customFilters;
+  /// Whether a custom-filter domain is currently applied.
   bool _hasCustomFilters = false;
 
+  /// Odoo domain currently applied by the custom-filter dialog, or null.
   List<dynamic>? get currentCustomFilterDomain => _currentCustomFilterDomain;
 
+  /// Raw custom-filter selections, or null when none are applied.
   Map<String, dynamic>? get customFilters => _customFilters;
 
+  /// Whether a custom-filter domain is currently applied.
   bool get hasCustomFilters => _hasCustomFilters;
 
+  /// Whether the "Individual" company-type filter is on.
   bool filterIndividual = false;
+  /// Whether the "Company" company-type filter is on.
   bool filterCompany = false;
+  /// Whether the "Customer invoice" filter is on.
   bool filterCustomerInvoice = false;
+  /// Whether the "Vendor bills" filter is on.
   bool filterVendorBills = false;
+  /// Whether the "Archived" filter is on (`active = false`).
   bool filterIsarchived = false;
 
+  /// Whether any company-type filter (individual or company) is selected.
   bool hasCompanyTypeFilters = false;
+  /// Whether any invoice/vendor filter is selected.
   bool hasInvoiceVendorFilter = false;
+  /// Labels of the filters currently selected in the filter sheet.
   List<String> _selectedFilters = [];
 
+  /// Labels of the filters currently selected in the filter sheet.
   List<String> get selectedFilters => _selectedFilters;
 
+  /// Replaces the selected filter labels and notifies listeners.
   set selectedFilters(List<String> value) {
     _selectedFilters = value;
     notifyListeners();
@@ -120,15 +148,21 @@ class CustomerDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Active group-by option; [CustomerGroupByOption.none] means the list is flat.
   CustomerGroupByOption _currentGroupBy = CustomerGroupByOption.none;
+  /// Customers bucketed by group label, sorted alphabetically; empty when grouping is off.
   Map<String, List<Map<dynamic, dynamic>>> _groupedCustomers = {};
-  Map<String, bool> _groupExpansionState = {};
+  /// Expanded/collapsed state per group label; groups default to expanded.
+  final Map<String, bool> _groupExpansionState = {};
 
+  /// The active group-by option.
   CustomerGroupByOption get currentGroupBy => _currentGroupBy;
 
+  /// Customers bucketed by group label, sorted alphabetically; empty when grouping is off.
   Map<String, List<Map<dynamic, dynamic>>> get groupedCustomers =>
       _groupedCustomers;
 
+  /// Expanded/collapsed state per group label.
   Map<String, bool> get groupExpansionState => _groupExpansionState;
 
   /// Sets the active grouping option and reapplies grouping logic.
@@ -147,13 +181,17 @@ class CustomerDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Customers currently loaded for the list.
   List<Map<dynamic, dynamic>> get customers => _customers;
 
+  /// Mail activities of the loaded customers, keyed by `res.partner` id.
   Map<int, List<Map<dynamic, dynamic>>> get customerActivities =>
       _customerActivities;
 
+  /// Whether a fetch that requested a loading state is in progress.
   bool get isLoading => _isLoading;
 
+  /// Whether a search has been typed but its result has not landed yet.
   bool _isSearchPending = false;
 
   /// True from the keystroke that starts a search until the matching fetch
@@ -178,18 +216,27 @@ class CustomerDataProvider extends ChangeNotifier {
   }
 
 
+  /// Whether an infinite-scroll page is currently being appended.
   bool get isLoadingMore => _isLoadingMore;
 
+  /// Whether more pages remain to be loaded.
   bool get hasMoreData => _hasMoreData;
 
+  /// Zero-based index of the current page.
   int get currentPage => _currentPage;
 
+  /// Page size.
   int get limit => _limit;
 
+  /// Total number of customers matching the active filters.
   int get totalCount => _totalCount;
 
+  /// Whether a page exists before the current one.
   bool get hasPreviousPage => _currentPage > 0;
 
+  /// Whether a page exists after the current one.
+  ///
+  /// When grouping is active the page size is counted in groups, not records.
   bool get hasNextPage {
     if (_currentGroupBy != CustomerGroupByOption.none) {
       return (_currentPage + 1) * _limit < _groupedCustomers.keys.length;
@@ -197,11 +244,16 @@ class CustomerDataProvider extends ChangeNotifier {
     return (_currentPage + 1) * _limit < _totalCount;
   }
 
+  /// Number of customers currently loaded in memory.
   int get totalDisplayed => _customers.length;
 
+  /// One-based index of the first record on the current page, or 0 when the list is empty.
   int get startRecord =>
       _customers.isEmpty ? 0 : (_currentPage * _limit) + 1;
 
+  /// One-based index of the last record on the current page.
+  ///
+  /// When grouping is active this is the end index in groups, not records.
   int get endRecord {
     if (_currentGroupBy != CustomerGroupByOption.none) {
       final groupCount = _groupedCustomers.keys.length;
@@ -212,6 +264,7 @@ class CustomerDataProvider extends ChangeNotifier {
     return startRecord + _customers.length - 1;
   }
 
+  /// Number of pages for the current filters; counts groups when grouping is active.
   int get totalPages {
     if (_currentGroupBy != CustomerGroupByOption.none) {
       return (_groupedCustomers.keys.length / _limit).ceil();
@@ -219,22 +272,30 @@ class CustomerDataProvider extends ChangeNotifier {
     return (_totalCount / _limit).ceil();
   }
 
+  /// One-based number of the current page for display.
   int get currentPageNumber => _currentPage + 1;
 
+  /// Names of the `mail.activity.type` records, used by the activity filter and schedule dialogs.
   List<String> activityNames = [];
+  /// Colour for each `activity_state` value (`overdue`, `today`, `planned`).
   final Map<String, Color> activityStateColors = {
     "overdue": Colors.red,
     "today": Colors.orange,
     "planned": Colors.green,
   };
 
+  /// Whether the `sale_management` module is installed on the server.
   bool isSaleInstalled = false;
 
+  /// Search text of the last fetch; used to detect that a cleared search needs a refetch.
   String _lastSearchText = '';
 
   /// Id of the newest [fetchCustomerData] request; see the guard there.
   int _fetchSeq = 0;
 
+  /// Checks whether `sale_management` is installed and stores the answer in [isSaleInstalled].
+  ///
+  /// Notifies listeners; on an access error the flag is set to false, and on any other failure the last known value is kept.
   Future<void> checkSaleModuleInstallation(OdooClient client) async {
     try {
       final checker = AppInstallCheck();
@@ -448,6 +509,8 @@ class CustomerDataProvider extends ChangeNotifier {
       }
       final bool hasCacheData = await getCustomerListFromIsar();
       if (hasCacheData && !loading) {
+        // fetchCustomerCount never reads the context, so a stale one is harmless.
+        // ignore: use_build_context_synchronously
         unawaited(fetchCustomerCount(context));
         _isLoading = false;
         _isSearchPending = false;
@@ -482,8 +545,11 @@ class CustomerDataProvider extends ChangeNotifier {
       isModuleInstalled = isSaleInstalled;
     }
 
+    // fetchCustomerCount never reads the context, so a stale one is harmless
+    // and the load must still finish.
     await fetchCustomerCount(
-      context!,
+      // ignore: use_build_context_synchronously
+      context,
       filterIndividual: filterIndividual,
       filterCompany: filterCompany,
       filterCustomerInvoice: filterCustomerInvoice,
@@ -727,7 +793,7 @@ class CustomerDataProvider extends ChangeNotifier {
       _applyGrouping();
       _isLoading = false;
       notifyListeners();
-    } catch (e, stackTrace) {
+    } catch (e) {
       if (fetchSeq != _fetchSeq) return;
       if (searchText.isNotEmpty) {
         _customers = [];
@@ -1119,7 +1185,6 @@ class CustomerDataProvider extends ChangeNotifier {
         final active = customer['active'] ?? true;
         return active ? 'Active' : 'Archived';
       case CustomerGroupByOption.none:
-      default:
         return 'All';
     }
   }

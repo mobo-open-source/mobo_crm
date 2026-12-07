@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import '../../core/security/self_signed.dart';
@@ -126,8 +125,8 @@ class AuthService {
     Map<String, dynamic> info;
     try {
       info = await getSessionInfo(url, sessionId);
-    } catch (e) {
-      debugPrint('[AuthService] expiry check skipped, session info: $e');
+    } catch (_) {
+      // The session info is unreadable: skip the expiry check, see above.
       return;
     }
     final expired = databaseExpiredFrom(info);
@@ -201,9 +200,6 @@ class AuthService {
       OdooSession session;
       int userId = 0;
 
-      /// -------------------------
-      /// SESSION COOKIE LOGIN FLOW
-      /// -------------------------
       if (sessionId != null) {
         final sessionInfo = await getSessionInfo(url, sessionId);
 
@@ -211,7 +207,6 @@ class AuthService {
         final String serverVersion = sessionInfo['server_version'];
         final int majorVersion = parseMajorVersion(serverVersion);
 
-        /// Fetch company info
         final userData = await callKwWithSession(
           url: url,
           sessionId: sessionId,
@@ -282,9 +277,6 @@ class AuthService {
           allowedCompanyIds: allowedCompanyIds,
         );
       } else {
-        /// -------------------------
-        /// USERNAME PASSWORD LOGIN
-        /// -------------------------
         try {
           session = await client.authenticate(database, username, password);
         } catch (e) {
@@ -307,52 +299,49 @@ class AuthService {
         }
         userId = session.userId;
 
-        if (session != null) {
-          final userData = await client.callKw({
-            'model': 'res.users',
-            'method': 'read',
-            'args': [
-              [userId],
-              ['company_id'],
-            ],
-            'kwargs': {},
-          });
-          final int majorVersion = parseMajorVersion(session.serverVersion);
+        final userData = await client.callKw({
+          'model': 'res.users',
+          'method': 'read',
+          'args': [
+            [userId],
+            ['company_id'],
+          ],
+          'kwargs': {},
+        });
+        final int majorVersion = parseMajorVersion(session.serverVersion);
 
-          // See the has_group note above: 18+ needs the user id leading the
-          // args, 17 and earlier don't.
-          final bool isSystem = await client.callKw({
-            'model': 'res.users',
-            'method': 'has_group',
-            'args': majorVersion >= 18
-                ? [session.userId, 'base.group_system']
-                : ['base.group_system'],
-            'kwargs': {},
-          });
+        // See the has_group note above: 18+ needs the user id leading the
+        // args, 17 and earlier don't.
+        final bool isSystem = await client.callKw({
+          'model': 'res.users',
+          'method': 'has_group',
+          'args': majorVersion >= 18
+              ? [session.userId, 'base.group_system']
+              : ['base.group_system'],
+          'kwargs': {},
+        });
 
-          final int? defaultCompanyId =
-              userData.isNotEmpty ? userData[0]['company_id'][0] : null;
-          final List<int> allowedCompanyIds =
-              _enabledCompaniesAtLogin(majorVersion, defaultCompanyId);
-          return SessionModel(
-            sessionId: session.id,
-            userName: session.userName,
-            userLogin: session.userLogin?.toString(),
-            userId: session.userId,
-            serverVersion: session.serverVersion,
-            userLang: session.userLang,
-            partnerId: session.partnerId,
-            userTimezone: session.userTz,
-            companyId: defaultCompanyId,
-            companyName:
-                userData.isNotEmpty ? userData[0]['company_id'][1] : null,
-            isSystem: isSystem,
-            version: majorVersion,
-            allowedCompanyIds: allowedCompanyIds,
-          );
-        }
+        final int? defaultCompanyId =
+            userData.isNotEmpty ? userData[0]['company_id'][0] : null;
+        final List<int> allowedCompanyIds =
+            _enabledCompaniesAtLogin(majorVersion, defaultCompanyId);
+        return SessionModel(
+          sessionId: session.id,
+          userName: session.userName,
+          userLogin: session.userLogin.toString(),
+          userId: session.userId,
+          serverVersion: session.serverVersion,
+          userLang: session.userLang,
+          partnerId: session.partnerId,
+          userTimezone: session.userTz,
+          companyId: defaultCompanyId,
+          companyName:
+              userData.isNotEmpty ? userData[0]['company_id'][1] : null,
+          isSystem: isSystem,
+          version: majorVersion,
+          allowedCompanyIds: allowedCompanyIds,
+        );
       }
-      return null;
     } catch (e) {
       rethrow;
     }

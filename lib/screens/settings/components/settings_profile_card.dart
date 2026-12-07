@@ -20,6 +20,7 @@ import 'package:provider/provider.dart';
 /// 1. [OdooClientManager] – for Odoo client state.
 /// 2. [ProfileConfigurationProvider] – for user profile data.
 class SettingsProfileCard extends StatelessWidget {
+  /// Odoo client passed through for profile-related calls; may be null before sign-in completes.
   final OdooClient? client;
 
   /// Constructs a [SettingsProfileCard].

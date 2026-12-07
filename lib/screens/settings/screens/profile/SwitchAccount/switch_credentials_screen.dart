@@ -32,10 +32,19 @@ import '../../../../opportunity/providers/opportunity_data_provider.dart';
 /// Handles login, session management, URL history saving, and module checks.
 /// Supports two-factor authentication (TOTP) if enabled on the server.
 class SwitchCredentialsScreen extends StatefulWidget {
+  /// Server address without a scheme, normally typed on the previous screen; a scheme, if present, takes precedence over [protocol].
   final String serverUrl;
+
+  /// Odoo database to sign in to.
   final String database;
+
+  /// Scheme (`https://` or `http://`) found to work on the previous screen.
   final String protocol;
+
+  /// Raw text the user entered in the address field; accepted but not read here.
   final String urlInput;
+
+  /// Session of the account that was active before this screen, restored if the new login is rejected.
   final SessionModel session;
 
   const SwitchCredentialsScreen({
@@ -52,16 +61,37 @@ class SwitchCredentialsScreen extends StatefulWidget {
       _SwitchCredentialsScreenState();
 }
 
+/// State for [SwitchCredentialsScreen]: holds the form, the sign-in progress and the
+/// previous session to roll back to.
 class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
+  /// Controller for the login (username) field.
   final _usernameController = TextEditingController();
+
+  /// Controller for the password field.
   final _passwordController = TextEditingController();
+
+  /// Key used to validate the credentials form.
   final _formKey = GlobalKey<FormState>();
+
+  /// Whether a sign-in attempt is running, which disables the button.
   bool _isLoading = false;
+
+  /// Whether the password is shown in clear text.
   bool _isPasswordVisible = false;
+
+  /// Message to show under the form, or null when there is none.
   String? _errorMessage;
+
+  /// Server URL that was active before this screen opened.
   String? _previousUrl;
+
+  /// Database that was active before this screen opened.
   String? _previousDatabase;
+
+  /// Session id of the previously active account, restored on rollback.
   String? _previousSessionId;
+
+  /// Whether there was an active session to return to when a login is rejected.
   bool _hadPreviousSession = false;
 
   @override
@@ -70,12 +100,15 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
     _loadPreviousSessionData();
   }
 
+  /// Remembers the currently active server, database and session id.
+  ///
+  /// They are restored if the new account turns out to be a portal user or lacks
+  /// access to the required modules. Does nothing when the passed-in session has no
+  /// session id.
   Future<void> _loadPreviousSessionData() async {
     final prefs = await SharedPreferences.getInstance();
 
-    if (widget.session != null &&
-        widget.session.sessionId != null &&
-        widget.session.sessionId!.isNotEmpty) {
+    if (widget.session.sessionId.isNotEmpty) {
       _hadPreviousSession = true;
       _previousUrl = prefs.getString('url');
       _previousDatabase = prefs.getString('selectedDatabase');
@@ -195,9 +228,9 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
         _usernameController.text.trim(),
       );
 
-      if (context.mounted) {
-        /// Portal users have no access to internal models and must be
-        /// rejected here rather than persisted as a switchable account.
+      if (mounted) {
+        // Portal users have no access to internal models and must be
+        // rejected here rather than persisted as a switchable account.
         final isPortal = await ErrorHandler().isPortalUser();
         if (isPortal) {
           await prefs.remove('lastUsername');
@@ -215,10 +248,10 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             username: session?.userLogin ?? '',
           );
 
-          /// Always tear down the in-memory client/session cache here,
-          /// not only when restoring a previous session below — otherwise
-          /// a stale authenticated client from this rejected login lingers
-          /// and can leak into the next login attempt.
+          // Always tear down the in-memory client/session cache here,
+          // not only when restoring a previous session below — otherwise
+          // a stale authenticated client from this rejected login lingers
+          // and can leak into the next login attempt.
           await CompanySessionManager.clearSessionCache();
 
           if (_hadPreviousSession &&
@@ -250,7 +283,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             await CompanySessionManager.forceRefreshFromPrefs();
             ConnectivityService.instance.setCurrentServerUrl(_previousUrl!);
 
-            if (context.mounted) {
+            if (mounted) {
               Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -263,7 +296,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             }
           }
 
-          if (context.mounted) {
+          if (mounted) {
             showAccessDeniedDialog(context);
           }
           return;
@@ -289,10 +322,10 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             username: session?.userLogin ?? '',
           );
 
-          /// Always tear down the in-memory client/session cache here,
-          /// not only when restoring a previous session below — otherwise
-          /// a stale authenticated client from this rejected login lingers
-          /// and can leak into the next login attempt.
+          // Always tear down the in-memory client/session cache here,
+          // not only when restoring a previous session below — otherwise
+          // a stale authenticated client from this rejected login lingers
+          // and can leak into the next login attempt.
           await CompanySessionManager.clearSessionCache();
 
           if (_hadPreviousSession &&
@@ -324,7 +357,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             await CompanySessionManager.forceRefreshFromPrefs();
             ConnectivityService.instance.setCurrentServerUrl(_previousUrl!);
 
-            if (context.mounted) {
+            if (mounted) {
               Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -337,7 +370,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             }
           }
 
-          if (context.mounted) {
+          if (mounted) {
             showAccessDeniedDialog(context);
           }
           return;
@@ -389,6 +422,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             await CompanySessionManager.forceRefreshFromPrefs();
             ConnectivityService.instance.setCurrentServerUrl(_previousUrl!);
 
+            if (!mounted) return;
             Navigator.push(
               context,
               MaterialPageRoute(
@@ -400,14 +434,14 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
               ),
             );
 
-            if (context.mounted) {
+            if (mounted) {
               showModuleMissingDialog(context, block: moduleBlock);
             }
             return;
           }
         } else {
 
-          if (context.mounted) {
+          if (mounted) {
             try {
               final opportunityProvider = Provider.of<OpportunityDataProvider>(context, listen: false);
               opportunityProvider.clearFilters(reload: false, context: context);
@@ -431,6 +465,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             await IsarService.clearAllData();
           } catch (_) {}
 
+          if (!mounted) return;
           final clientManager = Provider.of<OdooClientManager>(context, listen: false);
 
           await clientManager.initializeOdooClient(context);
@@ -441,7 +476,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
           await prefs.setString('database', widget.database);
 
           if (session != null) {
-            await prefs.setString('sessionId', session.sessionId ?? '');
+            await prefs.setString('sessionId', session.sessionId);
             await prefs.setInt('userId', session.userId ?? 0);
             await prefs.setString('userName', session.userName ?? '');
             await prefs.setString('userLogin', session.userLogin ?? '');
@@ -451,14 +486,12 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             await prefs.setString('userTimezone', session.userTimezone ?? '');
             await prefs.setInt('companyId', session.companyId ?? 0);
             await prefs.setString('companyName', session.companyName ?? '');
-            await prefs.setBool('isSystem', session.isSystem ?? false);
+            await prefs.setBool('isSystem', session.isSystem);
 
-            if (session.allowedCompanyIds != null) {
-              await prefs.setStringList(
-                'allowed_company_ids',
-                session.allowedCompanyIds.map((e) => e.toString()).toList(),
-              );
-            }
+            await prefs.setStringList(
+              'allowed_company_ids',
+              session.allowedCompanyIds.map((e) => e.toString()).toList(),
+            );
           }
 
           await CompanySessionManager.forceRefreshFromPrefs();
@@ -483,7 +516,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
           errorStr.contains('totp') ||
           errorStr.contains('verification code required') ||
           errorStr.contains('null')) {
-        if (context.mounted) {
+        if (mounted) {
           Navigator.push(
             context,
             MaterialPageRoute(
@@ -707,8 +740,8 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
                   fit: BoxFit.cover,
                   colorFilter: ColorFilter.mode(
                     isDark
-                        ? Colors.black.withOpacity(1)
-                        : Colors.white.withOpacity(1),
+                        ? Colors.black.withValues(alpha: 1)
+                        : Colors.white.withValues(alpha: 1),
                     BlendMode.dstATop,
                   ),
                 ),
@@ -920,7 +953,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
         hintStyle: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w400,
-          color: Colors.black.withOpacity(0.4),
+          color: Colors.black.withValues(alpha: 0.4),
         ),
         prefixIcon: icon != null ? Icon(icon, color: Colors.black26) : null,
         suffixIcon: isPasswordField

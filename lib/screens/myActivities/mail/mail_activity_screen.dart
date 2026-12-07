@@ -27,7 +27,9 @@ class MailDataScreen extends StatefulWidget {
   State<MailDataScreen> createState() => _MailDataScreenState();
 }
 
+/// State for [MailDataScreen]; resolves the Odoo client used to authenticate group icon downloads.
 class _MailDataScreenState extends State<MailDataScreen> {
+  /// Active Odoo client, or null until [_loadClient] completes; supplies the base URL and session for icon requests.
   OdooClient? _client;
 
   @override
@@ -36,12 +38,14 @@ class _MailDataScreenState extends State<MailDataScreen> {
     _loadClient();
   }
 
+  /// Loads the Odoo client for the current company session and stores it in [_client].
   Future<void> _loadClient() async {
     final client = await CompanySessionManager.getClientEnsured();
     if (!mounted) return;
     setState(() => _client = client);
   }
 
+  /// Builds a scrollable centred Lottie animation [lottie] with [title], optional [subtitle] and [button].
   Widget _buildCenteredLottie({
     required String lottie,
     required String title,
@@ -91,6 +95,7 @@ class _MailDataScreenState extends State<MailDataScreen> {
     );
   }
 
+  /// Builds the "No Mail Activities Found" empty state with a pull-to-refresh hint.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return _buildCenteredLottie(
@@ -222,6 +227,7 @@ class _MailDataScreenState extends State<MailDataScreen> {
     );
   }
 
+  /// Builds the 32px icon of [group], loaded from the Odoo server with the session cookie, with a generic icon as fallback.
   Widget _buildGroupIcon(MailActivityGroup group) {
     final primaryColor = AppTheme.primaryColor;
 
@@ -256,6 +262,7 @@ class _MailDataScreenState extends State<MailDataScreen> {
     );
   }
 
+  /// Builds the card of [group] with its counts; tapping opens [MailActivityListScreen] for that group.
   Widget _buildActivityCard(
     BuildContext context,
     MailActivityGroup group,
@@ -356,6 +363,7 @@ class _MailDataScreenState extends State<MailDataScreen> {
     );
   }
 
+  /// Builds one count tile with an [icon], [label] and [count] tinted with [color].
   Widget _buildStatItem({
     required IconData icon,
     required String label,

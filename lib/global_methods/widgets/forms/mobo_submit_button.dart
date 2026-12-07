@@ -10,6 +10,8 @@ import '../../../utils/app_theme.dart';
 /// so the label stays readable on the grey fill.
 class MoboSubmitButton extends StatelessWidget {
   final String label;
+
+  /// Text shown while [isLoading] is true.
   final String loadingLabel;
 
   /// A request is in flight: the button stays brand-coloured and ignores taps.
@@ -19,7 +21,11 @@ class MoboSubmitButton extends StatelessWidget {
   /// fires so the form can say which field is missing. Pass null [onPressed]
   /// to make the button fully inert.
   final bool isReady;
+
+  /// Called on tap unless loading; null makes the button inert.
   final VoidCallback? onPressed;
+
+  /// Leading icon; defaults to a file-add icon.
   final IconData? icon;
 
   const MoboSubmitButton({
@@ -39,10 +45,8 @@ class MoboSubmitButton extends StatelessWidget {
 
     final background = isFilled
         ? AppTheme.primaryColor
-        : (isDark ? Colors.grey[700]! : Colors.grey[300]!);
-    final foreground = isFilled
-        ? Colors.white
-        : (isDark ? Colors.grey[400]! : Colors.grey[500]!);
+        : AppTheme.disabledButtonFillFor(isDark);
+    final foreground = isFilled ? Colors.white : AppTheme.disabledButtonText;
 
     return Material(
       color: background,

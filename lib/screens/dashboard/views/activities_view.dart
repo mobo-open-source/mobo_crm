@@ -50,26 +50,37 @@ class _ActivitiesViewState extends State<ActivitiesView> {
     super.initState();
   }
 
+  /// Index of the visible tab: 0 graph, 1 pivot, 2 list.
   int _selectedIndex = 0;
+  /// Tab bodies, indexed like [_selectedIndex].
   final List<Widget> widgets = [
     const ActivitiesGraph(),
     const ActivityPivot(),
     const ActivitiesListView()
   ];
 
+  /// Icons of the tab selector, in the same order as [widgets].
   final List<IconData> iconsTabs = [
     Icons.bar_chart,
     Icons.grid_on,
     Icons.list,
   ];
 
+  /// Filter: include only leads (`type = lead`).
   bool isLead = false;
+  /// Filter: include only opportunities (`type = opportunity`).
   bool isOpportunity = false;
+  /// Filter: restrict to the last 12 months; on by default.
   bool trial12Months = true;
+  /// Filter: include only activities on won opportunities.
   bool isWon = false;
+  /// Whether the completion-date section of the filter sheet is expanded.
   bool showCompletionDate = false;
+  /// Filter: completion date within the current month.
   bool currentMonthBool = false;
+  /// Filter: completion date within the previous month.
   bool previousMonthBool = false;
+  /// Filter: completion date within the month before the previous one.
   bool twoMonthsBeforeBool = false;
 
   /// Displays a modal bottom sheet for filtering activities.
@@ -364,10 +375,8 @@ class _ActivitiesViewState extends State<ActivitiesView> {
 
 /// Displays graphical analytics for activities.
 ///
-/// Supports multiple chart types:
-/// - Line chart
-/// - Bar chart
-/// - Pie chart
+/// Offers a line chart and a bar chart; the third toggle (pie) currently
+/// shows a placeholder message.
 ///
 /// Uses activity data from [DashboardProvider].
 class ActivitiesGraph extends StatefulWidget {
@@ -386,6 +395,7 @@ class ActivitiesGraph extends StatefulWidget {
 /// - Chart rendering logic
 /// - Filter selection for graph metrics
 class _ActivitiesGraphState extends State<ActivitiesGraph> {
+  /// Chart shown in [_buildGraph]: 0 line, 1 bar, 2 pie (the pie option currently shows a placeholder).
   int selectedIndexActivity = 0;
 
   @override
@@ -448,7 +458,7 @@ class _ActivitiesGraphState extends State<ActivitiesGraph> {
   /// Graph types:
   /// 0 → Line chart
   /// 1 → Bar chart
-  /// 2 → Pie chart
+  /// anything else → a "Select a Graph Type" placeholder
   ///
   /// Displays loading state when graph data is being fetched.
   Widget _buildGraph(DashboardProvider provider) {
@@ -699,9 +709,13 @@ class ActivitiesListView extends StatelessWidget {
 /// - Shimmer loading state
 /// - Image fallback on error
 class ActivityCard extends StatelessWidget {
+  /// Many2one `[id, name]` pair of the activity author (`res.partner`); null when unknown.
   final List<dynamic>? authorId;
+  /// Many2one `[id, name]` pair of the activity type.
   final List<dynamic>? activityType;
+  /// Many2one `[id, name]` pair of the company the activity belongs to.
   final List<dynamic>? company;
+  /// Ids of the `crm.tag` records on the related lead.
   final List<dynamic>? tags;
   final String? date;
   final OdooClientManager clientProvider;

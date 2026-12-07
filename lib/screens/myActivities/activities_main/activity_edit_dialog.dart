@@ -25,19 +25,32 @@ class ActivityEditDialog extends StatefulWidget {
   State<ActivityEditDialog> createState() => _ActivityEditDialogState();
 }
 
+/// State for [ActivityEditDialog]; tracks the edited field values and whether any differ from the original activity.
 class _ActivityEditDialogState extends State<ActivityEditDialog> {
+  /// Edits the activity `summary`.
   late TextEditingController summaryController;
+  /// Edits the activity `note`, shown as plain text (HTML tags stripped on load).
   late TextEditingController noteController;
+  /// Selected `date_deadline` string, or null when none is set.
   String? selectedDate;
+  /// Selected `mail.activity.type`, or null when cleared.
   ActivityType? selectedActivity;
+  /// Validation message shown under the activity type picker, or null.
   String? activityTypeError;
+  /// Selected assignee (`res.users`), or null when cleared.
   SalesPersonItem? selectedAssignee;
+  /// Validation message shown under the assignee picker, or null.
   String? assigneeError;
 
+  /// Deadline at open time, used to detect unsaved changes.
   String? _initialDate;
+  /// Activity type id at open time, used to detect unsaved changes.
   int? _initialActivityId;
+  /// Assignee id at open time, used to detect unsaved changes.
   int? _initialAssigneeId;
+  /// Summary text at open time, used to detect unsaved changes.
   String _initialSummary = '';
+  /// Note text at open time, used to detect unsaved changes.
   String _initialNote = '';
 
   @override
@@ -79,8 +92,25 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
     _initialAssigneeId = selectedAssignee?.id;
     _initialSummary = summaryController.text;
     _initialNote = noteController.text;
+
+    // Typing changes whether there is anything to save.
+    summaryController.addListener(_onTextChanged);
+    noteController.addListener(_onTextChanged);
   }
 
+  /// Rebuilds so the Save button reflects whether anything changed.
+  void _onTextChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    summaryController.dispose();
+    noteController.dispose();
+    super.dispose();
+  }
+
+  /// Whether any field differs from its value when the dialog opened.
   bool _hasChanges() {
     return selectedDate != _initialDate ||
         selectedActivity?.id != _initialActivityId ||
@@ -89,6 +119,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
         noteController.text != _initialNote;
   }
 
+  /// Closes the dialog, asking for confirmation first when there are unsaved changes.
   Future<void> _handleClose() async {
     if (!_hasChanges()) {
       if (mounted) Navigator.pop(context);
@@ -112,30 +143,40 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       titlePadding: EdgeInsets.zero,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+      contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
       actionsPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-      title: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        child: Row(
-          children: [
-            Text(
-              "Edit Activity",
-              style: TextStyle(
-                color: isDark ? Colors.white : Colors.black,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Row(
+              children: [
+                Text(
+                  "Edit Activity",
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: _handleClose,
+                  icon: Icon(Icons.close,
+                      color: isDark ? Colors.grey[400] : Colors.grey,
+                      size: 24),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
             ),
-            const Spacer(),
-            IconButton(
-              onPressed: _handleClose,
-              icon: Icon(Icons.close,
-                  color: isDark ? Colors.grey[400] : Colors.grey, size: 24),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-            ),
-          ],
-        ),
+          ),
+          Divider(
+            height: 1,
+            color: isDark ? Colors.grey.shade700 : Colors.grey.shade200,
+          ),
+        ],
       ),
       content: SizedBox(
         width: MediaQuery.of(context).size.width * 0.95,
@@ -277,8 +318,9 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    foregroundColor:AppStyle.primaryColor,
-                    side: const BorderSide(color: AppStyle.primaryColor, width: 1.5),
+                    foregroundColor: AppStyle.primaryColor,
+                    side: const BorderSide(
+                        color: AppStyle.primaryColor, width: 1.5),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -300,34 +342,41 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
               child: SizedBox(
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: () {
-                    // Both can be cleared in the pickers above, but an
-                    // activity needs them.
-                    setState(() {
-                      activityTypeError = selectedActivity == null
-                          ? 'Activity Type cannot be empty'
-                          : null;
-                      assigneeError = selectedAssignee == null
-                          ? 'Assignee cannot be empty'
-                          : null;
-                    });
-                    if (activityTypeError != null || assigneeError != null) {
-                      return;
-                    }
-                    widget.onSave({
-                      "summary": summaryController.text,
-                      "note": noteController.text,
-                      "date_deadline": selectedDate,
-                      "activity_type_id": selectedActivity?.id,
-                      "activity_type_name": selectedActivity?.name,
-                      "user_id": selectedAssignee?.id,
-                      "user_name": selectedAssignee?.name,
-                    });
-                    Navigator.pop(context);
-                  },
+                  // Nothing to save until a field differs from the activity.
+                  onPressed: !_hasChanges()
+                      ? null
+                      : () {
+                          // Both can be cleared in the pickers above, but an
+                          // activity needs them.
+                          setState(() {
+                            activityTypeError = selectedActivity == null
+                                ? 'Activity Type cannot be empty'
+                                : null;
+                            assigneeError = selectedAssignee == null
+                                ? 'Assignee cannot be empty'
+                                : null;
+                          });
+                          if (activityTypeError != null ||
+                              assigneeError != null) {
+                            return;
+                          }
+                          widget.onSave({
+                            "summary": summaryController.text,
+                            "note": noteController.text,
+                            "date_deadline": selectedDate,
+                            "activity_type_id": selectedActivity?.id,
+                            "activity_type_name": selectedActivity?.name,
+                            "user_id": selectedAssignee?.id,
+                            "user_name": selectedAssignee?.name,
+                          });
+                          Navigator.pop(context);
+                        },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppStyle.primaryColor,
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor:
+                        AppTheme.disabledButtonFillFor(isDark),
+                    disabledForegroundColor: AppTheme.disabledButtonText,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(

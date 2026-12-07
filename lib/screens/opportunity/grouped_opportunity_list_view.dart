@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:mobo_crm/global_methods/widgets/group_by_dropdown.dart';
 import 'package:mobo_crm/global_methods/widgets/shimmer/custom_shimmer.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
+import 'package:mobo_crm/global_methods/widgets/no_results_empty_state.dart';
 import 'package:mobo_crm/screens/opportunity/opportunity_views.dart';
 import 'package:mobo_crm/screens/lead/new_lead_form.dart';
-import 'package:mobo_crm/utils/globals.dart';
 import 'package:provider/provider.dart';
-import 'package:shimmer/shimmer.dart';
 
 import '../../initilisation.dart';
 import '../../utils/app_theme.dart';
@@ -55,33 +54,9 @@ class GroupedOpportunityListView extends StatefulWidget {
       _GroupedOpportunityListViewState();
 }
 
+/// State for [GroupedOpportunityListView]; builds the grouped list from `OpportunityDataProvider` or falls back to the flat list when no grouping is selected.
 class _GroupedOpportunityListViewState
     extends State<GroupedOpportunityListView> {
-  /// Builds the top bar showing:
-  /// - Active filters count
-  /// - Current group-by selection
-  /// - Loading indicator
-
-  void _goToPreviousPage(
-      OpportunityDataProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToPreviousPage(
-      context: context,
-      isOpportunity: true,
-      isLead: false,
-      searchText: provider.searchController.text,
-    );
-  }
-
-  void _goToNextPage(
-      OpportunityDataProvider provider, OdooClientManager odooInitProvider) {
-    provider.goToNextPage(
-      context: context,
-      isOpportunity: true,
-      isLead: false,
-      searchText: provider.searchController.text,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Consumer2<OpportunityDataProvider, OdooClientManager>(
@@ -99,131 +74,114 @@ class _GroupedOpportunityListViewState
           return const _GroupedOpportunityShimmer();
         }
 
+        final onRefresh = widget.onRefresh ??
+            () async {
+              await provider.getOpportunities(
+                isPipeline: widget.isPipeline,
+                pipelinefilters: true,
+                context: context,
+                isOpportunity: true,
+                isLead: false,
+              );
+            };
+
+        final Widget body;
         if (provider.groupedOpportunities.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.search_off,
-                  size: 64,
-                  color: isDark ? Colors.grey[600] : Colors.grey[400],
+          body = ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              NoResultsEmptyState(
+                emptyTitle: 'No Opportunities Found',
+                showClearFilters:
+                    opportunityFiltersNarrowList(context, provider),
+                onClearFilters: () => clearOpportunityFilters(context),
+              ),
+            ],
+          );
+        } else {
+          final sortedGroupKeys = provider.getSortedGroupKeys();
+          body = ListView.builder(
+            padding: AppSpacing.listPadding,
+            itemCount: sortedGroupKeys.length,
+            itemBuilder: (context, index) {
+              final groupKey = sortedGroupKeys[index];
+              final groupOpportunities =
+                  provider.groupedOpportunities[groupKey]!;
+              final isExpanded = provider.groupExpansionState[groupKey] ?? true;
+              final totalRevenue =
+                  provider.getGroupTotalRevenue(groupOpportunities);
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: AppSpacing.cardGap),
+                decoration: BoxDecoration(
+                  // grey[900] rather than the card's grey[850], so the cards
+                  // nested inside stay visible in dark mode.
+                  color: isDark ? Colors.grey[900] : Colors.white,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  boxShadow: [
+                    BoxShadow(
+                      blurRadius: 16,
+                      spreadRadius: 2,
+                      offset: const Offset(0, 6),
+                      color: Colors.black.withValues(alpha: 0.08),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'No opportunities found',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                    fontWeight: FontWeight.w500,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  child: Column(
+                    children: [
+                      GroupByHeader(
+                        isQuotation: false,
+                        isLead: false,
+                        groupName: groupKey,
+                        itemCount: groupOpportunities.length,
+                        totalRevenue: totalRevenue > 0 ? totalRevenue : null,
+                        currencySymbol:
+                            _getCurrencySymbol(provider, groupOpportunities),
+                        isExpanded: isExpanded,
+                        onToggle: () => provider.toggleGroupExpansion(groupKey),
+                        groupByOption: provider.currentGroupBy,
+                        wrapInContainer: false,
+                      ),
+                      if (isExpanded) ...[
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: isDark ? Colors.grey[700] : Colors.grey[200],
+                        ),
+                        Padding(
+                          // Each card carries an 8px bottom margin, so the
+                          // bottom inset is 8 to match the 16 above.
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                          child: Column(
+                            children: [
+                              for (var i = 0;
+                                  i < groupOpportunities.length;
+                                  i++)
+                                OpportunityListItem(
+                                  opportunity: groupOpportunities[i],
+                                  index: i,
+                                  provider: provider,
+                                  isGrouped: true,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-              ],
-            ),
+              );
+            },
           );
         }
 
-        final sortedGroupKeys = provider.getSortedGroupKeys();
-
         return RefreshIndicator(
           color: Theme.of(context).primaryColor,
-          backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-          onRefresh: widget.onRefresh ??
-              () async {
-                await provider.getOpportunities(
-                  isPipeline: widget.isPipeline,
-                  pipelinefilters: true,
-                  context: context,
-                  isOpportunity: true,
-                  isLead: false,
-                );
-              },
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  itemCount: sortedGroupKeys.length,
-                  itemBuilder: (context, index) {
-                    final groupKey = sortedGroupKeys[index];
-                    final groupOpportunities =
-                        provider.groupedOpportunities[groupKey]!;
-                    final isExpanded =
-                        provider.groupExpansionState[groupKey] ?? true;
-                    final totalRevenue =
-                        provider.getGroupTotalRevenue(groupOpportunities);
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: isDark ? Colors.grey[850] : Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            blurRadius: 16,
-                            spreadRadius: 2,
-                            offset: const Offset(0, 6),
-                            color: Colors.black.withOpacity(0.08),
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Column(
-                          children: [
-                            GroupByHeader(
-                              isQuotation: false,
-                              isLead: false,
-                              groupName: groupKey,
-                              itemCount: groupOpportunities.length,
-                              totalRevenue: totalRevenue > 0 ? totalRevenue : null,
-                              currencySymbol: _getCurrencySymbol(
-                                  provider, groupOpportunities),
-                              isExpanded: isExpanded,
-                              onToggle: () =>
-                                  provider.toggleGroupExpansion(groupKey),
-                              groupByOption: provider.currentGroupBy,
-                              wrapInContainer: false,
-                            ),
-                            if (isExpanded) ...[
-                              Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: isDark ? Colors.grey[700] : Colors.grey[200],
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: Column(
-                                  children: groupOpportunities
-                                      .asMap()
-                                      .entries
-                                      .map((entry) {
-                                    final opportunityIndex = entry.key;
-                                    final opportunity = entry.value;
-
-                                    return Column(
-                                      children: [
-                                        OpportunityListItem(
-                                          opportunity: opportunity,
-                                          index: opportunityIndex,
-                                          provider: provider,
-                                          isGrouped: true,
-                                        ),
-                                      ],
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+          backgroundColor: isDark ? AppTheme.darkSurface : Colors.white,
+          onRefresh: onRefresh,
+          child: body,
         );
       },
     );
@@ -315,21 +273,12 @@ class OpportunityListItem extends StatelessWidget {
             : const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
           color: isDark ? Colors.grey[850] : Colors.white,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           border: Border.all(
             color: isDark ? Colors.grey[700]! : Colors.grey[200]!,
             width: 0.5,
           ),
-          boxShadow: isGrouped
-              ? null
-              : [
-                  BoxShadow(
-                    color: const Color(0xFF000000).withOpacity(0.05),
-                    offset: const Offset(0, 6),
-                    blurRadius: 16,
-                    spreadRadius: 2,
-                  ),
-                ],
+          boxShadow: isGrouped ? null : AppShadows.card,
         ),
         child: Padding(
           padding:
@@ -351,9 +300,7 @@ class OpportunityListItem extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
-                            color: isDark
-                                ? Colors.white
-                                : AppStyle.primaryColor,
+                            color: AppTheme.primaryColor,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -395,8 +342,8 @@ class OpportunityListItem extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color:
-                            _getProbabilityColor(probability).withOpacity(0.1),
+                        color: _getProbabilityColor(probability)
+                            .withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
@@ -444,11 +391,13 @@ class OpportunityListItem extends StatelessWidget {
     );
   }
 
+  /// Builds the status badge for [stageName], coloured by `StatusColors.getStageColor`.
   Widget _buildStageBadge(String stageName, bool isDark) {
     final stageColor = StatusColors.getStageColor(stageName);
     return StatusColors.buildStatusBadge(stageName, stageColor, isDark: isDark);
   }
 
+  /// Formats [revenue] compactly: `1.2M` from a million, `3.4K` from a thousand, otherwise a whole number.
   String _formatRevenue(double revenue) {
     if (revenue >= 1000000) {
       return '${(revenue / 1000000).toStringAsFixed(1)}M';
@@ -459,11 +408,12 @@ class OpportunityListItem extends StatelessWidget {
     }
   }
 
+  /// Returns the colour for a win [probability] percentage: green from 75, orange from 50, red from 25, grey below.
   Color _getProbabilityColor(double probability) {
-    if (probability >= 75) return const Color(0xFF00A63E);
-    if (probability >= 50) return Colors.orange;
-    if (probability >= 25) return Colors.red;
-    return Colors.grey;
+    if (probability >= 75) return StatusColors.statusGreen;
+    if (probability >= 50) return StatusColors.statusOrange;
+    if (probability >= 25) return StatusColors.statusRed;
+    return StatusColors.statusGrey;
   }
 }
 
@@ -481,16 +431,16 @@ class _GroupedOpportunityShimmer extends StatelessWidget {
       itemCount: 3,
       itemBuilder: (context, index) {
         return Container(
-          margin: const EdgeInsets.only(bottom: 12),
+          margin: const EdgeInsets.only(bottom: AppSpacing.cardGap),
           decoration: BoxDecoration(
-            color: isDark ? Colors.grey[850] : Colors.white,
-            borderRadius: BorderRadius.circular(12),
+            color: isDark ? Colors.grey[900] : Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.md),
             boxShadow: [
               BoxShadow(
                 blurRadius: 16,
                 spreadRadius: 2,
                 offset: const Offset(0, 6),
-                color: Colors.black.withOpacity(0.08),
+                color: Colors.black.withValues(alpha: 0.08),
               ),
             ],
           ),
@@ -499,9 +449,7 @@ class _GroupedOpportunityShimmer extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
+                ThemedShimmer(
                   child: Row(
                     children: [
                       Container(

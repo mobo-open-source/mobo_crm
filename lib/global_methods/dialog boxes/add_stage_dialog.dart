@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/global_methods/widgets/forms/field_label.dart';
 import 'package:mobo_crm/screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:mobo_crm/utils/snackbar.dart';
@@ -6,7 +7,6 @@ import 'package:provider/provider.dart';
 
 import '../../Rating/review_service.dart';
 import '../../utils/app_theme.dart';
-import '../../utils/globals.dart';
 
 /// A modal dialog that allows the user to create a new CRM stage (pipeline stage)
 /// in the Odoo `crm.stage` model.
@@ -27,8 +27,11 @@ class AddStageDialog extends StatefulWidget {
   State<AddStageDialog> createState() => _AddStageDialogState();
 }
 
+/// State for [AddStageDialog]: holds the stage name input and the in-flight flag while the stage is created.
 class _AddStageDialogState extends State<AddStageDialog> {
+  /// Controller for the stage name field.
   final TextEditingController _stageNameController = TextEditingController();
+  /// Whether the create request is in flight; disables the button and shows its spinner.
   bool _isLoading = false;
 
   @override
@@ -37,6 +40,7 @@ class _AddStageDialogState extends State<AddStageDialog> {
     _stageNameController.addListener(_onTextChanged);
   }
 
+  /// Rebuilds the dialog so the Create button follows whether the name field is empty.
   void _onTextChanged() {
     setState(() {});
   }
@@ -82,22 +86,29 @@ class _AddStageDialogState extends State<AddStageDialog> {
       );
 
       if (success && mounted) {
-        CustomSnackbar.showSuccess(context,
-            'Stage "${_stageNameController.text.trim()}" created successfully!');
+        // Everything after the pop runs on the navigator's own context: this
+        // dialog's is gone by then. The board picks the new stage up by
+        // itself (createCrmStage refreshes the stages).
+        final navigator = Navigator.of(context);
+        if (!navigator.mounted) return;
+        final navigatorContext = navigator.context;
+        if (!navigatorContext.mounted) return;
+        final stageName = _stageNameController.text.trim();
+        navigator.pop();
+        CustomSnackbar.showSuccess(
+            navigatorContext, 'Stage "$stageName" created successfully!');
         await ReviewService().trackSignificantEvent();
-        final parentContext = Navigator.of(context).overlay!.context;
-
-        Navigator.of(context).pop();
-
         Future.delayed(const Duration(seconds: 3), () {
-          ReviewService().checkAndShowRating(parentContext);
+          if (navigatorContext.mounted) {
+            ReviewService().checkAndShowRating(navigatorContext);
+          }
         });
-        await opportunityProvider.getOpportunities(
-          context: context,
-          loading: true,
-        );
-
-        Navigator.of(context).pop();
+        if (navigatorContext.mounted) {
+          await opportunityProvider.getOpportunities(
+            context: navigatorContext,
+            loading: true,
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -115,146 +126,123 @@ class _AddStageDialogState extends State<AddStageDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return AlertDialog(
-      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+    final canCreate =
+        !_isLoading && _stageNameController.text.trim().isNotEmpty;
+
+    return Dialog(
+      backgroundColor: isDark ? AppTheme.darkSurface : Colors.white,
       elevation: 0,
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
-      titlePadding: EdgeInsets.zero,
-      title: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(16),
-            topRight: Radius.circular(16),
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.add_circle_outline,
-              color: AppStyle.primaryColor,
-              size: 24,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Add New Stage',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black,
-                ),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.close, color: Colors.grey, size: 24),
-              onPressed: () => Navigator.of(context).pop(),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-            ),
-          ],
-        ),
-      ),
-      content: SizedBox(
-        width: MediaQuery.of(context).size.width * 0.8,
+      child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const FieldLabel('Stage Name', isRequired: true),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _stageNameController,
-              enabled: !_isLoading,
-              cursorColor: AppTheme.primaryColor,
-              decoration: AppTheme.fieldDecoration(
-                isDark,
-                hintText: 'Enter stage name (e.g., "Qualified", "Proposal")',
-              ),
-              style: AppTheme.fieldValueStyle(isDark),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.grey[850] : const Color(0xFFFAFAFA),
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: Colors.blue[200]!),
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.info_outline,
-                    color: Colors.blue[600],
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'The new stage will be added right before the "Add Stage" button.',
+                      'Add New Stage',
                       style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.blue[700],
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.valueColor(isDark),
                       ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed:
+                        _isLoading ? null : () => Navigator.of(context).pop(),
+                    icon: Icon(
+                      HugeIcons.strokeRoundedCancel01,
+                      size: 20,
+                      color: AppTheme.valueColor(isDark),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 48,
-                    child: OutlinedButton(
-                      onPressed:
-                          _isLoading ? null : () => Navigator.of(context).pop(),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppStyle.primaryColor,
-                        side: const BorderSide(color: AppStyle.primaryColor, width: 1.5),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+            Divider(
+              height: 1,
+              color: isDark ? Colors.grey.shade700 : Colors.grey.shade200,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FieldLabel('Stage Name', isRequired: true),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _stageNameController,
+                    enabled: !_isLoading,
+                    autofocus: true,
+                    cursorColor: AppTheme.primaryColor,
+                    decoration: AppTheme.fieldDecoration(
+                      isDark,
+                      hintText: 'Enter stage name (e.g., "Qualified")',
+                    ),
+                    style: AppTheme.fieldValueStyle(isDark),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.grey[850] : const Color(0xFFFAFAFA),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(color: Colors.blue[200]!),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline,
+                          color: Colors.blue[600],
+                          size: 20,
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      child: Text(
-                        'Cancel',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w500,
-                          fontSize: 16,
-                          color: AppStyle.primaryColor,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'The new stage will be added right before the "Add Stage" button.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.blue[700],
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SizedBox(
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: (_isLoading || _stageNameController.text.trim().isEmpty) ? null : _createStage,
+                      onPressed: canCreate ? _createStage : null,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: (_isLoading || _stageNameController.text.trim().isEmpty)
-                            ? (isDark ? Colors.grey[700] : Colors.grey[300])
-                            : AppStyle.primaryColor,
-                        foregroundColor: (_isLoading || _stageNameController.text.trim().isEmpty)
-                            ? (isDark ? Colors.grey[400] : Colors.grey[500])
-                            : Colors.white,
+                        backgroundColor: AppTheme.primaryColor,
+                        foregroundColor: Colors.white,
+                        // Saving keeps the brand colour behind the spinner;
+                        // only an empty name greys the button out.
+                        disabledBackgroundColor: _isLoading
+                            ? AppTheme.primaryColor
+                            : AppTheme.disabledButtonFillFor(isDark),
+                        disabledForegroundColor: AppTheme.disabledButtonText,
                         elevation: 0,
+                        shadowColor: Colors.transparent,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(AppRadius.md),
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                       child: _isLoading
-                          ? SizedBox(
+                          ? const SizedBox(
                               width: 24,
                               height: 24,
                               child: CircularProgressIndicator(
@@ -262,7 +250,7 @@ class _AddStageDialogState extends State<AddStageDialog> {
                                 color: Colors.white,
                               ),
                             )
-                          : Text(
+                          : const Text(
                               'Create Stage',
                               style: TextStyle(
                                 fontSize: 16,
@@ -271,8 +259,8 @@ class _AddStageDialogState extends State<AddStageDialog> {
                             ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),

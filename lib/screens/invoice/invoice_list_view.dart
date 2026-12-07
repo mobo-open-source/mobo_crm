@@ -27,15 +27,19 @@ class InvoiceListScreen extends StatefulWidget {
   final List<int> invoiceIds;
   final OdooClient client;
 
-  const InvoiceListScreen({required this.invoiceIds, required this.client});
+  const InvoiceListScreen({super.key, required this.invoiceIds, required this.client});
 
   @override
-  _InvoiceListScreenState createState() => _InvoiceListScreenState();
+  State<InvoiceListScreen> createState() => _InvoiceListScreenState();
 }
 
+/// State for [InvoiceListScreen]: loads the invoices and their currency symbols and renders the list.
 class _InvoiceListScreenState extends State<InvoiceListScreen> {
+  /// `account.move` records for [InvoiceListScreen.invoiceIds].
   List<Map<String, dynamic>> invoices = [];
+  /// Whether the invoices are still being loaded.
   bool isLoading = true;
+  /// Currency symbols keyed by `res.currency` id, used to format each invoice's amounts.
   Map<int, String> currencyIdToSymbol = {};
 
   @override
@@ -412,40 +416,6 @@ class _InvoiceListScreenState extends State<InvoiceListScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  /// Builds a labeled detail column used inside invoice cards.
-  ///
-  /// Parameters:
-  /// - [label]: Field title (e.g., "Total")
-  /// - [value]: Display value
-  ///
-  /// Returns:
-  /// - Column widget with styled label and value
-  Widget _buildDetailColumn(String label, String value) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: isDark ? Colors.grey[400] : Colors.grey[600],
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : Colors.grey[800],
-          ),
-        ),
-      ],
     );
   }
 }

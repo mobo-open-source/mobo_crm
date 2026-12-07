@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_crm/global_methods/services/isar_caching_service.dart';
 import 'package:mobo_crm/global_methods/widgets/custom_filters.dart';
 import 'package:mobo_crm/global_methods/widgets/group_by_dropdown.dart';
@@ -25,18 +26,22 @@ import '../../../utils/snackbar.dart';
 /// grouping, pagination, and updating stages. Also provides utilities to
 /// calculate aggregated metrics like total revenue or probability.
 class OpportunityDataProvider extends ChangeNotifier {
+  /// Session service used for company-scoped writes (stage and activity updates).
   final CompanySessionService sessionService;
 
   OpportunityDataProvider({required this.sessionService});
 
+  /// The `crm.lead` opportunities currently loaded for the active filters and page, with Odoo `false` values mapped to null.
   List<Map<dynamic, dynamic>> opportunities = [];
-  String _lastSearchText = '';
 
   /// Id of the newest [getOpportunities] request; see the guard there.
   int _fetchSeq = 0;
+  /// Cleared by [resetAllFilters]; not read elsewhere.
   bool isSearching = false;
+  /// Whether a fetch that asked for a loading state is in progress; see [isBusy] for what lists should check.
   bool isLoading = false;
 
+  /// Backing field of [isSearchPending].
   bool _isSearchPending = false;
 
   /// True from the keystroke that starts a search until the matching fetch
@@ -60,12 +65,18 @@ class OpportunityDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether data was loaded from the Isar cache; not read elsewhere.
   bool isIsarDataLoaded = false;
+  /// Structured error of the last failed fetch when no cached data was available, or null.
   AppError? catchError;
+  /// Whether the last fetch failed and nothing could be shown; set a short delay after the failure.
   bool hasError = false;
+  /// Controller of the search field above the opportunity views.
   TextEditingController searchController = TextEditingController();
+  /// Index into [viewItems] of the view being shown.
   int selectedViewIndex = 0;
 
+  /// Entries of the view selector (`icon` and `label`); the order matches the view widgets of `OpportunityMainScreen`.
   List<Map<String, dynamic>> viewItems = [
     {
       'icon': Icons.view_kanban,
@@ -76,7 +87,7 @@ class OpportunityDataProvider extends ChangeNotifier {
       'label': 'List',
     },
     {
-      'icon': Icons.calendar_month,
+      'icon': HugeIcons.strokeRoundedCalendar03,
       'label': 'Calendar',
     },
     {
@@ -89,34 +100,55 @@ class OpportunityDataProvider extends ChangeNotifier {
     },
   ];
 
+  /// Switches to the view at [index] in [viewItems] and notifies listeners.
   void updateViewIndex(int index) {
     selectedViewIndex = index;
     notifyListeners();
   }
 
+  /// Per-stage totals of the loaded opportunities, one map per stage, plotted by the pipeline graph.
   List<Map<String, dynamic>> _stageOpportunityData = [];
 
+  /// The per-stage totals used by the pipeline graph; filled from the server or from the Isar cache.
   List<Map<String, dynamic>>? get stageOpportunityData => _stageOpportunityData;
 
+  /// Cleared by [resetAllFilters]; not read elsewhere.
   List<Map<String, dynamic>> selectedCRMTags = [];
+  /// Cleared by [resetAllFilters]; not read elsewhere.
   int? selectedPriority;
+  /// Selected chart type of the pipeline graph (0 or 1), changed through [pipelineIndexChange].
   int selectedindexpipeline = 0;
+  /// Page size used for `search_read` and for the page arithmetic.
   final int limit = 40;
+  /// Not updated by the current fetch logic; pagination relies on [hasNextPage].
   bool hasMoreData = true;
+  /// Zero-based record offset of the current page.
   int offset = 0;
+  /// Zero-based index of the current page.
   int _currentPage = 0;
+  /// Total number of records matching the current filters (`search_count`).
   int _totalCount = 0;
+  /// The full Odoo domain of the last [getOpportunities] call, re-run by [refreshOpportunities].
   List lastFilter = [];
+  /// Names of all `mail.activity.type` records, used by the activity and calendar views.
   List<String> activityNames = [];
+  /// The `crm.stage` records (`id`, `name`, `sequence`) in sequence order; also saved in preferences for offline use.
   List<Map<String, dynamic>> crmStages = [];
+  /// Backing field of [selectedFilters]; replaced rather than mutated.
   List<String> _selectedFilters = [];
 
+  /// Labels of the filters selected in the filter sheet, such as `Pipeline`.
   List<String> get selectedFilters => _selectedFilters;
+  /// Cleared by [resetAllFilters]; the screen keeps its own copy of this flag.
   bool filterWon = false;
+  /// Cleared by [resetAllFilters]; the screen keeps its own copy of this flag.
   bool filterLost = false;
+  /// Cleared by [resetAllFilters]; the screen keeps its own copy of this flag.
   bool filterOngoing = false;
+  /// Cleared by [resetAllFilters]; the screen keeps its own copy of this flag.
   bool filterCurrentMonth = false;
 
+  /// Whether the current user belongs to `base.group_system`; set by [canManageSkills].
   bool isAdmin = false;
 
   /// Resets all filters and search inputs.
@@ -180,27 +212,39 @@ class OpportunityDataProvider extends ChangeNotifier {
     "planned": const Color(0xFF43B75D),
   };
 
+  /// Currency symbol by `res.partner` id for the loaded opportunities; filled only when the `sale` module is installed.
   Map<int, String> partnerCurrencySymbolMap = {};
 
+  /// Read access to [partnerCurrencySymbolMap], used to show revenue in the customer's currency.
   Map<int, String> get partnerSymbolMap => partnerCurrencySymbolMap;
 
+  /// Backing field of [currentGroupBy].
   GroupByOption _currentGroupBy = GroupByOption.none;
+  /// Backing field of [groupedOpportunities]; keys are group labels, sorted alphabetically.
   Map<String, List<Map<dynamic, dynamic>>> _groupedOpportunities = {};
-  Map<String, bool> _groupExpansionState = {};
+  /// Whether each group, by label, is expanded; groups are expanded unless toggled.
+  final Map<String, bool> _groupExpansionState = {};
 
+  /// The active group-by option, [GroupByOption.none] when the list is flat.
   GroupByOption get currentGroupBy => _currentGroupBy;
 
+  /// The loaded [opportunities] split by [currentGroupBy]; empty when not grouped.
   Map<String, List<Map<dynamic, dynamic>>> get groupedOpportunities =>
       _groupedOpportunities;
 
+  /// Expanded state per group label, changed by [toggleGroupExpansion].
   Map<String, bool> get groupExpansionState => _groupExpansionState;
 
+  /// Zero-based index of the current page.
   int get currentPage => _currentPage;
 
+  /// Total number of records matching the current filters.
   int get totalCount => _totalCount;
 
+  /// Whether a page before the current one exists.
   bool get hasPreviousPage => _currentPage > 0;
 
+  /// Whether a page after the current one exists; always false while grouped, because grouped lists load every record.
   bool get hasNextPage {
     if (_currentGroupBy != GroupByOption.none) {
       return false;
@@ -208,13 +252,16 @@ class OpportunityDataProvider extends ChangeNotifier {
     return (offset + opportunities.length) < _totalCount;
   }
 
+  /// One-based index of the first record on the current page.
   int get startRecord => offset + 1;
 
+  /// One-based index of the last record on the current page, or 0 when nothing is loaded.
   int get endRecord {
     if (opportunities.isEmpty) return 0;
     return (offset + opportunities.length).clamp(0, _totalCount);
   }
 
+  /// Number of pages: records over [limit], or the number of groups over [limit] while grouped.
   int get totalPages {
     if (_currentGroupBy != GroupByOption.none) {
       return (_groupedOpportunities.keys.length / limit).ceil();
@@ -222,6 +269,7 @@ class OpportunityDataProvider extends ChangeNotifier {
     return (_totalCount / limit).ceil();
   }
 
+  /// One-based number of the current page.
   int get currentPageNumber => _currentPage + 1;
 
   /// Sets the grouping option and applies grouping.
@@ -238,6 +286,7 @@ class OpportunityDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Writes `priority` of the `crm.lead` [leadId] to [newPriority] and updates the loaded record; errors are swallowed.
   Future<void> updatePriority({
     required int leadId,
     required int newPriority,
@@ -280,7 +329,9 @@ class OpportunityDataProvider extends ChangeNotifier {
     _stageOpportunityData.clear();
     _currentPage = 0;
     _totalCount = 0;
-    _selectedFilters.clear();
+    // A new list rather than clear(): setSelectedFilters stores an
+    // unmodifiable one.
+    _selectedFilters = [];
     searchController.clear();
     isLoading = false;
     hasError = false;
@@ -289,7 +340,6 @@ class OpportunityDataProvider extends ChangeNotifier {
     // refreshOpportunities re-runs this domain, so the previous account's
     // filters would otherwise come back on the first refresh.
     lastFilter = [];
-    _lastSearchText = '';
     resetAllFilters();
     resetPagination();
 
@@ -303,7 +353,7 @@ class OpportunityDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Initializes opportunity list.
+  /// Fetches the opportunities without pagination, as the Kanban and graph views need every record.
   Future<void> initializeopportunitylist(
       BuildContext context, bool isCrm) async {
     await getOpportunities(
@@ -344,7 +394,15 @@ class OpportunityDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fetches opportunities from Odoo with filters, pagination, and caching.
+  /// Fetches `crm.lead` opportunities from Odoo for the given filters and loads related data.
+  ///
+  /// Builds the domain from the filter flags, [customFilter], [salespersinId] and
+  /// [searchText], counts the matches, reads the current page (or every record
+  /// when grouped or [disablePagination]) and refreshes [activityNames],
+  /// [crmStages], the currency symbols and the per-stage graph totals. Results are
+  /// cached in Isar, except for searches. Only the newest call may apply its
+  /// result. When the request fails the cached copy is used; returns false when
+  /// nothing could be loaded or the call was superseded.
   Future<bool> getOpportunities({
     bool fromScroll = false,
     bool isPop = false,
@@ -384,7 +442,6 @@ class OpportunityDataProvider extends ChangeNotifier {
     hasError = false;
     catchError = null;
 
-    _lastSearchText = searchText;
     // Search and clear can overlap; only the newest request may apply its
     // result, or a slow earlier search lands over the cleared list.
     final int fetchSeq = ++_fetchSeq;
@@ -898,7 +955,9 @@ class OpportunityDataProvider extends ChangeNotifier {
     }
   }
 
-  /// Checks whether the current user has admin permissions.
+  /// Checks whether the current user belongs to `base.group_system` and stores it in [isAdmin].
+  ///
+  /// A failed lookup leaves the flag unchanged.
   Future<void> canManageSkills() async {
     final prefs = await SharedPreferences.getInstance();
     final int userId = prefs.getInt('userId') ?? 0;
@@ -935,10 +994,12 @@ class OpportunityDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Delete opportunity.
+  /// Deletes the `crm.lead` with [id] on the server and removes it from [opportunities].
+  ///
+  /// Errors are swallowed and leave the list unchanged.
   Future<void> deleteOpportunity(int id) async {
     try {
-      final aa = await CompanySessionManager.callKwWithCompany({
+      await CompanySessionManager.callKwWithCompany({
         'model': 'crm.lead',
         'method': 'unlink',
         'args': [
@@ -953,7 +1014,7 @@ class OpportunityDataProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Fetches opportunity graph data from Isar cache.
+  /// Fills [stageOpportunityData] from the cached per-stage graph rows in Isar.
   Future<void> getGraphDataFromIsar() async {
     final cachedGraphItems = await IsarService.getCachedOpportunitiesGraph();
 
@@ -973,7 +1034,9 @@ class OpportunityDataProvider extends ChangeNotifier {
     }).toList();
   }
 
-  /// Fetches opportunity data from Isar cache.
+  /// Loads the opportunities, activity type names, stages and graph data from the Isar cache.
+  ///
+  /// Returns true when at least one cached opportunity was found.
   Future<bool> getOpportunityDataFromIsar() async {
     final cachedItems = await IsarService.getCachedOpportunitiesCache();
 
@@ -1219,7 +1282,7 @@ class OpportunityDataProvider extends ChangeNotifier {
     return keys;
   }
 
-  /// Maps opportunity images to null placeholder (for caching/display).
+  /// Sets `user_image` to null on every record in [opportunityDetails] and returns them as maps.
   List<Map<dynamic, dynamic>> mapOpportunitiesimagesnull(
       List<dynamic> opportunityDetails) {
     List<Map<dynamic, dynamic>> updatedOpportunities = [];
@@ -1322,7 +1385,7 @@ class OpportunityDataProvider extends ChangeNotifier {
         nextSequence = (existingStages[0]['sequence'] ?? 0) + 10;
       }
 
-      final result = await sessionService.callKwWithCompany({
+      await sessionService.callKwWithCompany({
         'model': 'crm.stage',
         'method': 'create',
         'args': [
@@ -1334,12 +1397,10 @@ class OpportunityDataProvider extends ChangeNotifier {
         'kwargs': {},
       });
 
-      if (result != null) {
+      if (context.mounted) {
         await _refreshStages(context);
-        return true;
       }
-
-      return false;
+      return true;
     } catch (e) {
       if (context.mounted) {
         CustomSnackbar.showError(context, 'Failed to create stage: $e');
@@ -1409,7 +1470,9 @@ class OpportunityDataProvider extends ChangeNotifier {
         'kwargs': {},
       });
 
-      await _refreshStages(context);
+      if (context.mounted) {
+        await _refreshStages(context);
+      }
       return true;
     } catch (e) {
       if (context.mounted) {
@@ -1463,7 +1526,7 @@ class OpportunityDataProvider extends ChangeNotifier {
       ],
       'kwargs': {},
     });
-    return result as int;
+    return result;
   }
 
   /// Deletes a CRM stage if it contains no opportunities.
@@ -1492,7 +1555,9 @@ class OpportunityDataProvider extends ChangeNotifier {
         'kwargs': {},
       });
 
-      await _refreshStages(context);
+      if (context.mounted) {
+        await _refreshStages(context);
+      }
       return true;
     } catch (e) {
       if (context.mounted) {
@@ -1506,7 +1571,9 @@ class OpportunityDataProvider extends ChangeNotifier {
   /// Mirrors the Odoo web Kanban, which hides those controls for users
   /// without the matching rights on crm.stage (e.g. Sales / User).
   bool canCreateStage = false;
+  /// Whether the user may rename or reorder pipeline stages.
   bool canEditStage = false;
+  /// Whether the user may delete pipeline stages.
   bool canDeleteStage = false;
 
   /// Loads [canCreateStage], [canEditStage] and [canDeleteStage].
@@ -1522,6 +1589,7 @@ class OpportunityDataProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Returns whether the user has the access right [operation] (`create`, `write` or `unlink`) on `crm.stage`; false when it cannot be determined.
   Future<bool> _hasStageAccess(String operation) async {
     // 18+ offer `has_access`, called on an empty recordset (the dispatcher
     // takes args[0] as the ids); up to 17 it's `check_access_rights`.

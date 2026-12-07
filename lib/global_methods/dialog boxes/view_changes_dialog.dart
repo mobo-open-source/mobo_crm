@@ -43,9 +43,13 @@ class ViewSelectorDropdown extends StatefulWidget {
   State<ViewSelectorDropdown> createState() => _ViewSelectorDropdownState();
 }
 
+/// State for [ViewSelectorDropdown]: tracks the selected item and the overlay entry of the open menu.
 class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
+  /// Index of the selected item in [ViewSelectorDropdown.items].
   late int selectedIndex;
+  /// The open dropdown menu, or null while it is closed.
   OverlayEntry? _overlayEntry;
+  /// Key attached to the button so the menu can be positioned beneath it.
   final GlobalKey _buttonKey = GlobalKey();
 
   @override
@@ -109,11 +113,13 @@ class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
                                 item['assetUrl'],
                                 width: 24,
                                 height: 24,
-                                color: isSelected
-                                    ? Colors.blue
-                                    : (isDark
-                                        ? Colors.white70
-                                        : Colors.black54),
+                                colorFilter: ColorFilter.mode(
+                                    isSelected
+                                        ? Colors.blue
+                                        : (isDark
+                                            ? Colors.white70
+                                            : Colors.black54),
+                                    BlendMode.srcIn),
                               )
                             : Icon(
                                 item['icon'],
@@ -191,7 +197,8 @@ class _ViewSelectorDropdownState extends State<ViewSelectorDropdown> {
                 ? SvgPicture.asset(widget.items[selectedIndex]['assetUrl'],
                     width: 24,
                     height: 24,
-                    color: Theme.of(context).primaryColor)
+                    colorFilter: ColorFilter.mode(
+                        Theme.of(context).primaryColor, BlendMode.srcIn))
                 : Icon(
                     widget.items[selectedIndex]['icon'],
                     size: 24,

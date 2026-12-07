@@ -8,7 +8,7 @@ import 'package:shimmer/shimmer.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
 
-/// Shape variants for the profile image container
+/// Outline variants for [ProfileImage]: a circle, a rounded square or a plain square.
 enum ProfileImageShape { circle, rounded, square }
 
 /// A reusable profile avatar widget that loads user image from Odoo server
@@ -16,7 +16,7 @@ enum ProfileImageShape { circle, rounded, square }
 /// and optional tap gesture.
 ///
 /// Features:
-///   - Automatic fetch from Odoo `/web/image/res.users/{userId}/image_1920`
+///   - Automatic fetch of the logged-in user's `/web/image/res.users/{userId}/image_1920`
 ///   - Session cookie authentication via `OdooClientManager`
 ///   - Supports direct base64 image input (`isByte: true`)
 ///   - Different shapes: circle (default), rounded square, full square
@@ -26,13 +26,28 @@ enum ProfileImageShape { circle, rounded, square }
 ///
 /// Typical use: app bar avatar, user profile header, comment authors, list items.
 class ProfileImage extends StatefulWidget {
+  /// Width and height of the avatar in logical pixels.
   final double size;
+
+  /// Outline of the avatar: circle, rounded square (radius 12) or square.
   final ProfileImageShape shape;
+
+  /// Optional border drawn around the avatar.
   final BoxBorder? border;
+
+  /// Called when the avatar is tapped; null makes it non-interactive.
   final VoidCallback? onTap;
+
+  /// Base colour of the loading shimmer; defaults to light grey.
   final Color? shimmerBaseColor;
+
+  /// Highlight colour of the loading shimmer; defaults to a lighter grey.
   final Color? shimmerHighlightColor;
+
+  /// Whether to load the image into memory instead of via the network: from [base64Image] if given, otherwise from the logged-in user's `image_1920`.
   final bool isByte;
+
+  /// Base64-encoded image bytes used when [isByte] is true; null or empty shows the placeholder.
   final String? base64Image;
 
   const ProfileImage({
@@ -51,8 +66,12 @@ class ProfileImage extends StatefulWidget {
   State<ProfileImage> createState() => _ProfileImageState();
 }
 
+/// State for [ProfileImage]: holds the decoded image and loading flag for the in-memory modes.
 class _ProfileImageState extends State<ProfileImage> {
+  /// The decoded image once loaded in byte mode; null until then or on failure.
   MemoryImage? memoryImage;
+
+  /// Whether the in-memory image is still being loaded (shows the shimmer).
   bool loading = false;
 
   @override
@@ -67,7 +86,7 @@ class _ProfileImageState extends State<ProfileImage> {
     }
   }
 
-  /// Decodes base64 string into `MemoryImage`
+  /// Decodes [ProfileImage.base64Image] into a [MemoryImage]; a missing or invalid string leaves the placeholder.
   void _loadImageFromBase64() {
     try {
       if (widget.base64Image != null && widget.base64Image!.isNotEmpty) {
@@ -90,7 +109,7 @@ class _ProfileImageState extends State<ProfileImage> {
     }
   }
 
-  /// Fetches user profile image (image_1920) from Odoo server
+  /// Reads `image_1920` of the logged-in `res.users` record and decodes it; failures are ignored and leave the placeholder.
   Future<void> _loadImageFromOdoo() async {
     if (mounted) {
       setState(() => loading = true);
@@ -128,7 +147,7 @@ class _ProfileImageState extends State<ProfileImage> {
               loading = false;
             });
           }
-        } else {}
+        }
       }
     } catch (_) {
     } finally {
@@ -209,7 +228,7 @@ class _ProfileImageState extends State<ProfileImage> {
     );
   }
 
-  /// Applies shape (circle, rounded, square) and border to the child image
+  /// Clips [child] to the configured [ProfileImage.shape] and draws the border.
   Widget _buildShape({required Widget child}) {
     switch (widget.shape) {
       case ProfileImageShape.rounded:
@@ -243,7 +262,7 @@ class _ProfileImageState extends State<ProfileImage> {
     }
   }
 
-  /// Shimmer placeholder during loading
+  /// Builds the shimmer placeholder shown while the image loads.
   Widget _buildShimmer() {
     return Shimmer.fromColors(
       baseColor: widget.shimmerBaseColor ?? Colors.grey[300]!,
@@ -264,7 +283,7 @@ class _ProfileImageState extends State<ProfileImage> {
     );
   }
 
-  /// Fallback widget when image fails to load or is unavailable
+  /// Builds the grey person-icon fallback for a failed or missing image.
   Widget _buildError() {
     return Container(
       width: widget.size,
