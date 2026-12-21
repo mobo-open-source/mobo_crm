@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobo_crm/global_methods/services/crm_lead_voice_creation.dart';
@@ -6,7 +8,7 @@ import 'package:mobo_crm/global_methods/services/network_checker.dart';
 import 'package:mobo_crm/global_methods/services/siri_intent_service.dart';
 import 'package:mobo_crm/screens/myActivities/activities_main/activity_main_provider.dart';
 import 'package:mobo_crm/screens/discuss/providers/discuss_provider.dart';
-import 'package:mobo_crm/screens/lead/providers/activity_create_provider.dart'; 
+import 'package:mobo_crm/screens/lead/providers/activity_create_provider.dart';
 import 'package:mobo_crm/auth/auth.dart';
 import 'package:mobo_crm/screens/customers/provider/customer_data_provider.dart';
 import 'package:mobo_crm/screens/customers/customers_main_screen.dart';
@@ -38,9 +40,12 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/company/providers/company_provider.dart';
 import 'core/company/services/company_session_service_impl.dart';
+import 'core/company/session/company_session_manager.dart';
 import 'core/navigation/global_keys.dart';
 import 'core/providers/theme_provider.dart';
 import 'core/security/first_launch_guard.dart';
+import 'services/device_user_agent.dart';
+import 'services/session_sign_out.dart';
 
 /// Global navigator key used for programmatic navigation across the app
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -52,6 +57,8 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 /// sets up Siri shortcuts (if applicable), and runs the app with multiple providers.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Before the first request, so Odoo's Devices list names this phone.
+  await DeviceUserAgent.init();
 
   final previousOnError = FlutterError.onError;
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -121,10 +128,10 @@ void main() async {
                 sessionService: CompanySessionServiceImpl())),
         ChangeNotifierProvider(create: (context) => ActivityCreateProvider()),
         ChangeNotifierProvider(create: (context) => DiscussProvider()),
-          ChangeNotifierProvider(create: (context) => MailDataProvider()),
-          ChangeNotifierProvider(create: (context) => StageProvider()),
-          ChangeNotifierProvider(
-              create: (context) => ProfileConfigurationProvider()),
+        ChangeNotifierProvider(create: (context) => MailDataProvider()),
+        ChangeNotifierProvider(create: (context) => StageProvider()),
+        ChangeNotifierProvider(
+            create: (context) => ProfileConfigurationProvider()),
       ],
       child: RestartApp(
         child: MyApp(
@@ -139,11 +146,90 @@ void main() async {
 ///
 /// Configures the [MaterialApp] with theme support (light/dark),
 /// named routes, global keys, and network status initialization.
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   /// Login flag read from SharedPreferences at startup; currently not used when building the app.
   final bool isLoggedIn;
 
   const MyApp({super.key, required this.isLoggedIn});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+/// State of [MyApp]: signs out once the server ends the session, and checks
+/// the session again when the app returns to the foreground.
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  /// Whether the app went to the background since the last session check.
+  bool _wasBackgrounded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    CompanySessionManager.onSessionEnded = _onSessionEnded;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (CompanySessionManager.onSessionEnded == _onSessionEnded) {
+      CompanySessionManager.onSessionEnded = null;
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _wasBackgrounded = true;
+    if (state == AppLifecycleState.resumed && _wasBackgrounded) {
+      _wasBackgrounded = false;
+      // The session may have been ended in Odoo while the app was away
+      // (Preferences → Devices → Log out); land on the server screen now
+      // rather than at the next refresh.
+      unawaited(CompanySessionManager.verifySession());
+    }
+  }
+
+  /// The server ended the session (Odoo's Preferences → Devices → Log out, a
+  /// password change, `db_name` moving to another database): sign out of
+  /// that account and open the server screen with the reason.
+  ///
+  /// The same steps as the Logout dialog, except the server-side end (the
+  /// server already did it) and the other saved accounts, which stay.
+  Future<void> _onSessionEnded() async {
+    await SessionSignOut.signOut(
+      keepOtherAccounts: true,
+      endServerSession: false,
+    );
+    final context = navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      // These providers live above the navigator, so they would hand the
+      // next account this one's filters and lists unless reset.
+      final clientManager =
+          Provider.of<OdooClientManager>(context, listen: false);
+      final resets = <void Function()>[
+        Provider.of<OpportunityDataProvider>(context, listen: false).clearAll,
+        Provider.of<LeadDataProvider>(context, listen: false).clearAll,
+        Provider.of<CustomerDataProvider>(context, listen: false).clearAll,
+        Provider.of<QuotationViewProvider>(context, listen: false).clearAllData,
+        Provider.of<DiscussProvider>(context, listen: false).clearAll,
+      ];
+      for (final reset in resets) {
+        try {
+          reset();
+        } catch (_) {}
+      }
+      await clientManager.clearAll();
+    }
+    navigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (_) => const ServerSetupScreen(
+          initialError: SessionEndedException.userMessage,
+        ),
+      ),
+      (_) => false,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -3,9 +3,11 @@ import 'package:mobo_crm/services/storage_service.dart';
 
 import '../core/company/services/company_session_service.dart';
 import '../core/company/session/company_session_manager.dart';
+import '../core/security/self_signed.dart';
 import '../global_methods/services/global_error_handler.dart';
 import 'app_install_check.dart';
 import 'database_expiry.dart';
+import 'odoo_server_database.dart';
 
 /// Represents possible login outcomes.
 enum LoginStatus {
@@ -43,8 +45,12 @@ class LoginResult {
   /// [LoginStatus.serverError] the caught error.
   final dynamic error;
 
+  /// The database the server picked and signed into, from
+  /// [LoginService.loginOnServerDatabase]; null otherwise.
+  final String? database;
+
   /// Creates a [LoginResult].
-  LoginResult(this.status, {this.error});
+  LoginResult(this.status, {this.error, this.database});
 }
 
 /// Handles user authentication and session persistence.
@@ -79,12 +85,16 @@ class LoginService {
   /// 3. Persist login state and account data
   /// 4. Validate required modules
   ///
+  /// With [existingSessionId], step 1 takes up that signed-in session instead
+  /// (see [loginOnServerDatabase]).
+  ///
   /// Returns a [LoginResult] indicating the outcome.
   Future<LoginResult> login({
     required String serverUrl,
     required String database,
     required String username,
     required String password,
+    String? existingSessionId,
   }) async {
     try {
       final success = await sessionService.loginAndSaveSession(
@@ -92,6 +102,7 @@ class LoginService {
         database: database,
         userLogin: username,
         password: password,
+        existingSessionId: existingSessionId,
       );
 
       if (!success) {
@@ -185,5 +196,46 @@ class LoginService {
 
       return LoginResult(LoginStatus.serverError, error: e);
     }
+  }
+
+  /// Signs in on the database [serverUrl] picks for itself (`list_db = False`
+  /// with `db_name` or a single-database `dbfilter`) through Odoo's login
+  /// form, then goes on as [login] does with that session rather than signing
+  /// in again by name, which would leave a second session in Odoo's Devices
+  /// list. The result names the database once the server has signed in.
+  ///
+  /// [LoginStatus.totpRequired] when the account needs its two-factor code
+  /// (the code page signs in by itself), [LoginStatus.serverError] when the
+  /// server refuses or cannot be reached.
+  Future<LoginResult> loginOnServerDatabase({
+    required String serverUrl,
+    required String username,
+    required String password,
+  }) async {
+    final ServerDatabaseSession signedIn;
+    try {
+      signedIn = await OdooServerDatabase.signInOnServerDatabase(
+        serverUrl: serverUrl,
+        login: username,
+        password: password,
+        client: ioClient,
+      );
+    } on ServerDatabaseTwoFactorRequired {
+      return LoginResult(LoginStatus.totpRequired);
+    } catch (e) {
+      return LoginResult(LoginStatus.serverError, error: e);
+    }
+    final result = await login(
+      serverUrl: serverUrl,
+      database: signedIn.database,
+      username: username,
+      password: password,
+      existingSessionId: signedIn.sessionId,
+    );
+    return LoginResult(
+      result.status,
+      error: result.error,
+      database: signedIn.database,
+    );
   }
 }

@@ -10,6 +10,7 @@ import 'package:mobo_crm/global_methods/views/global_pivot_view.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:mobo_crm/core/company/session/company_session_manager.dart';
+import 'package:mobo_crm/services/device_user_agent.dart';
 
 /// Main Activities dashboard screen.
 ///
@@ -832,6 +833,7 @@ class ActivityCard extends StatelessWidget {
                     ...CompanySessionManager.skipSessionRotationHeader,
                     "Cookie":
                         "session_id=${clientProvider.currentsession!.sessionId}",
+                    "User-Agent": DeviceUserAgent.value,
                   },
                   fit: BoxFit.cover,
                   placeholder: (context, url) => Shimmer.fromColors(

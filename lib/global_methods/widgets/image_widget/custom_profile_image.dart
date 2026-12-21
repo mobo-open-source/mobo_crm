@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../services/device_user_agent.dart';
 
 /// Outline variants for [ProfileImage]: a circle, a rounded square or a plain square.
 enum ProfileImageShape { circle, rounded, square }
@@ -204,6 +205,7 @@ class _ProfileImageState extends State<ProfileImage> {
             httpHeaders: {
               ...CompanySessionManager.skipSessionRotationHeader,
               "Cookie": "session_id=$sessionId",
+              "User-Agent": DeviceUserAgent.value,
             },
             width: widget.size,
             height: widget.size,

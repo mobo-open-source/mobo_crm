@@ -12,12 +12,16 @@ abstract class CompanySessionService {
   /// Authenticates the user with the given credentials and
   /// saves the session locally if successful.
   ///
+  /// With [existingSessionId], a session already signed in on the server
+  /// (Odoo's login form) is taken up instead of signing in again.
+  ///
   /// Returns `true` if login and session storage succeed, `false` otherwise.
   Future<bool> loginAndSaveSession({
     required String serverUrl,
     required String database,
     required String userLogin,
     required String password,
+    String? existingSessionId,
   });
 
   /// Retrieves the currently stored session.

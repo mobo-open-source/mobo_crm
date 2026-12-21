@@ -42,7 +42,7 @@ class StorageService {
     await prefs.setInt('companyId', session.companyId ?? 1);
     await prefs.setString('company_name', session.companyName ?? '');
     await prefs.setBool('isSystem', session.isSystem);
-    await prefs.setInt('version', session.version??0);
+    await prefs.setInt('version', session.version ?? 0);
     if (session.allowedCompanyIds.isNotEmpty) {
       await prefs.setStringList(
         'allowed_company_ids',
@@ -76,7 +76,7 @@ class StorageService {
     final accounts = await getAccounts();
 
     accounts.removeWhere((a) =>
-    a['userLogin'] == account['userLogin'] &&
+        a['userLogin'] == account['userLogin'] &&
         a['url'] == account['url'] &&
         a['database'] == account['database']);
 
@@ -94,6 +94,27 @@ class StorageService {
     accounts.add(account);
 
     await prefs.setString(_accountsKey, jsonEncode(accounts));
+  }
+
+  /// Replaces [oldSessionId] with [newSessionId] in the saved account on
+  /// [url] that holds it, after Odoo rotated that account's session.
+  ///
+  /// Does nothing when no saved account holds [oldSessionId].
+  Future<void> updateAccountSessionId({
+    required String url,
+    required String oldSessionId,
+    required String newSessionId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final accounts = await getAccounts();
+    var changed = false;
+    for (final account in accounts) {
+      if (account['url'] == url && account['sessionId'] == oldSessionId) {
+        account['sessionId'] = newSessionId;
+        changed = true;
+      }
+    }
+    if (changed) await prefs.setString(_accountsKey, jsonEncode(accounts));
   }
 
   /// Saves login state information to local storage.
@@ -145,14 +166,17 @@ class StorageService {
   Future<List<int>> getAllowedCompanyIdsForAccount(String userLogin) async {
     final accounts = await getAccounts();
     final account = accounts.firstWhere(
-          (a) => a['userLogin'] == userLogin,
+      (a) => a['userLogin'] == userLogin,
       orElse: () => <String, dynamic>{},
     );
 
     if (account.isEmpty) return [];
 
     final rawIds = account['allowed_company_ids'] as List<dynamic>? ?? [];
-    return rawIds.map((e) => int.tryParse(e.toString()) ?? 0).where((id) => id > 0).toList();
+    return rawIds
+        .map((e) => int.tryParse(e.toString()) ?? 0)
+        .where((id) => id > 0)
+        .toList();
   }
 
   /// Removes the saved session, login state and the whole account list from preferences.
@@ -199,7 +223,7 @@ class StorageService {
     final accounts = await getAccounts();
 
     accounts.removeWhere((a) =>
-    a['userLogin'] == userLogin &&
+        a['userLogin'] == userLogin &&
         a['userName'] == userName &&
         a['userId'] == userId &&
         a['url'] == url &&

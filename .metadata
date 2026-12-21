@@ -10,7 +10,7 @@ version:
 project_type: app
 
 # Tracks metadata for the flutter migrate command
-migration:
+migration: 
   platforms:
     - platform: root
       create_revision: 68415ad1d920f6fe5ec284f5c2febf7c4dd5b0b3

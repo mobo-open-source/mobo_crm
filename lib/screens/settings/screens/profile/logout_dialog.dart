@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../../core/security/secure_storage_service.dart';
-import '../../../../global_methods/services/isar_caching_service.dart';
 import '../../../../initilisation.dart';
-import '../../../../services/storage_service.dart';
+import '../../../../services/session_sign_out.dart';
 import '../../../../utils/globals.dart';
 import '../../../../utils/snackbar.dart';
 import '../../../customers/provider/customer_data_provider.dart';
@@ -73,9 +69,7 @@ class _LogoutDialogState extends State<LogoutDialog> {
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     foregroundColor: AppStyle.primaryColor,
-                    side: BorderSide(
-                      color: AppStyle.primaryColor, width: 1.5
-                    ),
+                    side: BorderSide(color: AppStyle.primaryColor, width: 1.5),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -138,10 +132,11 @@ class _LogoutDialogState extends State<LogoutDialog> {
   /// Handles the full logout process:
   ///
   /// 1. Shows a loading dialog with animation.
-  /// 2. Clears cached data using `IsarService`.
-  /// 3. Saves necessary preferences like `urlHistory`, `hasSeenGetStarted`, and biometric settings.
-  /// 4. Clears all providers for customers, leads, opportunities, and quotations.
-  /// 5. Navigates the user to the `ServerSetupScreen`.
+  /// 2. Signs out with [SessionSignOut.signOut]: clears cached data and the
+  ///    saved accounts, keeps `urlHistory`, `hasSeenGetStarted` and biometric
+  ///    settings, and ends the sessions on the server.
+  /// 3. Clears all providers for customers, leads, opportunities, and quotations.
+  /// 4. Navigates the user to the `ServerSetupScreen`.
   ///
   /// [context] - BuildContext used for showing dialogs and navigation.
   Future<void> _performLogout(BuildContext context) async {
@@ -226,31 +221,10 @@ class _LogoutDialogState extends State<LogoutDialog> {
 
     await Future.delayed(const Duration(seconds: 2));
 
-    await IsarService.clearAllData();
-
-    final prefs = await SharedPreferences.getInstance();
-    List<String> urlHistory = prefs.getStringList('urlHistory') ?? [];
-    bool isGetStarted = prefs.getBool('hasSeenGetStarted') ?? false;
-    bool biometricEnabled = prefs.getBool('biometricEnabled') ?? false;
-    await IsarService.clearAllData();
-
-    await StorageService().clearAllSessionData();
-    await SecureStorageService().deleteAllPasswords();
+    // Ends this account's session and those of the saved accounts it forgets
+    // on the server too, so none stays live in Odoo's Devices list.
+    await SessionSignOut.signOut();
     odooClient.clearAll();
-    await prefs.remove('loggedInAccounts');
-
-    // Wipe any Odoo "trusted device" cookie left over from the TOTP
-    // WebView, so a future login on this device isn't silently let
-    // through without asking for the 2FA code again.
-    try {
-      await CookieManager.instance().deleteAllCookies();
-    } catch (_) {}
-
-    await prefs.clear();
-
-    await prefs.setStringList('urlHistory', urlHistory);
-    await prefs.setBool('hasSeenGetStarted', isGetStarted);
-    await prefs.setBool('biometricEnabled', biometricEnabled);
 
     for (final reset in sessionResets) {
       try {

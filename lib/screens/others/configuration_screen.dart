@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -48,20 +49,28 @@ class ConfigurationScreen extends StatefulWidget {
 class _ConfigurationScreenState extends State<ConfigurationScreen> {
   /// `res.users` record of the signed-in user, as loaded for the profile card; null until loaded.
   Map<String, dynamic>? _userData;
+
   /// Decoded avatar image of the signed-in user, or null when there is none.
   Uint8List? _userAvatar;
+
   /// Whether the profile card is still loading.
   bool _isLoading = true;
+
   /// Whether an account switch is in progress; disables every account row.
   bool isAccountLoading = false;
+
   /// Key (see `_accountKey`) of the account being switched to, so only its row shows a spinner; null when idle.
   String? _switchingAccountKey;
+
   /// Storage service that holds the saved accounts and their sessions.
   late StorageService storageService;
+
   /// Server URL of the signed-in account, read from preferences.
   String? currentUrl;
+
   /// Database name of the signed-in account (`selectedDatabase` preference).
   String? currentDatabase;
+
   /// Odoo user id of the signed-in account; with [currentUrl] and [currentDatabase] it identifies the row to hide from the switch list.
   int? currentUserId;
 
@@ -245,7 +254,8 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
         'userId': userId,
         // saveAccount de-duplicates on userLogin + url + database, so the key
         // it was first stored under has to survive.
-        'userLogin': existing['userLogin'] ?? prefs.getString('userLogin') ?? '',
+        'userLogin':
+            existing['userLogin'] ?? prefs.getString('userLogin') ?? '',
         'userName': name.isNotEmpty ? name : existing['userName'],
         'url': url,
         'database': database,
@@ -316,6 +326,23 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     try {
       final clientManager =
           Provider.of<OdooClientManager>(context, listen: false);
+
+      // A saved session the server has ended is not replaced by a password
+      // sign-in (the user may have logged it out in Odoo on purpose): the
+      // switch stops here, before anything of the current account changes.
+      if (!await _savedSessionAlive(user)) {
+        if (!mounted) return;
+        setState(() {
+          isAccountLoading = false;
+          _switchingAccountKey = null;
+        });
+        CustomSnackbar.showError(
+          context,
+          'Could not sign in as ${user['userName'] ?? 'this account'} — its '
+          'saved session has expired. Please add the account again.',
+        );
+        return;
+      }
 
       await storageService.saveSession(SessionModel(
         sessionId: user['sessionId'],
@@ -444,8 +471,24 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     }
   }
 
+  /// Whether the server still holds [user]'s saved session. An unreachable
+  /// server says nothing about it, so the switch then goes on as before.
+  Future<bool> _savedSessionAlive(Map<String, dynamic> user) async {
+    try {
+      return await CompanySessionManager.isServerSessionAlive(
+        url: (user['url'] ?? '').toString(),
+        database: (user['database'] ?? '').toString(),
+        sessionId: (user['sessionId'] ?? '').toString(),
+        userId: _asInt(user['userId']),
+      );
+    } catch (_) {
+      return true;
+    }
+  }
+
   /// Removes a stored account after confirmation, deleting it from
-  /// [StorageService] and clearing its saved password from secure storage.
+  /// [StorageService], clearing its saved password from secure storage and
+  /// ending its session on the server.
   Future<void> _removeStoredAccount(Map<String, dynamic> user) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -532,6 +575,16 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
         url: user['url'] ?? '',
         database: user['database'] ?? '',
         username: user['userLogin'] ?? '',
+      );
+
+      // Nothing on the device could end its session once it is gone, so it
+      // is ended on the server now rather than left live in Odoo's Devices.
+      unawaited(
+        CompanySessionManager.endServerSession(
+          url: (user['url'] ?? '').toString(),
+          database: (user['database'] ?? '').toString(),
+          sessionId: (user['sessionId'] ?? '').toString(),
+        ),
       );
 
       if (!mounted) return;
@@ -752,8 +805,7 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
               subtitle: 'Messages and discussions',
               icon: HugeIcons.strokeRoundedMessage01,
               onTap: () {
-                Provider.of<DiscussProvider>(context, listen: false)
-                    .clearAll();
+                Provider.of<DiscussProvider>(context, listen: false).clearAll();
                 Navigator.push(
                   context,
                   SlidingPageTransitionRL(page: Discuss()),

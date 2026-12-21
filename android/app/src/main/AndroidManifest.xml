@@ -57,5 +57,11 @@
             <category android:name="android.intent.category.DEFAULT"/>
             <data android:mimeType="*/*"/>
         </intent>
+        <!-- Lets "Update Now" open the Play Store listing (url_launcher's
+             canLaunchUrl is false on Android 11+ without it). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
     </queries>
 </manifest>

@@ -27,6 +27,7 @@ import 'package:provider/provider.dart';
 import '../../../global_methods/dialog boxes/loading_dialog.dart';
 import '../../../utils/snackbar.dart';
 import 'package:mobo_crm/core/company/session/company_session_manager.dart';
+import 'package:mobo_crm/services/device_user_agent.dart';
 
 /// Formats a raw Odoo date/datetime string for read-only display, e.g. "Jan 15, 2026".
 String _formatDisplayDate(String? rawDate) {
@@ -576,6 +577,7 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                           ...CompanySessionManager.skipSessionRotationHeader,
                           "Cookie":
                               "session_id=${clientprovider.currentsession!.sessionId}",
+                          "User-Agent": DeviceUserAgent.value,
                         },
                         onSelectionChanged: (selected) {
                           setState(() {
@@ -614,6 +616,7 @@ class _MainContentWidgetState extends State<MainContentWidget> {
                                 ...CompanySessionManager.skipSessionRotationHeader,
                                 "Cookie":
                                     "session_id=${clientprovider.currentsession!.sessionId}",
+                                "User-Agent": DeviceUserAgent.value,
                               },
                           onSelectionChanged: (selected) {
                             if (selected != null) {

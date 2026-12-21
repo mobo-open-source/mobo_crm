@@ -19,6 +19,7 @@ import '../../initilisation.dart';
 import '../../services/app_install_check.dart';
 import '../../services/auth_service.dart';
 import '../../services/database_expiry.dart';
+import '../../services/odoo_server_database.dart';
 import '../../services/storage_service.dart';
 import '../../utils/globals.dart';
 import '../customers/provider/customer_data_provider.dart';
@@ -1067,11 +1068,30 @@ class _TotpPageState extends State<TotpPage> {
         return;
       }
 
+      // Empty when the server picks its own database (its list is hidden):
+      // the signed-in session tells which one it is.
+      var database = widget.database;
+      if (database.isEmpty) {
+        final sessionDb = (await AuthService()
+            .getSessionInfo(widget.serverUrl, sessionId!)
+            .timeout(_stepTimeout))['db'];
+        if (sessionDb is! String || sessionDb.isEmpty) {
+          _isSessionExtracted = false;
+          _loginSuccess = false;
+          _failFlow(
+            'Could not finish signing in. Please try again.',
+            mode: _RetryMode.retrySave,
+          );
+          return;
+        }
+        database = sessionDb;
+      }
+
       // Every step below talks to the server, and a stalled connection would
       // otherwise leave the user on the loading screen with no way forward.
       final success = await CompanySessionManager.loginAndSaveSession(
         serverUrl: widget.serverUrl,
-        database: widget.database,
+        database: database,
         userLogin: widget.username.trim(),
         password: widget.password.trim(),
         existingSessionId: sessionId,
@@ -1080,7 +1100,7 @@ class _TotpPageState extends State<TotpPage> {
       await _saveUrlHistory(
         protocol: widget.protocol,
         url: widget.serverUrl,
-        database: widget.database,
+        database: database,
         username: widget.username.trim(),
       );
 
@@ -1110,7 +1130,7 @@ class _TotpPageState extends State<TotpPage> {
         'companyName': session?.companyName,
         'isSystem': session?.isSystem,
         'url': widget.serverUrl,
-        'database': widget.database,
+        'database': database,
         'image': '',
       });
 
@@ -1119,7 +1139,7 @@ class _TotpPageState extends State<TotpPage> {
       await prefs.setString('sessionId', sessionId!);
       await prefs.setString('username', widget.username);
       await prefs.setString('url', widget.serverUrl);
-      await prefs.setString('database', widget.database);
+      await prefs.setString('database', database);
       await prefs.setBool('logoutAction', false);
       await prefs.setBool('isLoggedIn', true);
       await prefs.setString('lastUsername', widget.username.trim());
@@ -1131,11 +1151,11 @@ class _TotpPageState extends State<TotpPage> {
       await prefs.setBool('is2FAUser', true);
       await prefs.setString('totp_protocol', widget.protocol);
       await prefs.setString('totp_server_url', widget.serverUrl);
-      await prefs.setString('totp_database', widget.database);
+      await prefs.setString('totp_database', database);
       await prefs.setString('totp_username', widget.username);
       await SecureStorageService().savePassword(
         url: widget.serverUrl,
-        database: widget.database,
+        database: database,
         username: widget.username,
         password: widget.password,
       );
@@ -1151,7 +1171,7 @@ class _TotpPageState extends State<TotpPage> {
       if (isPortal) {
         List<String> urlHistory = prefs.getStringList('urlHistory') ?? [];
         bool isGetStarted = prefs.getBool('hasSeenGetStarted') ?? false;
-        await prefs.clear();
+        await OdooServerDatabase.clearPreferencesKeepingDatabases(prefs);
         await prefs.setStringList('urlHistory', urlHistory);
         await prefs.setBool('hasSeenGetStarted', isGetStarted);
         await CompanySessionManager.clearSessionCache();
@@ -1176,7 +1196,7 @@ class _TotpPageState extends State<TotpPage> {
       } on ModuleAccessDeniedException {
         List<String> urlHistory = prefs.getStringList('urlHistory') ?? [];
         bool isGetStarted = prefs.getBool('hasSeenGetStarted') ?? false;
-        await prefs.clear();
+        await OdooServerDatabase.clearPreferencesKeepingDatabases(prefs);
         await prefs.setStringList('urlHistory', urlHistory);
         await prefs.setBool('hasSeenGetStarted', isGetStarted);
         await CompanySessionManager.clearSessionCache();
@@ -1203,11 +1223,11 @@ class _TotpPageState extends State<TotpPage> {
           userName: session?.userName ?? '',
           userId: session?.userId ?? 0,
           url: widget.serverUrl,
-          database: widget.database,
+          database: database,
         );
         await SecureStorageService().deletePassword(
           url: widget.serverUrl,
-          database: widget.database,
+          database: database,
           username: widget.username,
         );
         await prefs.remove('sessionId');

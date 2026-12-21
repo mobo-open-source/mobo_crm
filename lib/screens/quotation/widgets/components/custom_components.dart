@@ -17,6 +17,7 @@ import 'package:provider/provider.dart';
 import '../../../../utils/globals.dart';
 import '../../../../utils/app_theme.dart';
 import 'package:mobo_crm/core/company/session/company_session_manager.dart';
+import 'package:mobo_crm/services/device_user_agent.dart';
 
 /// A simple section title widget with rounded corners.
 /// Typically used to label sections in forms or lists.
@@ -355,15 +356,13 @@ class QuotationKanbanTile extends StatelessWidget {
                                             "session_id=$sessionId",
                                         "Accept":
                                             "image/png, image/jpeg, image/gif, image/webp, */*",
-                                        "User-Agent":
-                                            "Mozilla/5.0 (compatible; OdooApp/1.0)",
+                                        "User-Agent": DeviceUserAgent.value,
                                         "Cache-Control": "no-cache",
                                       }
                                     : {
                                         "Accept":
                                             "image/png, image/jpeg, image/gif, image/webp, */*",
-                                        "User-Agent":
-                                            "Mozilla/5.0 (compatible; OdooApp/1.0)",
+                                        "User-Agent": DeviceUserAgent.value,
                                         "Cache-Control": "no-cache",
                                       },
                                 fit: BoxFit.cover,
@@ -395,7 +394,7 @@ class QuotationKanbanTile extends StatelessWidget {
                                               "Accept":
                                                   "image/png, image/jpeg, image/gif, image/webp, */*",
                                               "User-Agent":
-                                                  "Mozilla/5.0 (compatible; OdooApp/1.0)",
+                                                  DeviceUserAgent.value,
                                               "Cache-Control":
                                                   "no-cache",
                                             }
@@ -403,7 +402,7 @@ class QuotationKanbanTile extends StatelessWidget {
                                               "Accept":
                                                   "image/png, image/jpeg, image/gif, image/webp, */*",
                                               "User-Agent":
-                                                  "Mozilla/5.0 (compatible; OdooApp/1.0)",
+                                                  DeviceUserAgent.value,
                                               "Cache-Control":
                                                   "no-cache",
                                             },

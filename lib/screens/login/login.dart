@@ -21,6 +21,7 @@ import '../quotation/provider/quotation_view_provider.dart';
 import '../../services/app_install_check.dart';
 import '../../services/database_expiry.dart';
 import '../../services/login_service.dart';
+import '../../services/odoo_server_database.dart';
 import '../../services/storage_service.dart';
 import '../../utils/globals.dart';
 
@@ -51,12 +52,18 @@ class LoginPage extends StatefulWidget {
   /// URL scheme, `https://` or `http://`, found to work on the setup screen.
   final String? protocol;
 
+  /// Whether the server hides its database list (`list_db = False`) but picks
+  /// its own database; [database] is then empty and the name is learned at
+  /// sign-in.
+  final bool serverPicksDatabase;
+
   const LoginPage(
       {super.key,
       this.clearAll = false,
       this.serverUrl,
       this.database,
-      this.protocol});
+      this.protocol,
+      this.serverPicksDatabase = false});
 
   @override
   State<LoginPage> createState() => LoginPageState();
@@ -111,7 +118,8 @@ class LoginPageState extends State<LoginPage> {
     serverUrl = widget.serverUrl ?? '';
     database = widget.database ?? '';
 
-    if (serverUrl.isEmpty || database.isEmpty) {
+    if (serverUrl.isEmpty ||
+        (database.isEmpty && !widget.serverPicksDatabase)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         setState(() {
           _errorMessage =
@@ -516,16 +524,26 @@ class LoginPageState extends State<LoginPage> {
 
     setState(() => _isLoading = true);
 
-    final result = await LoginService(
-            storageService: StorageService(),
-            appInstallCheck: AppInstallCheck(),
-            sessionService: CompanySessionServiceImpl())
-        .login(
-      serverUrl: _buildFullServerUrl(),
-      database: widget.database!,
-      username: _usernameController.text.trim(),
-      password: _passwordController.text.trim(),
-    );
+    final loginService = LoginService(
+        storageService: StorageService(),
+        appInstallCheck: AppInstallCheck(),
+        sessionService: CompanySessionServiceImpl());
+    // A server that picks its own database ([LoginPage.serverPicksDatabase])
+    // names it only to a signed-in user: the session its login page opens is
+    // the sign-in.
+    final result = widget.serverPicksDatabase && database.isEmpty
+        ? await loginService.loginOnServerDatabase(
+            serverUrl: _buildFullServerUrl(),
+            username: _usernameController.text.trim(),
+            password: _passwordController.text.trim(),
+          )
+        : await loginService.login(
+            serverUrl: _buildFullServerUrl(),
+            database: database,
+            username: _usernameController.text.trim(),
+            password: _passwordController.text.trim(),
+          );
+    if (result.database != null) database = result.database!;
 
     if (!mounted) return;
     setState(() => _isLoading = false);
@@ -559,7 +577,7 @@ class LoginPageState extends State<LoginPage> {
           MaterialPageRoute(
             builder: (_) => TotpPage(
               serverUrl: _buildFullServerUrl(),
-              database: widget.database!,
+              database: database,
               username: _usernameController.text.trim(),
               password: _passwordController.text.trim(),
               protocol: widget.protocol!,
@@ -623,6 +641,7 @@ class LoginPageState extends State<LoginPage> {
   /// - Timeout
   /// - Server 500 errors
   String _formatLoginError(dynamic error) {
+    if (error is ServerDatabaseSignInException) return error.message;
     final errorStr = error.toString().toLowerCase();
 
     if (errorStr.contains('accessdenied') ||

@@ -19,6 +19,7 @@ import '../../utils/app_theme.dart';
 import '../../utils/globals.dart';
 import 'provider/customer_data_provider.dart';
 import 'package:mobo_crm/core/company/session/company_session_manager.dart';
+import 'package:mobo_crm/services/device_user_agent.dart';
 
 /// Displays customers in a paginated list or grouped view.
 ///
@@ -489,6 +490,7 @@ class _CustomerGridScreenState extends State<CustomerGridScreen> {
       httpHeaders: {
         ...CompanySessionManager.skipSessionRotationHeader,
         "Cookie": "session_id=${odooInitProvider.currentsession!.sessionId}",
+        "User-Agent": DeviceUserAgent.value,
       },
       width: size,
       height: size,

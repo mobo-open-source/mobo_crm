@@ -17,6 +17,7 @@ import 'package:mobo_crm/screens/quotation/provider/quotation_form_provider.dart
 import 'package:provider/provider.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../services/device_user_agent.dart';
 import '../../../utils/app_theme.dart';
 
 /// A screen widget that displays and manages additional information for a quotation.
@@ -165,6 +166,7 @@ class _OtherInfoScreenState extends State<OtherInfoScreen> {
                             ...CompanySessionManager.skipSessionRotationHeader,
                             "Cookie":
                             "session_id=${clientprovider.currentsession!.sessionId}",
+                            "User-Agent": DeviceUserAgent.value,
                           },
                           onSelectionChanged: (selected) {
                             if (selected != null) {

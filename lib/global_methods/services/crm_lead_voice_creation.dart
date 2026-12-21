@@ -2,6 +2,7 @@ import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/company/session/company_session_manager.dart';
+import '../../services/device_user_agent.dart';
 
 /// Service class responsible for CRM-related operations in Odoo,
 /// particularly creating records (leads/opportunities) via RPC calls.
@@ -81,7 +82,11 @@ class CrmService {
           allowedCompanies: allowedCompanies,
         );
 
-        client = OdooClient(url, sessionId: session);
+        client = OdooClient(
+          url,
+          sessionId: session,
+          httpClient: DeviceUserAgentClient(),
+        );
       }
 
       final response = await CompanySessionManager.callKwWithCompany({

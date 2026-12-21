@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../services/device_user_agent.dart';
 
 /// Outline variants for [OdooByteImage]: a circle, a rounded square or a square with a configurable radius.
 enum ImageShape { circle, rounded, square }
@@ -191,6 +192,7 @@ class _OdooByteImageState extends State<OdooByteImage> {
           httpHeaders: {
             ...CompanySessionManager.skipSessionRotationHeader,
             "Cookie": "session_id=$sessionId",
+            "User-Agent": DeviceUserAgent.value,
           },
           width: widget.size,
           height: widget.size,

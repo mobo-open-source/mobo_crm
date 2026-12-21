@@ -6,7 +6,9 @@ import 'package:mobo_crm/screens/login/login_layout.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/security/self_signed.dart';
 import '../../services/network_service.dart';
+import '../../services/odoo_server_database.dart';
 
 /// A screen that allows the user to configure the Odoo server connection.
 ///
@@ -14,7 +16,6 @@ import '../../services/network_service.dart';
 /// - Input of server URL with protocol selection (http / https)
 /// - Fetching available databases from the server
 /// - Providing URL history suggestions
-/// - Manual database input if the server does not return any databases
 /// - Validation and error handling for URL and database selection
 ///
 /// Once the server URL and database are selected and validated,
@@ -30,10 +31,15 @@ class ServerSetupScreen extends StatefulWidget {
   /// Database to preselect when the server lists it.
   final String? database;
 
+  /// Message shown under the form on arrival, such as why the user was
+  /// signed out.
+  final String? initialError;
+
   const ServerSetupScreen({
     super.key,
     this.database,
     this.serverUrl,
+    this.initialError,
   });
 
   @override
@@ -43,14 +49,14 @@ class ServerSetupScreen extends StatefulWidget {
 /// State implementation for [ServerSetupScreen].
 ///
 /// Responsibilities:
-/// - Manages TextEditingControllers for server URL and manual database input
+/// - Manages the TextEditingController for the server URL
 /// - Handles URL protocol selection (`http` / `https`)
 /// - Maintains URL history and suggestions loaded from SharedPreferences
 /// - Debounces user input to avoid excessive server requests
 /// - Validates URLs and normalizes them
 /// - Fetches database lists from the server using [NetworkService]
 /// - Handles errors with user-friendly messages (_formatLoginError)
-/// - Updates the UI to show dropdowns, manual input, loading state, and validation errors
+/// - Updates the UI to show dropdowns, loading state, and validation errors
 /// - Determines whether the "Next" button should be enabled
 ///
 /// Key private methods:
@@ -65,7 +71,6 @@ class ServerSetupScreen extends StatefulWidget {
 /// The UI consists of:
 /// - [LoginUrlTextField] for server URL input with history dropdown
 /// - [LoginDropdownField] for database selection (if multiple databases found)
-/// - [LoginManualDbInput] for manual database input
 /// - [LoginErrorDisplay] for showing validation errors
 /// - [LoginButton] to proceed to the login page
 class _ServerSetupScreenState extends State<ServerSetupScreen> {
@@ -80,6 +85,15 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
 
   /// Database names the server listed for the current address; empty when none were listed.
   List<String> _databases = [];
+
+  /// Whether the server hides its database list (`list_db = False`) but picks
+  /// its own database, so there is none to choose and Next goes on without one.
+  bool _serverPicksDatabase = false;
+
+  /// Whether the server hides its database list and the database is settled
+  /// without the user: its own ([_serverPicksDatabase]) or the one last signed
+  /// into on it. The database field stays hidden then.
+  bool _databaseSettled = false;
 
   /// Saved history keyed by full address (scheme included), with the `db` and `username` last used there.
   final Map<String, Map<String, String>> _urlHistory = {};
@@ -114,16 +128,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   /// Whether the error panel is shown under the form.
   bool showError = false;
 
-  /// Holds a manual database name, filled in when the server does not list databases.
-  ///
-  /// The current form has no field bound to it.
-  final TextEditingController _manualDbController = TextEditingController();
-
   /// Whether the Next button looks enabled.
   ///
   /// True when an address is entered, no check is running, and either the server
   /// listed no databases or one has been selected. The press handler itself
-  /// still requires a selected database.
+  /// still requires a selected database, unless the server picks its own.
   bool get _isNextButtonEnabled {
     final hasUrl = _urlController.text.trim().isNotEmpty;
     final hasValidState = _databases.isEmpty || _selectedDatabase != null;
@@ -133,6 +142,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   @override
   void initState() {
     super.initState();
+    _errorMessage = widget.initialError;
     _loadUrlHistory();
     if (widget.serverUrl != null && widget.serverUrl!.isNotEmpty) {
       final uri = Uri.tryParse(widget.serverUrl!);
@@ -152,7 +162,6 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
 
     if (widget.database != null && widget.database!.isNotEmpty) {
       _selectedDatabase = widget.database;
-      _manualDbController.text = widget.database!;
     }
   }
 
@@ -285,8 +294,10 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   /// sets the message. Otherwise asks [NetworkService] for the database list with a
   /// 15 second timeout. A non-empty list preselects the database passed to the
   /// screen, or the only one listed. An empty list means listing is disabled
-  /// (`list_db=false`); the message says so and the manual name is prefilled. Failures set an error message
-  /// and show the error panel. Skips updating the UI after the screen is disposed.
+  /// (`list_db=false`): unless the server picks its own database or one was
+  /// signed into there before, which Next then goes on with, Odoo's own message
+  /// says so and Next stays disabled. Failures set an error message and show
+  /// the error panel. Skips updating the UI after the screen is disposed.
   Future<void> _validateUrlAndFetchDatabases() async {
     final rawUrl = _urlController.text.trim();
 
@@ -295,6 +306,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
       setState(() {
         _databases.clear();
         _selectedDatabase = null;
+        _serverPicksDatabase = false;
+        _databaseSettled = false;
         _errorMessage = null;
         _isLoading = false;
         _workingProtocol = null;
@@ -307,6 +320,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
       setState(() {
         _databases.clear();
         _selectedDatabase = null;
+        _serverPicksDatabase = false;
+        _databaseSettled = false;
         _errorMessage = 'Please enter a valid server URL';
         _isLoading = false;
         _workingProtocol = null;
@@ -321,6 +336,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
       _errorMessage = null;
       _databases.clear();
       _selectedDatabase = null;
+      _serverPicksDatabase = false;
+      _databaseSettled = false;
       _workingProtocol = null;
     });
 
@@ -368,12 +385,15 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                 _selectedDatabase = dbList.first;
               }
             });
-          } else {
+          } else if (!await _useServerPickedDatabase(baseUrl, protocol) &&
+              !await _useRememberedDatabase(baseUrl, protocol)) {
+            if (!mounted) return;
             setState(() {
               _databases = [];
               _workingProtocol = protocol;
-              _manualDbController.text = widget.database ?? '';
-              _errorMessage = 'Database listing is disabled (list_db=false). Cannot fetch databases automatically.';
+              // Odoo's own words for a hidden list with no database it picks.
+              _errorMessage =
+                  'The database manager has been disabled by the administrator';
             });
           }
 
@@ -385,9 +405,18 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
             setState(() {
               _databases = [];
               _workingProtocol = protocol;
-              _manualDbController.text = widget.database ?? '';
-              _errorMessage = 'Database listing is disabled (list_db=false). Cannot fetch databases automatically.';
+              _errorMessage =
+                  'The database manager has been disabled by the administrator';
             });
+            success = true;
+            break;
+          }
+          // An HTML page instead of the list, e.g. from a proxy that blocks
+          // it, can still come from a server that hides its list.
+          final baseUrl = _normalizeUrl('$protocol$host');
+          if ('$error'.contains('FormatException') &&
+              (await _useServerPickedDatabase(baseUrl, protocol) ||
+                  await _useRememberedDatabase(baseUrl, protocol))) {
             success = true;
             break;
           }
@@ -420,6 +449,64 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
         });
       }
     }
+  }
+
+  /// Switches the form to a server that does not list its databases but picks
+  /// its own (see [OdooServerDatabase.serverPicksDatabase]), and returns
+  /// whether it is one.
+  ///
+  /// Also returns true, leaving the form alone, when the address no longer
+  /// reads [baseUrl] (it or the protocol changed meanwhile): the check for the
+  /// new address then sets the form.
+  Future<bool> _useServerPickedDatabase(String baseUrl, String protocol) async {
+    // Checked over the same client the sign-in uses, which accepts
+    // self-signed certificates, as the database list request does.
+    if (!await OdooServerDatabase.serverPicksDatabase(
+      baseUrl,
+      client: ioClient,
+    )) {
+      return false;
+    }
+    if (!mounted ||
+        _normalizeUrl(_urlController.text.trim()).toLowerCase() !=
+            baseUrl.toLowerCase()) {
+      return true;
+    }
+    setState(() {
+      _databases = [];
+      _selectedDatabase = null;
+      _serverPicksDatabase = true;
+      _databaseSettled = true;
+      _workingProtocol = protocol;
+      _errorMessage = null;
+    });
+    return true;
+  }
+
+  /// Settles on the database last signed into on [baseUrl]'s server, as a
+  /// browser falls back to the one in its session cookie, and returns whether
+  /// there was one. Only for a server that hides its list and picks no
+  /// database itself.
+  ///
+  /// Also returns true, leaving the form alone, when the address no longer
+  /// reads [baseUrl]: the check for the new address then sets the form.
+  Future<bool> _useRememberedDatabase(String baseUrl, String protocol) async {
+    final remembered = await OdooServerDatabase.rememberedDatabase(baseUrl);
+    if (remembered == null) return false;
+    if (!mounted ||
+        _normalizeUrl(_urlController.text.trim()).toLowerCase() !=
+            baseUrl.toLowerCase()) {
+      return true;
+    }
+    setState(() {
+      _databases = [remembered];
+      _selectedDatabase = remembered;
+      _serverPicksDatabase = false;
+      _databaseSettled = true;
+      _workingProtocol = protocol;
+      _errorMessage = null;
+    });
+    return true;
   }
 
   /// Maps a connection failure [error] to a user-facing message.
@@ -533,6 +620,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                 _errorMessage = null;
                 _databases.clear();
                 _selectedDatabase = null;
+                _serverPicksDatabase = false;
+                _databaseSettled = false;
                 _isLoading = true;
               });
 
@@ -580,7 +669,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
             },
           ),
           const SizedBox(height: 16),
-          if (_databases.isNotEmpty) ...[
+          if (!_databaseSettled && _databases.isNotEmpty) ...[
             LoginDropdownField(
               hint: _isLoading ? 'Loading...' : 'Select Database',
               value: _selectedDatabase,
@@ -614,7 +703,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
               text: 'Next',
               isLoading: _isLoading,
               isEnabled: _isNextButtonEnabled,
-              onPressed: (_databases.isEmpty || _selectedDatabase == null)
+              onPressed: (!_serverPicksDatabase &&
+                      (_databases.isEmpty || _selectedDatabase == null))
                   ? null
                   : () {
                       setState(() {
@@ -624,8 +714,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                         var trimmedUrl = _urlController.text.trim();
                         trimmedUrl =
                             trimmedUrl.replaceFirst(RegExp(r'^https?://'), '');
-                        String finalDb = _selectedDatabase!;
-                        if (finalDb.isEmpty) {
+                        // Empty when the server picks its own database: the
+                        // login page learns its name at sign-in.
+                        String finalDb =
+                            _serverPicksDatabase ? '' : _selectedDatabase!;
+                        if (finalDb.isEmpty && !_serverPicksDatabase) {
                           setState(
                             () => _errorMessage = "Database name is required",
                           );
@@ -643,6 +736,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                               protocol: _workingProtocol ?? _selectedProtocol,
                               serverUrl: trimmedUrl,
                               database: finalDb,
+                              serverPicksDatabase: _serverPicksDatabase,
                             ),
                           ),
                         );

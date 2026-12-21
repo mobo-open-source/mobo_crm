@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'device_user_agent.dart';
+
 /// Handles network communication with server.
 ///
 /// Currently supports:
@@ -38,6 +40,7 @@ class NetworkService {
       );
 
       request.headers.set('Content-Type', 'application/json');
+      request.headers.set(HttpHeaders.userAgentHeader, DeviceUserAgent.value);
       request.write(jsonEncode({'jsonrpc': '2.0', 'method': 'call', 'params': {}, 'id': 1}));
 
       final response = await request.close();
