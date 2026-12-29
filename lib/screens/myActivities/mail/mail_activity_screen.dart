@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../services/device_user_agent.dart';
 import '../../../global_methods/services/global_error_handler.dart';
 
 /// Screen displaying the current user's scheduled mail activities.
@@ -248,6 +249,7 @@ class _MailDataScreenState extends State<MailDataScreen> {
                 httpHeaders: {
                   ...CompanySessionManager.skipSessionRotationHeader,
                   'Cookie': 'session_id=${_client!.sessionId?.id ?? ''}',
+                  'User-Agent': DeviceUserAgent.value,
                 },
                 fit: BoxFit.cover,
                 placeholder: (context, url) => Shimmer.fromColors(

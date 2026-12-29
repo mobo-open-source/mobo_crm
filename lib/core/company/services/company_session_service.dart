@@ -7,10 +7,14 @@ import '../../../models/LoginPage/session_model.dart';
 /// - Login and session persistence
 /// - Returning current active session
 
+/// What the company code needs from the session; tests can replace it.
 abstract class CompanySessionService {
 
   /// Authenticates the user with the given credentials and
   /// saves the session locally if successful.
+  ///
+  /// With [existingSessionId], a session already signed in on the server
+  /// (Odoo's login form) is taken up instead of signing in again.
   ///
   /// Returns `true` if login and session storage succeed, `false` otherwise.
   Future<bool> loginAndSaveSession({
@@ -18,6 +22,7 @@ abstract class CompanySessionService {
     required String database,
     required String userLogin,
     required String password,
+    String? existingSessionId,
   });
 
   /// Retrieves the currently stored session.

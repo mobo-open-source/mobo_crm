@@ -5,6 +5,7 @@ import 'package:mobo_crm/screens/customers/provider/customer_form_provider.dart'
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:mobo_crm/core/company/session/company_session_manager.dart';
+import 'package:mobo_crm/services/device_user_agent.dart';
 
 /// A widget that displays a list of child contacts associated with a customer.
 ///
@@ -64,6 +65,7 @@ class ChildContactsList extends StatelessWidget {
                     ...CompanySessionManager.skipSessionRotationHeader,
                     "Cookie":
                         "session_id=${odooProvider.currentsession!.sessionId}",
+                    "User-Agent": DeviceUserAgent.value,
                   },
                   width: 60,
                   height: 60,

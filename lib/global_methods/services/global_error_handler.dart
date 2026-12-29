@@ -6,6 +6,7 @@ import 'package:lottie/lottie.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/company/services/connectivity_service.dart';
 import '../../core/company/session/company_session_manager.dart';
 import '../../utils/globals.dart';
 
@@ -341,6 +342,10 @@ class ErrorHandler {
         type: ErrorType.client,
         message: 'Unable to reach the server. Please verify the server URL.',
       );
+    }
+
+    if (error is ServerUnreachableException) {
+      return AppError(type: ErrorType.server, message: error.message);
     }
 
     if (error is HttpException) {
