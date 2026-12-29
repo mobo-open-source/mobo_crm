@@ -28,6 +28,7 @@ import 'package:provider/provider.dart';
 
 import '../../Rating/review_service.dart';
 import '../../core/company/session/company_session_manager.dart';
+import '../../services/device_user_agent.dart';
 import '../../core/navigation/data_loss_warning_dialog.dart';
 
 /// A StatefulWidget that provides a detailed form for creating or editing
@@ -796,6 +797,7 @@ class _NewQuotationFormState extends State<NewQuotationForm> with RouteAware {
                                           ...CompanySessionManager.skipSessionRotationHeader,
                                           "Cookie":
                                               "session_id=${clientprovider.currentsession!.sessionId}",
+                                          "User-Agent": DeviceUserAgent.value,
                                         },
                                         onSelectionChanged: (selected) {
                                           if (selected != null) {

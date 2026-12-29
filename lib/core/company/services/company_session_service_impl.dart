@@ -15,12 +15,14 @@ class CompanySessionServiceImpl implements CompanySessionService {
     required String database,
     required String userLogin,
     required String password,
+    String? existingSessionId,
   }) {
     return CompanySessionManager.loginAndSaveSession(
       serverUrl: serverUrl,
       database: database,
       userLogin: userLogin,
       password: password,
+      existingSessionId: existingSessionId,
     );
   }
 

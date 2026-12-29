@@ -191,7 +191,7 @@ Contributions are welcome!
 4. Push to the branch (`git push origin feature/NewFeature`).
 5. Open a Pull Request.
 
-Please read the [Code of Conduct](CODE_OF_CONDUCT.md) before contributing.
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before contributing.
 
 ##  License
 See the [LICENSE](LICENSE) file for the main license and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for details on included dependencies and their respective licenses.

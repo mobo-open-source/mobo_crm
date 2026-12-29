@@ -8,6 +8,7 @@ import 'package:html/parser.dart' show parse;
 import 'package:intl/intl.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../services/device_user_agent.dart';
 import '../../../utils/snackbar.dart';
 import '../../../global_methods/services/isar_caching_service.dart';
 import '../Isar/chat_model_isar.dart';
@@ -586,6 +587,7 @@ class OdooChatProvider extends ChangeNotifier {
       'Content-Type': 'application/json',
       ...CompanySessionManager.skipSessionRotationHeader,
       'Cookie': 'session_id=$sessionId',
+      'User-Agent': DeviceUserAgent.value,
     };
 
     final body = jsonEncode({

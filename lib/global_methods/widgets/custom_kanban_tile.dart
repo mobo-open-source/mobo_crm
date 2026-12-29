@@ -15,6 +15,7 @@ import 'package:provider/provider.dart';
 
 import '../../screens/opportunity/providers/opportunity_data_provider.dart';
 import 'package:mobo_crm/core/company/session/company_session_manager.dart';
+import 'package:mobo_crm/services/device_user_agent.dart';
 
 /// A compact, interactive card (tile) used in Kanban board columns to represent
 /// a single lead or opportunity record.
@@ -329,12 +330,12 @@ class KanbanTile extends StatelessWidget {
             ...CompanySessionManager.skipSessionRotationHeader,
             "Cookie": "session_id=$sessionId",
             "Accept": "image/png, image/jpeg, image/gif, image/webp, */*",
-            "User-Agent": "Mozilla/5.0 (compatible; OdooApp/1.0)",
+            "User-Agent": DeviceUserAgent.value,
             "Cache-Control": "no-cache",
           }
         : {
             "Accept": "image/png, image/jpeg, image/gif, image/webp, */*",
-            "User-Agent": "Mozilla/5.0 (compatible; OdooApp/1.0)",
+            "User-Agent": DeviceUserAgent.value,
             "Cache-Control": "no-cache",
           };
     final avatarUrl = "$baseUrl/web/image/res.users/$userId/avatar_128";
