@@ -119,6 +119,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   /// Timer that delays the address check until the user pauses typing.
   Timer? _debounceTimer;
 
+  /// Counts the address checks, and the edits that outdate one. The address is
+  /// checked while it is being typed, and a check of a half-typed one can fail
+  /// long after the full address was found: only the latest may report.
+  int _serverCheck = 0;
+
   /// Odoo client slot; not used by this screen.
   OdooClient? client;
 
@@ -212,6 +217,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
     final trimmed = _urlController.text.trim();
     if (trimmed.isNotEmpty && _isValidUrl(trimmed)) {
       _debounceTimer?.cancel();
+      _serverCheck++;
       _debounceTimer = Timer(const Duration(milliseconds: 300), () {
         if (mounted) {
           _validateUrlAndFetchDatabases();
@@ -297,8 +303,12 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   /// (`list_db=false`): unless the server picks its own database or one was
   /// signed into there before, which Next then goes on with, Odoo's own message
   /// says so and Next stays disabled. Failures set an error message and show
-  /// the error panel. Skips updating the UI after the screen is disposed.
+  /// the error panel. Skips updating the UI after the screen is disposed, or
+  /// once the address has been edited or checked again.
   Future<void> _validateUrlAndFetchDatabases() async {
+    final check = ++_serverCheck;
+    bool outdated() => !mounted || check != _serverCheck;
+
     final rawUrl = _urlController.text.trim();
 
     if (rawUrl.isEmpty) {
@@ -372,7 +382,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
             },
           );
 
-          if (!mounted) return;
+          if (outdated()) return;
 
           if (dbList.isNotEmpty) {
             setState(() {
@@ -387,7 +397,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
             });
           } else if (!await _useServerPickedDatabase(baseUrl, protocol) &&
               !await _useRememberedDatabase(baseUrl, protocol)) {
-            if (!mounted) return;
+            if (outdated()) return;
             setState(() {
               _databases = [];
               _workingProtocol = protocol;
@@ -400,8 +410,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
           success = true;
           break;
         } catch (error) {
+          if (outdated()) return;
           if (error is Map && error.containsKey('data')) {
-            if (!mounted) return;
             setState(() {
               _databases = [];
               _workingProtocol = protocol;
@@ -424,7 +434,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
         }
       }
 
-      if (!success && mounted) {
+      if (!success && !outdated()) {
         setState(() {
           _databases.clear();
           _selectedDatabase = null;
@@ -434,7 +444,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
         });
       }
     } catch (error) {
-      if (!mounted) return;
+      if (outdated()) return;
       setState(() {
         _databases.clear();
         _selectedDatabase = null;
@@ -443,7 +453,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
         _errorMessage = _formatLoginError(error);
       });
     } finally {
-      if (mounted) {
+      if (!outdated()) {
         setState(() {
           _isLoading = false;
         });
@@ -597,6 +607,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
             onProtocolChanged: _setProtocol,
             onChanged: (String rawValue) {
               _debounceTimer?.cancel();
+              _serverCheck++;
 
               String value = rawValue.trim();
 
@@ -652,7 +663,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                 });
               }
 
-              await _validateUrlAndFetchDatabases();
+              final lookup = _validateUrlAndFetchDatabases();
+              final check = _serverCheck;
+              await lookup;
+              // Not once the user has moved on to another address.
+              if (!mounted || check != _serverCheck) return;
 
               if (_urlHistory.containsKey(selection)) {
                 final entry = _urlHistory[selection]!;

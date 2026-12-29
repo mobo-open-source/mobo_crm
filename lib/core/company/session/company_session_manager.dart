@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -980,8 +983,8 @@ class CompanySessionManager {
   /// database) has to stay ended, as it does in the browser:
   /// - the session is gone: the app signs out and opens the server screen
   ///   ([onSessionEnded]), and the call throws [SessionEndedException];
-  /// - the server cannot be reached: the error is thrown as it is, and the
-  ///   user stays signed in;
+  /// - the server cannot be reached, or fails to answer: that error is
+  ///   thrown, and the user stays signed in;
   /// - the session holds: the call is retried once.
   static Future<T> callWithSession<T>(
     Future<T> Function(OdooClient client) action,
@@ -995,7 +998,20 @@ class CompanySessionManager {
     } catch (e) {
       if (e is NoInternetException || e is ServerUnreachableException) rethrow;
       if (!_mayBeEndedSession(e) || sessionId.isEmpty) rethrow;
-      if (!await _checkSessionOnce(sessionId)) {
+      final bool alive;
+      try {
+        alive = await _checkSessionOnce(sessionId);
+      } catch (_) {
+        // Undecided. A client whose id odoo_rpc has cleared can't be checked
+        // again, so the next call builds one from the stored id.
+        if (identical(client, _client) &&
+            (client.sessionId?.id ?? '').isEmpty) {
+          _client = null;
+          _lastAuthTime = null;
+        }
+        rethrow;
+      }
+      if (!alive) {
         await _endSession();
         throw SessionEndedException();
       }
@@ -1054,7 +1070,6 @@ class CompanySessionManager {
     final prefs = await SharedPreferences.getInstance();
     return isServerSessionAlive(
       url: prefs.getString('url') ?? '',
-      database: prefs.getString('database') ?? '',
       sessionId: sessionId,
       userId: (await getCurrentSession())?.userId,
     );
@@ -1063,36 +1078,81 @@ class CompanySessionManager {
   /// Asks Odoo at [url] who [sessionId] belongs to: true only when it is
   /// still [userId]'s live session.
   ///
-  /// Throws when the server cannot be reached; any answer that is not the
-  /// user's live session (Odoo's session-expired fault, another uid, an HTML
-  /// or 404 page) means the session is gone.
+  /// False only when Odoo itself says the session is gone: its
+  /// session-expired fault, another uid, or a 404 for a database it no longer
+  /// serves. Throws when that can't be told: the server cannot be reached, a
+  /// proxy or Wi-Fi login page answers in its place, or Odoo reports a fault
+  /// of its own.
   static Future<bool> isServerSessionAlive({
     required String url,
-    required String database,
     required String sessionId,
     required int? userId,
   }) async {
     if (url.isEmpty || sessionId.isEmpty) return false;
-    // Not closed afterwards: it wraps the shared `ioClient`.
-    final client = OdooClient(
-      url,
-      sessionId: _bareSession(sessionId, database),
-      httpClient: ioClient,
-    );
+    final server = Uri.parse(Uri.parse(url).origin);
+    var response = await _askForSession(server, sessionId);
+    if (response.statusCode == 404) {
+      // Odoo 16 and later also answer 404 while PostgreSQL is down. Asked
+      // again after the health check, in case it came back in between.
+      await _checkDatabaseServer(server);
+      response = await _askForSession(server, sessionId);
+      if (response.statusCode == 404) return false;
+    }
+    if (response.statusCode != 200) throw _serverFailed();
+
+    dynamic answer;
     try {
-      final info = await client.callRPC(
-        '/web/session/get_session_info',
-        'call',
-        <String, dynamic>{},
-      );
-      final uid = info is Map ? info['uid'] : null;
-      return uid is int && uid > 0 && uid == userId;
-    } on OdooException {
-      return false;
+      answer = jsonDecode(response.body);
     } on FormatException {
+      throw _serverFailed();
+    }
+    final error = answer is Map ? answer['error'] : null;
+    if (error is Map && (error['code'] == 100 || error['code'] == 404)) {
       return false;
     }
+    final result = answer is Map ? answer['result'] : null;
+    if (result is! Map) throw _serverFailed();
+    final uid = result['uid'];
+    return uid is int && uid > 0 && uid == userId;
   }
+
+  static Future<http.Response> _askForSession(Uri server, String sessionId) =>
+      ioClient
+          .post(
+            server.replace(path: '/web/session/get_session_info'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Cookie': 'session_id=$sessionId',
+              ...skipSessionRotationHeader,
+            },
+            body: jsonEncode({
+              'jsonrpc': '2.0',
+              'method': 'call',
+              'params': <String, dynamic>{},
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+  /// Throws while Odoo at [server] reports that it can't reach PostgreSQL.
+  ///
+  /// Odoo 15 and older have no health page (404), but they end the session
+  /// themselves in that case.
+  static Future<void> _checkDatabaseServer(Uri server) async {
+    final health = await ioClient
+        .get(server.replace(
+          path: '/web/health',
+          queryParameters: const {'db_server_status': '1'},
+        ))
+        .timeout(const Duration(seconds: 30));
+    if (health.statusCode != 200 && health.statusCode != 404) {
+      throw _serverFailed();
+    }
+  }
+
+  static ServerUnreachableException _serverFailed() =>
+      ServerUnreachableException(
+        'Unable to connect to the server. It may be offline or restarting.',
+      );
 
   /// An [OdooSession] carrying only what a request needs: its id.
   static OdooSession _bareSession(String sessionId, String database) =>

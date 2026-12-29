@@ -52,7 +52,7 @@ class ServerUrlScreen extends StatefulWidget {
 /// State for [ServerUrlScreen] managing the input, network requests,
 /// and UI state.
 class _ServerUrlScreenState extends State<ServerUrlScreen> {
-  /// The server address as last committed by the field, without a scheme.
+  /// The server address in the field, without a scheme unless one was typed.
   String _url = '';
 
   /// Controller for the address text field.
@@ -90,6 +90,11 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
 
   /// Timer that delays the database lookup until typing pauses.
   Timer? _debounce;
+
+  /// Counts the lookups, and the edits that outdate one. The address is looked
+  /// up while it is being typed, and the lookup of a half-typed one can fail
+  /// long after the full address was found: only the latest may report.
+  int _serverCheck = 0;
 
   /// Scheme chosen in the protocol dropdown, `https://` or `http://`.
   String selectedProtocol = 'https://';
@@ -135,7 +140,11 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
     _url = url;
     _urlController.text = url;
 
-    await _fetchDatabaseList(url);
+    final lookup = _fetchDatabaseList(url);
+    final check = _serverCheck;
+    await lookup;
+    // Not once the user has moved on to another address or protocol.
+    if (!mounted || check != _serverCheck) return;
     if (widget.database.isNotEmpty &&
         !_databaseSettled &&
         _databases.contains(widget.database)) {
@@ -208,40 +217,27 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
   }
 
   /// Handles changes in the URL input with debounce to avoid excessive network calls.
-  Future<void> _handleUrlChanged(String value) async {
-    if (_debounce?.isActive ?? false) _debounce!.cancel();
+  void _handleUrlChanged(String value) {
+    _debounce?.cancel();
+    _serverCheck++;
 
-    // Clear any previously-fetched database list right away instead of
-    // waiting out the debounce below — otherwise, clearing the address
-    // field (e.g. right after "Add Account" prefills the current
-    // session's server) leaves a stale database shown as selected for
-    // up to a second with no server address to back it.
-    if (value.trim().isEmpty) {
-      setState(() {
-        _url = value;
-        _databases = [];
-        _selectedDatabase = null;
-        _serverPicksDatabase = false;
-        _databaseSettled = false;
-        _isLoading = false;
-      });
-      return;
-    }
-
+    // Drop what was found for the previous address right away instead of
+    // waiting out the debounce below: Next must not go on with it, and a
+    // cleared field (e.g. right after "Add Account" prefills the current
+    // session's server) must not leave its database shown as selected.
+    final url = value.trim();
     setState(() {
-      _isLoading = true;
+      _url = value;
+      _databases = [];
+      _selectedDatabase = null;
+      _serverPicksDatabase = false;
+      _databaseSettled = false;
+      _errorMessage = null;
+      _isLoading = url.isNotEmpty;
     });
-    final timer = Future.delayed(const Duration(seconds: 2));
-    _debounce = Timer(const Duration(seconds: 1), () async {
-      final url = value.trim();
-      await _fetchDatabaseList(url);
-      await timer;
+    if (url.isEmpty) return;
 
-      setState(() {
-        _url = value;
-        _isLoading = false;
-      });
-    });
+    _debounce = Timer(const Duration(seconds: 1), () => _fetchDatabaseList(url));
   }
 
   /// Fetches the list of databases available at the given [url].
@@ -252,6 +248,9 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
   /// fail (and report an error) when https is selected, rather than
   /// quietly succeeding over http while the UI still shows "https".
   Future<void> _fetchDatabaseList(String url) async {
+    final check = ++_serverCheck;
+    bool outdated() => !mounted || check != _serverCheck;
+
     try {
       setState(() {
         _isLoading = true;
@@ -289,6 +288,7 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
           final dbList = await _networkService.fetchDatabaseList(
             '$protocol$host',
           );
+          if (outdated()) return;
           if (dbList.isNotEmpty) {
             setState(() {
               _databases = dbList;
@@ -305,6 +305,7 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
             success = true;
             break;
           } else {
+            if (outdated()) return;
             setState(() {
               _workingProtocol = protocol;
               _databases = [];
@@ -317,6 +318,7 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
             break;
           }
         } catch (error) {
+          if (outdated()) return;
           if (error is Map && error.containsKey('data')) {
             setState(() {
               _workingProtocol = protocol;
@@ -339,7 +341,7 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
           lastError = error;
         }
       }
-      if (!success) {
+      if (!success && !outdated()) {
         setState(() {
           _databases = [];
           _selectedDatabase = null;
@@ -349,6 +351,7 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
         });
       }
     } catch (e) {
+      if (outdated()) return;
       setState(() {
         showError = true;
         _errorMessage = _formatLoginError(e);
@@ -356,9 +359,11 @@ class _ServerUrlScreenState extends State<ServerUrlScreen> {
         _selectedDatabase = null;
       });
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (!outdated()) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 

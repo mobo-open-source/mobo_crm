@@ -7,6 +7,7 @@ import '../../../models/LoginPage/session_model.dart';
 /// - Login and session persistence
 /// - Returning current active session
 
+/// What the company code needs from the session; tests can replace it.
 abstract class CompanySessionService {
 
   /// Authenticates the user with the given credentials and

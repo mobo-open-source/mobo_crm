@@ -477,7 +477,6 @@ class _ConfigurationScreenState extends State<ConfigurationScreen> {
     try {
       return await CompanySessionManager.isServerSessionAlive(
         url: (user['url'] ?? '').toString(),
-        database: (user['database'] ?? '').toString(),
         sessionId: (user['sessionId'] ?? '').toString(),
         userId: _asInt(user['userId']),
       );
