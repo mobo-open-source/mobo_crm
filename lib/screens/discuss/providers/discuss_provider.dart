@@ -12,6 +12,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'dart:async';
 
 import '../../../core/company/session/company_session_manager.dart';
+import '../../../services/device_user_agent.dart';
 
 /// Provider responsible for managing Odoo Discuss module state.
 ///
@@ -500,6 +501,7 @@ class DiscussProvider with ChangeNotifier {
           'Content-Type': 'application/json',
           ...CompanySessionManager.skipSessionRotationHeader,
           'Cookie': 'session_id=$sessionId',
+          'User-Agent': DeviceUserAgent.value,
         };
         final body = jsonEncode({
           'jsonrpc': '2.0',
@@ -585,6 +587,7 @@ class DiscussProvider with ChangeNotifier {
       'Content-Type': 'application/json',
       ...CompanySessionManager.skipSessionRotationHeader,
       'Cookie': 'session_id=$sessionId',
+      'User-Agent': DeviceUserAgent.value,
     };
     final body = jsonEncode({
       'jsonrpc': '2.0',

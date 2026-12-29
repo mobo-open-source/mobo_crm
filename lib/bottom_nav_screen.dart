@@ -22,6 +22,7 @@ import 'core/company/session/company_session_manager.dart';
 import 'global_methods/services/global_error_handler.dart';
 import 'services/storage_service.dart';
 import 'utils/globals.dart';
+import 'global_methods/widgets/app_update_alert.dart';
 
 /// Main home screen of the CRM application with bottom navigation.
 ///
@@ -109,132 +110,138 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Consumer6<
-            OpportunityDataProvider,
-            LeadDataProvider,
-            QuotationViewProvider,
-            CustomerDataProvider,
-            OdooClientManager,
-            ActivitiesMainProvider>(
-        builder: (context, oppodata, leaddata, saledata, customerdata,
-            clientprovider, activityData, child) {
-      return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
-          if (_selectedIndex != 0) {
-            setState(() {
-              _selectedIndex = 0;
-            });
-            oppodata.getOpportunities(
-              loading: true,
-              context: context,
-              isOpportunity: true,
-            );
-          }
-        },
-        child: Scaffold(
-          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-          body: _screens[_selectedIndex],
-          bottomNavigationBar: PhysicalModel(
-            color: isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
-            borderRadius: BorderRadius.circular(20),
-            shadowColor: Colors.black12,
-            // Scaffold.bottomNavigationBar isn't inset for the device's
-            // bottom safe area on its own, so on gesture-nav devices the
-            // labels sit flush against the system gesture bar. SafeArea
-            // reserves that space, filled with the same PhysicalModel color.
-            child: SafeArea(
-              top: false,
-              // Keeps the labels clear of rounded screen corners even when the
-              // device reports no bottom inset (system bars hidden).
-              minimum: const EdgeInsets.only(bottom: 8),
-              child: SnakeNavigationBar.color(
-                elevation: 0,
-                height: 60,
-                backgroundColor:
-                    isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
-                behaviour: SnakeBarBehaviour.pinned,
-                snakeShape: SnakeShape.indicator,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(0),
-                ),
-                snakeViewColor: Theme.of(context).primaryColor,
-                selectedItemColor: Theme.of(context).primaryColor,
-                unselectedItemColor: Colors.grey.shade500,
-                showSelectedLabels: true,
-                showUnselectedLabels: true,
-                currentIndex: _selectedIndex,
-                onTap: (index) {
-                  if (_selectedIndex == index) {
-                    switch (index) {
-                      case 0:
-                        oppodata.getOpportunities(
-                          loading: true,
-                          context: context,
-                          isOpportunity: true,
-                        );
-                        break;
-                      case 1:
-                        leaddata.initlead(
-                          loading: true,
-                          context,
-                        );
-                        break;
-                      case 2:
-                        saledata.getQuotationsAndReport(
+    // The update check sits on this screen: it is reached only after sign-in
+    // and the app lock, so the dialog never covers either.
+    return AppUpdateAlert(
+      child: Consumer6<
+              OpportunityDataProvider,
+              LeadDataProvider,
+              QuotationViewProvider,
+              CustomerDataProvider,
+              OdooClientManager,
+              ActivitiesMainProvider>(
+          builder: (context, oppodata, leaddata, saledata, customerdata,
+              clientprovider, activityData, child) {
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (_selectedIndex != 0) {
+              setState(() {
+                _selectedIndex = 0;
+              });
+              oppodata.getOpportunities(
+                loading: true,
+                context: context,
+                isOpportunity: true,
+              );
+            }
+          },
+          child: Scaffold(
+            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+            body: _screens[_selectedIndex],
+            bottomNavigationBar: PhysicalModel(
+              color: isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
+              borderRadius: BorderRadius.circular(20),
+              shadowColor: Colors.black12,
+              // Scaffold.bottomNavigationBar isn't inset for the device's
+              // bottom safe area on its own, so on gesture-nav devices the
+              // labels sit flush against the system gesture bar. SafeArea
+              // reserves that space, filled with the same PhysicalModel color.
+              child: SafeArea(
+                top: false,
+                // Keeps the labels clear of rounded screen corners even when the
+                // device reports no bottom inset (system bars hidden).
+                minimum: const EdgeInsets.only(bottom: 8),
+                child: SnakeNavigationBar.color(
+                  elevation: 0,
+                  height: 60,
+                  backgroundColor:
+                      isDark ? const Color(0xFF1E1E1E) : AppColors().fillColor,
+                  behaviour: SnakeBarBehaviour.pinned,
+                  snakeShape: SnakeShape.indicator,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(0),
+                  ),
+                  snakeViewColor: Theme.of(context).primaryColor,
+                  selectedItemColor: Theme.of(context).primaryColor,
+                  unselectedItemColor: Colors.grey.shade500,
+                  showSelectedLabels: true,
+                  showUnselectedLabels: true,
+                  currentIndex: _selectedIndex,
+                  onTap: (index) {
+                    if (_selectedIndex == index) {
+                      switch (index) {
+                        case 0:
+                          oppodata.getOpportunities(
                             loading: true,
                             context: context,
-                            session: clientprovider.currentsession!);
+                            isOpportunity: true,
+                          );
+                          break;
+                        case 1:
+                          leaddata.initlead(
+                            loading: true,
+                            context,
+                          );
+                          break;
+                        case 2:
+                          saledata.getQuotationsAndReport(
+                              loading: true,
+                              context: context,
+                              session: clientprovider.currentsession!);
 
-                        break;
-                      case 3:
-                        customerdata.fetchCustomerData(
-                            loading: true, context: context);
+                          break;
+                        case 3:
+                          customerdata.fetchCustomerData(
+                              loading: true, context: context);
 
-                        break;
-                      case 4:
-                        activityData.fetchActivities(isNotify: true);
-                        break;
+                          break;
+                        case 4:
+                          activityData.fetchActivities(isNotify: true);
+                          break;
+                      }
+                    } else {
+                      if (mounted) {
+                        setState(() {
+                          _selectedIndex = index;
+                        });
+                      }
                     }
-                  } else {
-                    if (mounted) {
-                      setState(() {
-                        _selectedIndex = index;
-                      });
-                    }
-                  }
-                },
-                items: [
-                  BottomNavigationBarItem(
-                    icon: _buildHugeIcon(HugeIcons.strokeRoundedBriefcase01, 0),
-                    label: 'Pipeline',
-                  ),
-                  BottomNavigationBarItem(
-                    icon:
-                        _buildHugeIcon(HugeIcons.strokeRoundedUserMultiple, 1),
-                    label: 'Leads',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: _buildHugeIcon(HugeIcons.strokeRoundedInvoice01, 2),
-                    label: 'Quotation',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: _buildHugeIcon(
-                        HugeIcons.strokeRoundedCustomerService, 3),
-                    label: 'Customer',
-                  ),
-                  BottomNavigationBarItem(
-                    icon: _buildHugeIcon(HugeIcons.strokeRoundedCalendar03, 4),
-                    label: 'Activities',
-                  ),
-                ],
+                  },
+                  items: [
+                    BottomNavigationBarItem(
+                      icon:
+                          _buildHugeIcon(HugeIcons.strokeRoundedBriefcase01, 0),
+                      label: 'Pipeline',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: _buildHugeIcon(
+                          HugeIcons.strokeRoundedUserMultiple, 1),
+                      label: 'Leads',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: _buildHugeIcon(HugeIcons.strokeRoundedInvoice01, 2),
+                      label: 'Quotation',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: _buildHugeIcon(
+                          HugeIcons.strokeRoundedCustomerService, 3),
+                      label: 'Customer',
+                    ),
+                    BottomNavigationBarItem(
+                      icon:
+                          _buildHugeIcon(HugeIcons.strokeRoundedCalendar03, 4),
+                      label: 'Activities',
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      );
-    });
+        );
+      }),
+    );
   }
 
   /// Builds a bottom-bar icon that is brand-coloured when tab [index] is selected and grey otherwise.

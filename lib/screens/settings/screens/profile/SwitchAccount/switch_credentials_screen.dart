@@ -12,12 +12,14 @@ import '../../../../../bottom_nav_screen.dart';
 import '../../../../../core/company/services/connectivity_service.dart';
 import '../../../../../core/company/session/company_session_manager.dart';
 import '../../../../../core/security/secure_storage_service.dart';
+import '../../../../../core/security/self_signed.dart';
 import '../../../../../global_methods/services/global_error_handler.dart';
 import '../../../../../global_methods/services/isar_caching_service.dart';
 import '../../../../../initilisation.dart';
 import '../../../../../models/LoginPage/session_model.dart';
 import '../../../../../services/app_install_check.dart';
 import '../../../../../services/database_expiry.dart';
+import '../../../../../services/odoo_server_database.dart';
 import '../../../../../services/storage_service.dart';
 import '../../../../../utils/globals.dart';
 import '../../../../customers/provider/customer_data_provider.dart';
@@ -47,6 +49,11 @@ class SwitchCredentialsScreen extends StatefulWidget {
   /// Session of the account that was active before this screen, restored if the new login is rejected.
   final SessionModel session;
 
+  /// Whether the server hides its database list (`list_db = False`) but picks
+  /// its own database; [database] is then empty and the name is learned at
+  /// sign-in.
+  final bool serverPicksDatabase;
+
   const SwitchCredentialsScreen({
     super.key,
     required this.serverUrl,
@@ -54,6 +61,7 @@ class SwitchCredentialsScreen extends StatefulWidget {
     required this.protocol,
     required this.urlInput,
     required this.session,
+    this.serverPicksDatabase = false,
   });
 
   @override
@@ -185,11 +193,26 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
     try {
       final url = _buildFullServerUrl();
 
+      // Empty when the server picks its own database (its list is hidden):
+      // its login page signs in and tells which one it is, and that session
+      // is the sign-in. Two-factor accounts go on to the code page below,
+      // which signs in by itself.
+      final signedIn = widget.serverPicksDatabase && widget.database.isEmpty
+          ? await OdooServerDatabase.signInOnServerDatabase(
+              serverUrl: url,
+              login: _usernameController.text.trim(),
+              password: _passwordController.text.trim(),
+              client: ioClient,
+            )
+          : null;
+      final database = signedIn?.database ?? widget.database;
+
       final success = await CompanySessionManager.loginAndSaveSession(
         serverUrl: url,
-        database: widget.database,
+        database: database,
         userLogin: _usernameController.text.trim(),
         password: _passwordController.text.trim(),
+        existingSessionId: signedIn?.sessionId,
       );
 
       if (!success) throw Exception("Authentication failed.");
@@ -210,8 +233,8 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
         'companyName': session?.companyName,
         'isSystem': session?.isSystem,
         'url': url,
-        'selectedDatabase': widget.database,
-        'database': widget.database,
+        'selectedDatabase': database,
+        'database': database,
         'image': '',
         'allowedCompanyIds': session?.allowedCompanyIds
           .map((e) => e.toString())
@@ -224,7 +247,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
       await _saveUrlHistoryWithProtocol(
         widget.protocol,
         widget.serverUrl.trim().replaceFirst(RegExp(r'^https?://'), ''),
-        widget.database,
+        database,
         _usernameController.text.trim(),
       );
 
@@ -239,12 +262,12 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             userName: session?.userName ?? '',
             userId: session?.userId ?? 0,
             url: url,
-            database: widget.database,
+            database: database,
           );
 
           await SecureStorageService().deletePassword(
             url: url,
-            database: widget.database,
+            database: database,
             username: session?.userLogin ?? '',
           );
 
@@ -313,12 +336,12 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             userName: session?.userName ?? '',
             userId: session?.userId ?? 0,
             url: url,
-            database: widget.database,
+            database: database,
           );
 
           await SecureStorageService().deletePassword(
             url: url,
-            database: widget.database,
+            database: database,
             username: session?.userLogin ?? '',
           );
 
@@ -383,12 +406,12 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
             userName: session?.userName ?? '',
             userId: session?.userId ?? 0,
             url: url,
-            database: widget.database,
+            database: database,
           );
 
           await SecureStorageService().deletePassword(
             url: url,
-            database: widget.database,
+            database: database,
             username: session?.userLogin ?? '',
           );
 
@@ -472,8 +495,8 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
           await clientManager.initializeOdooClientWithUrl(url);
 
           await prefs.setString('url', url);
-          await prefs.setString('selectedDatabase', widget.database);
-          await prefs.setString('database', widget.database);
+          await prefs.setString('selectedDatabase', database);
+          await prefs.setString('database', database);
 
           if (session != null) {
             await prefs.setString('sessionId', session.sessionId);
@@ -689,6 +712,7 @@ class _SwitchCredentialsScreenState extends State<SwitchCredentialsScreen> {
   /// Maps common login errors to user-friendly messages.
   String _mapError(dynamic error) {
     if (error is DatabaseExpiredException) return error.message;
+    if (error is ServerDatabaseSignInException) return error.message;
     final errorStr = error.toString().toLowerCase();
     if (errorStr.contains('accessdenied') ||
         errorStr.contains('wrong login/password') ||

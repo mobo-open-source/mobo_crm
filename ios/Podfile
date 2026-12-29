@@ -41,9 +41,6 @@ post_install do |installer|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
-      # Google ML Kit only ships an arm64 *device* slice; force the simulator
-      # build to x86_64 (Rosetta) so its object files match the simulator target.
-      config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'arm64'
     end
   end
 end
